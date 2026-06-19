@@ -1,0 +1,17 @@
+---
+description: Architecture boundaries for web, API, worker, and shared package
+globs: apps/**,packages/**,docs/architecture/**
+alwaysApply: false
+---
+
+# Architecture Rules
+
+- Follow `docs/architecture/ARCHITECTURE.md`.
+- `apps/web` owns user experience, dashboards, review queues, and configuration screens.
+- `apps/api` owns authenticated writes, validation, persistence, webhooks, and dashboard query endpoints.
+- `apps/worker` owns asynchronous extraction, classification, reconciliation proposals, and scheduled jobs.
+- `packages/shared` owns shared domain types, schemas, enums, and pure utilities.
+- Source items are immutable evidence; derived records must be traceable and auditable.
+- Background processing must be idempotent.
+- Avoid hidden business rules in prompts, UI copy, or one-off scripts.
+- Do not introduce new infrastructure or frameworks without a documented technical decision.

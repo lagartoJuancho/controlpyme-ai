@@ -1,0 +1,15 @@
+---
+description: Product rules for MVP scope, acceptance criteria, and owner value
+globs: docs/product/**,apps/**,packages/**
+alwaysApply: false
+---
+
+# Product Rules
+
+- Use `docs/product/VISION.md`, `docs/product/MVP.md`, and `docs/product/DOMAIN_MODEL.md` as product sources of truth.
+- Prioritize WhatsApp-first intake, evidence-backed extraction, review for uncertainty, and owner-facing dashboards.
+- Every feature must define acceptance criteria covering user behavior, data inputs, data outputs, uncertainty states, and verification.
+- Do not expand MVP scope without documenting the decision.
+- Preserve the distinction between operational dashboards and official accounting or tax declarations.
+- Product decisions that affect money, VAT, commissions, partner withdrawals, or reconciliation must be documented before implementation.
+- If the expected behavior is unclear, ask Juan before coding.

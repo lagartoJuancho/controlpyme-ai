@@ -1,0 +1,18 @@
+---
+description: Git, branch, commit, merge, and deploy rules
+alwaysApply: true
+---
+
+# Git And Deploy Rules
+
+- Every branch must start from updated `main`.
+- Keep commits small and descriptive.
+- Do not push directly to `main` unless Juan explicitly instructs it.
+- Do not leave changes uncommitted at the end of a completed task.
+- Merge only after required review and checks pass.
+- After merging a branch, execute the corresponding deploy.
+- If backend changed, deploy backend.
+- If frontend changed, deploy frontend.
+- If worker changed, deploy worker.
+- If `packages/shared` changed, deploy every affected consumer.
+- After deploy, verify the environment and update Trello with summary, URLs, and state.

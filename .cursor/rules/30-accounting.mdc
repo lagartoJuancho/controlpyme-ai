@@ -1,0 +1,16 @@
+---
+description: Accounting and tax safety rules for Argentine pyme workflows
+globs: docs/accounting/**,apps/**,packages/**
+alwaysApply: false
+---
+
+# Accounting Rules
+
+- Use `docs/accounting/ARGENTINA_RULES.md` as the accounting source of truth.
+- Never invent accounting, VAT, tax, commission, or partner withdrawal criteria.
+- If treatment is unclear, stop and ask Juan.
+- If a Trello task is blocked by accounting uncertainty, move it to `Waiting for Juan`.
+- Do not classify partner withdrawals as salaries, dividends, loans, expenses, or capital repayments unless documented.
+- Treat VAT dashboards as estimates unless official handling is explicitly documented.
+- Preserve source evidence for every accounting-relevant value.
+- Any business rule change must update documentation in the same task.

@@ -1,0 +1,15 @@
+---
+description: Trello task workflow and status update rules
+alwaysApply: true
+---
+
+# Trello Rules
+
+- Treat the active Trello card as the task source when one exists.
+- Read the full card before development starts.
+- Confirm acceptance criteria before coding.
+- If blocked by a business, functional, legal, or accounting question, move the card to `Waiting for Juan`.
+- Update the card after meaningful progress, review, merge, and deploy.
+- Post deployment URLs and verification notes after deploy.
+- Do not mark a task done until code is merged, deployed as required, verified, and documented.
+- Keep Trello comments concise, factual, and linked to PRs or deployment URLs when available.
