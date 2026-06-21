@@ -1,0 +1,23 @@
+[project]
+name = "controlpyme-api"
+version = "0.1.0"
+description = "ControlPyme AI FastAPI backend"
+requires-python = ">=3.12"
+dependencies = [
+  "fastapi",
+  "pydantic-settings",
+  "uvicorn[standard]"
+]
+
+[project.optional-dependencies]
+dev = [
+  "mypy",
+  "pytest",
+  "ruff"
+]
+
+[tool.ruff]
+line-length = 100
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
