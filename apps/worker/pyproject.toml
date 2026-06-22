@@ -1,0 +1,23 @@
+[project]
+name = "controlpyme-worker"
+version = "0.1.0"
+description = "ControlPyme AI background worker"
+requires-python = ">=3.12"
+dependencies = [
+  "pydantic-settings",
+  "redis",
+  "rq"
+]
+
+[project.optional-dependencies]
+dev = [
+  "mypy",
+  "pytest",
+  "ruff"
+]
+
+[tool.ruff]
+line-length = 100
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
