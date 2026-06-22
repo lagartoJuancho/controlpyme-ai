@@ -5,11 +5,12 @@ alwaysApply: true
 
 # Git And Deploy Rules
 
-- Every branch must start from updated `main`.
+- Every branch must start from updated `develop`.
 - Keep commits small and descriptive.
-- Do not push directly to `main` unless Juan explicitly instructs it.
+- Do not push directly to `develop` unless Juan explicitly instructs it.
 - Do not leave changes uncommitted at the end of a completed task.
 - Merge only after required review and checks pass.
+- Every task in `Review` must pass the `code-review` skill before merge.
 - After merging a branch, execute the corresponding deploy.
 - If backend changed, deploy backend.
 - If frontend changed, deploy frontend.
