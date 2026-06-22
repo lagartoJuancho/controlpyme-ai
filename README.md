@@ -13,15 +13,19 @@ ControlPyme AI is a web system for Argentine pyme owners to send business eviden
 - `docs/accounting`: Argentina accounting guardrails.
 - `.cursor`: Cursor rules and workflow skills.
 
-## Bootstrap Commands
+## Development Commands
 
-Install JavaScript workspace dependencies:
+These commands reflect the current bootstrap manifests. Do not add provider credentials or production secrets for local setup.
+
+### JavaScript Workspaces
+
+Install root workspace dependencies:
 
 ```bash
 npm install
 ```
 
-Run web commands:
+Run the Next.js web workspace:
 
 ```bash
 npm run web:dev
@@ -30,12 +34,58 @@ npm run web:lint
 npm run web:typecheck
 ```
 
-Install Python app dependencies from each app directory:
+Check the shared package manifest:
 
 ```bash
+npm run shared:check
+```
+
+### API
+
+Install the API app dependencies from `apps/api`:
+
+```bash
+cd apps/api
 python -m venv .venv
 source .venv/bin/activate
 pip install -e ".[dev]"
 ```
 
-The API and worker manifests are intentionally minimal. Runtime entrypoints, database configuration, providers, and business logic are added in later tasks.
+Run API quality checks from `apps/api` after dependencies are installed:
+
+```bash
+pytest
+ruff check .
+ruff format --check .
+mypy .
+```
+
+The API runtime command is intentionally not documented yet because no FastAPI application entrypoint exists in the repository. Add the `uvicorn ...` command in the same task that creates the API app module.
+
+### Worker
+
+Install the worker app dependencies from `apps/worker`:
+
+```bash
+cd apps/worker
+python -m venv .venv
+source .venv/bin/activate
+pip install -e ".[dev]"
+```
+
+Run worker quality checks from `apps/worker` after dependencies are installed:
+
+```bash
+pytest
+ruff check .
+ruff format --check .
+mypy .
+```
+
+The worker runtime command is intentionally not documented yet because no worker entrypoint or queue bootstrap exists in the repository. Add the worker run command in the task that creates the first worker process.
+
+### Provider Credentials
+
+Current bootstrap commands do not require Clerk, Railway, Vercel, R2, Mistral, Gemini, WhatsApp, database, or Redis credentials.
+
+When provider integrations are introduced, missing credentials should fail locally with explicit setup instructions or use documented mock/sandbox behavior. Do not silently call production services from local development commands.
