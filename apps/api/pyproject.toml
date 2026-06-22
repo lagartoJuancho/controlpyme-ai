@@ -1,11 +1,18 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "controlpyme-api"
 version = "0.1.0"
 description = "ControlPyme AI FastAPI backend"
 requires-python = ">=3.12"
 dependencies = [
+  "alembic",
   "fastapi",
+  "psycopg[binary]",
   "pydantic-settings",
+  "sqlalchemy",
   "uvicorn[standard]"
 ]
 
@@ -40,3 +47,7 @@ ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["src", "."]
+
+[tool.setuptools.packages.find]
+where = ["src"]
