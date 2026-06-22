@@ -57,8 +57,12 @@ export default async function WorkspaceLayout({ children }: { children: ReactNod
         >
           <p style={{ color: "#64748b", fontSize: "0.875rem", marginTop: 0 }}>Navigation</p>
           <ul style={{ lineHeight: 2, listStyle: "none", padding: 0 }}>
-            <li>Workspace home</li>
-            <li>Manual upload placeholder</li>
+            <li>
+              <Link href="/workspace">Workspace home</Link>
+            </li>
+            <li>
+              <Link href="/workspace/upload">Manual upload</Link>
+            </li>
             <li>Review queue placeholder</li>
             <li>Dashboard placeholder</li>
           </ul>
