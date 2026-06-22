@@ -1,0 +1,111 @@
+from sqlalchemy import CheckConstraint, Index, UniqueConstraint
+
+import controlpyme_api.models  # noqa: F401
+from controlpyme_api.database.base import Base
+from controlpyme_api.models.enums import (
+    CompanyStatus,
+    EvidenceTypeHint,
+    MembershipRole,
+    MembershipStatus,
+    ProcessingStatus,
+    SourceChannel,
+    StorageStatus,
+)
+
+
+def test_metadata_contains_initial_tables() -> None:
+    assert set(Base.metadata.tables) == {
+        "companies",
+        "users",
+        "company_memberships",
+        "source_documents",
+    }
+
+
+def test_source_document_required_company_and_uploader_columns() -> None:
+    table = Base.metadata.tables["source_documents"]
+
+    assert table.c.company_id.nullable is False
+    assert table.c.uploaded_by_user_id.nullable is False
+
+
+def test_critical_constraints_exist() -> None:
+    users = Base.metadata.tables["users"]
+    memberships = Base.metadata.tables["company_memberships"]
+    source_documents = Base.metadata.tables["source_documents"]
+
+    user_unique_constraints = [
+        constraint for constraint in users.constraints if isinstance(constraint, UniqueConstraint)
+    ]
+    assert any(
+        {"clerk_user_id"} == {column.name for column in constraint.columns}
+        for constraint in user_unique_constraints
+    )
+
+    membership_unique_constraints = [
+        constraint
+        for constraint in memberships.constraints
+        if isinstance(constraint, UniqueConstraint)
+    ]
+    assert any(
+        {"user_id", "company_id"} == {column.name for column in constraint.columns}
+        for constraint in membership_unique_constraints
+    )
+
+    source_document_checks = [
+        constraint
+        for constraint in source_documents.constraints
+        if isinstance(constraint, CheckConstraint)
+    ]
+    assert any(
+        constraint.name == "ck_source_documents_file_size_non_negative"
+        for constraint in source_document_checks
+    )
+
+
+def test_critical_indexes_exist() -> None:
+    memberships = Base.metadata.tables["company_memberships"]
+    source_documents = Base.metadata.tables["source_documents"]
+
+    index_names = {
+        index.name
+        for table in (memberships, source_documents)
+        for index in table.indexes
+        if isinstance(index, Index)
+    }
+
+    assert "ix_company_memberships_company_id" in index_names
+    assert "ix_company_memberships_user_id" in index_names
+    assert "ix_source_documents_company_id" in index_names
+    assert "ix_source_documents_uploaded_by_user_id" in index_names
+    assert "ix_source_documents_company_received_at" in index_names
+
+
+def test_enum_values_match_task_scope() -> None:
+    assert [status.value for status in CompanyStatus] == ["active", "inactive"]
+    assert [role.value for role in MembershipRole] == ["owner", "admin"]
+    assert [status.value for status in MembershipStatus] == ["active", "inactive"]
+    assert [channel.value for channel in SourceChannel] == ["manual_upload", "whatsapp"]
+    assert [hint.value for hint in EvidenceTypeHint] == [
+        "invoice",
+        "ticket",
+        "bank_statement",
+        "receipt",
+        "unknown",
+    ]
+    assert [status.value for status in ProcessingStatus] == [
+        "uploaded",
+        "stored",
+        "processing",
+        "processed",
+        "review_recommended",
+        "review_required",
+        "failed",
+        "rejected",
+    ]
+    assert [status.value for status in StorageStatus] == [
+        "not_stored",
+        "pending",
+        "stored",
+        "failed",
+    ]
