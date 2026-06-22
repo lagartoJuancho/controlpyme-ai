@@ -1,0 +1,97 @@
+name: CI
+
+on:
+  pull_request:
+    branches:
+      - develop
+  workflow_dispatch:
+
+jobs:
+  javascript:
+    name: JavaScript checks
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Check shared package
+        run: npm run shared:check
+
+  api:
+    name: API checks
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: apps/api
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Lint
+        run: ruff check .
+
+      - name: Format check
+        run: ruff format --check .
+
+      - name: Typecheck
+        run: |
+          python -c "import pathlib, subprocess, sys; files=[str(p) for p in pathlib.Path('.').rglob('*.py') if '.venv' not in p.parts]; sys.exit(subprocess.call(['mypy', *files]) if files else 0)"
+
+      - name: Tests
+        run: pytest || test $? -eq 5
+
+  worker:
+    name: Worker checks
+    runs-on: ubuntu-latest
+
+    defaults:
+      run:
+        working-directory: apps/worker
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+
+      - name: Lint
+        run: ruff check .
+
+      - name: Format check
+        run: ruff format --check .
+
+      - name: Typecheck
+        run: |
+          python -c "import pathlib, subprocess, sys; files=[str(p) for p in pathlib.Path('.').rglob('*.py') if '.venv' not in p.parts]; sys.exit(subprocess.call(['mypy', *files]) if files else 0)"
+
+      - name: Tests
+        run: pytest || test $? -eq 5
