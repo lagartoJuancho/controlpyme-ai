@@ -1,0 +1,18 @@
+{
+  "processingStatuses": [
+    "uploaded",
+    "stored",
+    "processing",
+    "processed",
+    "review_recommended",
+    "review_required",
+    "failed",
+    "rejected"
+  ],
+  "storageStatuses": [
+    "not_stored",
+    "pending",
+    "stored",
+    "failed"
+  ]
+}
