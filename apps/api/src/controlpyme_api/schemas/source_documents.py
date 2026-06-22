@@ -1,4 +1,6 @@
 from datetime import datetime
+from pathlib import PurePath
+from typing import Any
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -9,6 +11,261 @@ from controlpyme_api.models.enums import (
     SourceChannel,
     StorageStatus,
 )
+
+MANUAL_UPLOAD_VALIDATION_ERROR_CODE = "manual_upload_validation_failed"
+MAX_MANUAL_UPLOAD_FILE_SIZE_BYTES = 25 * 1024 * 1024
+ALLOWED_MANUAL_UPLOAD_CONTENT_TYPES = frozenset(
+    {
+        "application/pdf",
+        "image/jpeg",
+        "image/png",
+        "image/webp",
+        "text/csv",
+    }
+)
+ALLOWED_MANUAL_UPLOAD_FILE_EXTENSIONS = frozenset(
+    {
+        ".pdf",
+        ".jpg",
+        ".jpeg",
+        ".png",
+        ".webp",
+        ".csv",
+    }
+)
+MANUAL_UPLOAD_ALLOWED_METADATA_FIELDS = frozenset(
+    {
+        "original_filename",
+        "content_type",
+        "file_size_bytes",
+        "evidence_type_hint",
+    }
+)
+
+
+type ManualUploadValidationIssue = dict[str, str]
+
+
+class ManualUploadValidationError(Exception):
+    def __init__(self, errors: list[ManualUploadValidationIssue]) -> None:
+        self.errors = errors
+        super().__init__(MANUAL_UPLOAD_VALIDATION_ERROR_CODE)
+
+
+def build_manual_upload_validation_detail(
+    errors: list[ManualUploadValidationIssue],
+) -> dict[str, object]:
+    return {
+        "code": MANUAL_UPLOAD_VALIDATION_ERROR_CODE,
+        "errors": errors,
+    }
+
+
+def validation_issue(field: str, code: str, message: str) -> ManualUploadValidationIssue:
+    return {
+        "field": field,
+        "code": code,
+        "message": message,
+    }
+
+
+def validate_manual_upload_source_document_payload(
+    payload: Any,
+) -> "ManualUploadSourceDocumentCreate":
+    if not isinstance(payload, dict):
+        raise ManualUploadValidationError(
+            [
+                validation_issue(
+                    field="body",
+                    code="missing_required_metadata",
+                    message="Manual upload metadata is required.",
+                )
+            ]
+        )
+
+    errors: list[ManualUploadValidationIssue] = []
+    validate_allowed_metadata_fields(payload, errors)
+    original_filename = validate_original_filename(payload, errors)
+    content_type = validate_content_type(payload, errors)
+    file_size_bytes = validate_file_size_bytes(payload, errors)
+    evidence_type_hint = validate_evidence_type_hint(payload, errors)
+
+    if errors:
+        raise ManualUploadValidationError(errors)
+
+    return ManualUploadSourceDocumentCreate(
+        original_filename=original_filename,
+        content_type=content_type,
+        file_size_bytes=file_size_bytes,
+        evidence_type_hint=evidence_type_hint,
+    )
+
+
+def validate_allowed_metadata_fields(
+    payload: dict[str, Any],
+    errors: list[ManualUploadValidationIssue],
+) -> None:
+    unexpected_fields = sorted(set(payload) - MANUAL_UPLOAD_ALLOWED_METADATA_FIELDS)
+    for field in unexpected_fields:
+        errors.append(
+            validation_issue(
+                field=field,
+                code="missing_required_metadata",
+                message="Unsupported manual upload metadata field.",
+            )
+        )
+
+
+def validate_original_filename(
+    payload: dict[str, Any],
+    errors: list[ManualUploadValidationIssue],
+) -> str:
+    value = payload.get("original_filename")
+    if value is None:
+        errors.append(
+            validation_issue(
+                field="original_filename",
+                code="missing_required_metadata",
+                message="Original filename is required.",
+            )
+        )
+        return ""
+
+    if not isinstance(value, str) or not value.strip():
+        errors.append(
+            validation_issue(
+                field="original_filename",
+                code="blank_original_filename",
+                message="Original filename must not be blank.",
+            )
+        )
+        return ""
+
+    stripped_value = value.strip()
+    if len(stripped_value) > 512:
+        errors.append(
+            validation_issue(
+                field="original_filename",
+                code="missing_required_metadata",
+                message="Original filename must be at most 512 characters.",
+            )
+        )
+        return stripped_value
+
+    extension = PurePath(stripped_value).suffix.lower()
+    if extension not in ALLOWED_MANUAL_UPLOAD_FILE_EXTENSIONS:
+        errors.append(
+            validation_issue(
+                field="original_filename",
+                code="unsupported_file_extension",
+                message="Unsupported file extension.",
+            )
+        )
+
+    return stripped_value
+
+
+def validate_content_type(
+    payload: dict[str, Any],
+    errors: list[ManualUploadValidationIssue],
+) -> str:
+    value = payload.get("content_type")
+    if value is None:
+        errors.append(
+            validation_issue(
+                field="content_type",
+                code="missing_required_metadata",
+                message="Content type is required.",
+            )
+        )
+        return ""
+
+    if not isinstance(value, str) or not value.strip():
+        errors.append(
+            validation_issue(
+                field="content_type",
+                code="blank_content_type",
+                message="Content type must not be blank.",
+            )
+        )
+        return ""
+
+    normalized_value = value.strip().lower()
+    if normalized_value not in ALLOWED_MANUAL_UPLOAD_CONTENT_TYPES:
+        errors.append(
+            validation_issue(
+                field="content_type",
+                code="unsupported_content_type",
+                message="Unsupported content type.",
+            )
+        )
+
+    return normalized_value
+
+
+def validate_file_size_bytes(
+    payload: dict[str, Any],
+    errors: list[ManualUploadValidationIssue],
+) -> int:
+    value = payload.get("file_size_bytes")
+    if value is None:
+        errors.append(
+            validation_issue(
+                field="file_size_bytes",
+                code="missing_required_metadata",
+                message="File size is required.",
+            )
+        )
+        return 0
+
+    if not isinstance(value, int) or isinstance(value, bool) or value <= 0:
+        errors.append(
+            validation_issue(
+                field="file_size_bytes",
+                code="file_size_must_be_positive",
+                message="File size must be greater than 0 bytes.",
+            )
+        )
+        return 0
+
+    if value > MAX_MANUAL_UPLOAD_FILE_SIZE_BYTES:
+        errors.append(
+            validation_issue(
+                field="file_size_bytes",
+                code="file_size_exceeds_limit",
+                message="File size exceeds the 25 MB limit.",
+            )
+        )
+
+    return value
+
+
+def validate_evidence_type_hint(
+    payload: dict[str, Any],
+    errors: list[ManualUploadValidationIssue],
+) -> EvidenceTypeHint:
+    value = payload.get("evidence_type_hint")
+    if value is None:
+        errors.append(
+            validation_issue(
+                field="evidence_type_hint",
+                code="missing_required_metadata",
+                message="Evidence type hint is required.",
+            )
+        )
+        return EvidenceTypeHint.UNKNOWN
+
+    try:
+        return EvidenceTypeHint(value)
+    except ValueError:
+        errors.append(
+            validation_issue(
+                field="evidence_type_hint",
+                code="invalid_evidence_type_hint",
+                message="Invalid evidence type hint.",
+            )
+        )
+        return EvidenceTypeHint.UNKNOWN
 
 
 class ManualUploadSourceDocumentCreate(BaseModel):
