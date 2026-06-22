@@ -9,7 +9,7 @@ alwaysApply: false
 - Use `docs/accounting/ARGENTINA_RULES.md` as the accounting source of truth.
 - Never invent accounting, VAT, tax, commission, or partner withdrawal criteria.
 - If treatment is unclear, stop and ask Juan.
-- If a Trello task is blocked by accounting uncertainty, move it to `Waiting for Juan`.
+- If a Trello task is blocked by accounting uncertainty, move it to `Blocked`.
 - Do not classify partner withdrawals as salaries, dividends, loans, expenses, or capital repayments unless documented.
 - Treat VAT dashboards as estimates unless official handling is explicitly documented.
 - Preserve source evidence for every accounting-relevant value.
