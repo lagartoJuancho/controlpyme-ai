@@ -11,6 +11,22 @@
     "web:build": "npm --workspace apps/web run build",
     "web:lint": "npm --workspace apps/web run lint",
     "web:typecheck": "npm --workspace apps/web run typecheck",
-    "shared:check": "npm --workspace packages/shared run check"
+    "shared:check": "npm --workspace packages/shared run check",
+    "api:lint": "cd apps/api && ruff check .",
+    "api:format:check": "cd apps/api && ruff format --check .",
+    "api:typecheck": "cd apps/api && python3 -c \"import pathlib, subprocess, sys; files=[str(p) for p in pathlib.Path('.').rglob('*.py') if '.venv' not in p.parts]; sys.exit(subprocess.call(['mypy', *files]) if files else 0)\"",
+    "api:test": "cd apps/api && pytest || test $? -eq 5",
+    "worker:lint": "cd apps/worker && ruff check .",
+    "worker:format:check": "cd apps/worker && ruff format --check .",
+    "worker:typecheck": "cd apps/worker && python3 -c \"import pathlib, subprocess, sys; files=[str(p) for p in pathlib.Path('.').rglob('*.py') if '.venv' not in p.parts]; sys.exit(subprocess.call(['mypy', *files]) if files else 0)\"",
+    "worker:test": "cd apps/worker && pytest || test $? -eq 5",
+    "python:lint": "npm run api:lint && npm run worker:lint",
+    "python:format:check": "npm run api:format:check && npm run worker:format:check",
+    "python:typecheck": "npm run api:typecheck && npm run worker:typecheck",
+    "python:test": "npm run api:test && npm run worker:test",
+    "lint": "npm run web:lint && npm run python:lint",
+    "typecheck": "npm run web:typecheck && npm run python:typecheck",
+    "test": "npm run python:test",
+    "check": "npm run lint && npm run typecheck && npm run test && npm run shared:check"
   }
 }

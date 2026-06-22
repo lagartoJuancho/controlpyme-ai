@@ -40,6 +40,26 @@ Check the shared package manifest:
 npm run shared:check
 ```
 
+Run aggregate baseline checks:
+
+```bash
+npm run lint
+npm run typecheck
+npm run test
+npm run check
+```
+
+Run Python runtime checks from the root:
+
+```bash
+npm run python:lint
+npm run python:format:check
+npm run python:typecheck
+npm run python:test
+```
+
+These baseline checks do not require Docker, database, Redis, or external provider credentials. Prettier configuration is present for editor consistency; a JavaScript formatting command should be added when Prettier is explicitly introduced as a project dependency.
+
 ### Local Services
 
 PostgreSQL and Redis run locally through Docker Compose for development only. These services are not production infrastructure.
