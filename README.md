@@ -13,6 +13,8 @@ ControlPyme AI is a web system for Argentine pyme owners to send business eviden
 - `docs/accounting`: Argentina accounting guardrails.
 - `.cursor`: Cursor rules and workflow skills.
 
+Deployment placeholders are documented in `docs/architecture/DEPLOYMENT.md`.
+
 ## Development Commands
 
 These commands reflect the current bootstrap manifests. Do not add provider credentials or production secrets for local setup.
