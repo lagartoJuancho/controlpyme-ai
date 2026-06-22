@@ -40,6 +40,39 @@ Check the shared package manifest:
 npm run shared:check
 ```
 
+### Local Services
+
+PostgreSQL and Redis run locally through Docker Compose for development only. These services are not production infrastructure.
+
+Start local services:
+
+```bash
+docker compose up -d postgres redis
+```
+
+Inspect service status:
+
+```bash
+docker compose ps
+```
+
+Follow service logs:
+
+```bash
+docker compose logs -f postgres redis
+```
+
+Stop local services:
+
+```bash
+docker compose down
+```
+
+Local ports:
+
+- PostgreSQL: `localhost:5432`
+- Redis: `localhost:6379`
+
 ### API
 
 Install the API app dependencies from `apps/api`:
