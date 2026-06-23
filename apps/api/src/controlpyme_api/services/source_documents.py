@@ -12,6 +12,7 @@ from controlpyme_api.schemas.source_documents import (
     ManualUploadSourceDocumentCreate,
     SourceDocumentDetailRead,
     SourceDocumentEvidenceAccessRead,
+    SourceDocumentEvidenceAccessRequestRead,
     SourceDocumentEvidenceObjectRead,
     SourceDocumentEvidenceRead,
     SourceDocumentExtractionRead,
@@ -19,7 +20,12 @@ from controlpyme_api.schemas.source_documents import (
     SourceDocumentReviewRead,
 )
 from controlpyme_api.services.active_context import ActiveContext
-from controlpyme_api.storage.provider import PutObjectRequest, StorageProvider
+from controlpyme_api.storage.provider import (
+    ControlledAccessReference,
+    PutObjectRequest,
+    StorageObjectReference,
+    StorageProvider,
+)
 
 DEFAULT_SOURCE_DOCUMENT_HISTORY_LIMIT = 20
 MAX_SOURCE_DOCUMENT_HISTORY_LIMIT = 50
@@ -36,6 +42,29 @@ class SourceDocumentNotFoundError(RuntimeError):
     def __init__(self, source_document_id: UUID) -> None:
         self.source_document_id = source_document_id
         super().__init__("source_document_not_found")
+
+
+class SourceDocumentObjectNotFoundError(RuntimeError):
+    def __init__(self, source_document_id: UUID, object_id: UUID) -> None:
+        self.source_document_id = source_document_id
+        self.object_id = object_id
+        super().__init__("source_document_object_not_found")
+
+
+class EvidenceAccessReferenceError(RuntimeError):
+    def __init__(self, source_document_id: UUID, object_id: UUID) -> None:
+        self.source_document_id = source_document_id
+        self.object_id = object_id
+        super().__init__("evidence_access_reference_failed")
+
+
+def build_controlled_access_response_url(
+    access_reference: ControlledAccessReference,
+    object_id: UUID,
+) -> str:
+    if access_reference.access_url.startswith("memory://"):
+        return f"memory://controlled-evidence-access/{object_id}"
+    return access_reference.access_url
 
 
 def create_manual_upload_source_document(
@@ -256,3 +285,45 @@ def get_source_document_detail(
     if source_document is None:
         raise SourceDocumentNotFoundError(source_document_id)
     return build_source_document_detail_read(source_document)
+
+
+def create_source_document_evidence_access(
+    session: Session,
+    storage_provider: StorageProvider,
+    active_context: ActiveContext,
+    source_document_id: UUID,
+    object_id: UUID,
+    expires_in_seconds: int,
+) -> SourceDocumentEvidenceAccessRequestRead:
+    source_document = session.get(SourceDocument, source_document_id)
+    if source_document is None or source_document.company_id != active_context.company.id:
+        raise SourceDocumentNotFoundError(source_document_id)
+
+    source_document_object = session.get(SourceDocumentObject, object_id)
+    if (
+        source_document_object is None
+        or source_document_object.source_document_id != source_document_id
+        or source_document_object.company_id != active_context.company.id
+    ):
+        raise SourceDocumentObjectNotFoundError(source_document_id, object_id)
+
+    try:
+        access_reference = storage_provider.create_access_reference(
+            StorageObjectReference(
+                provider=source_document_object.storage_provider,
+                bucket=source_document_object.storage_bucket,
+                key=source_document_object.storage_key,
+            ),
+            expires_in_seconds=expires_in_seconds,
+        )
+    except Exception as exc:
+        raise EvidenceAccessReferenceError(source_document_id, object_id) from exc
+
+    return SourceDocumentEvidenceAccessRequestRead(
+        available=True,
+        access_type="temporary_reference",
+        method=access_reference.method,
+        url=build_controlled_access_response_url(access_reference, object_id),
+        expires_at=access_reference.expires_at,
+        expires_in_seconds=expires_in_seconds,
+    )

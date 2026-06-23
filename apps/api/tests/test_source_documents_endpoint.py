@@ -29,6 +29,7 @@ from controlpyme_api.services.source_documents import (
     filter_source_document_history_items,
 )
 from controlpyme_api.storage.provider import (
+    ControlledAccessReference,
     PutObjectRequest,
     StorageObjectReference,
     StoredObject,
@@ -92,6 +93,27 @@ class FakeSession:
         )
         return FakeExecuteResult(matching_source_document)
 
+    def get(self, model, instance_id: UUID):
+        if model is SourceDocument:
+            return next(
+                (
+                    source_document
+                    for source_document in self.source_documents
+                    if source_document.id == instance_id
+                ),
+                None,
+            )
+        if model is SourceDocumentObject:
+            return next(
+                (
+                    source_document_object
+                    for source_document_object in self.source_document_objects
+                    if source_document_object.id == instance_id
+                ),
+                None,
+            )
+        return None
+
     def close(self) -> None:
         pass
 
@@ -136,6 +158,7 @@ def build_client(
     fake_session: FakeSession,
     active_context: ActiveContext | None = None,
     storage_provider=None,
+    storage_access_url_ttl_seconds: int = 300,
 ) -> TestClient:
     app = create_app()
 
@@ -143,6 +166,15 @@ def build_client(
         yield fake_session
 
     app.dependency_overrides[get_db] = override_get_db
+    monkeypatch.setattr(
+        source_documents_api,
+        "get_settings",
+        lambda: type(
+            "SettingsStub",
+            (),
+            {"storage_access_url_ttl_seconds": storage_access_url_ttl_seconds},
+        )(),
+    )
     if storage_provider is not None:
         app.dependency_overrides[get_storage_provider] = lambda: storage_provider
     if active_context is not None:
@@ -158,6 +190,7 @@ def build_client(
 class RecordingStorageProvider:
     def __init__(self) -> None:
         self.put_requests: list[PutObjectRequest] = []
+        self.access_requests: list[tuple[StorageObjectReference, int]] = []
 
     def put_object(self, request: PutObjectRequest) -> StoredObject:
         self.put_requests.append(request)
@@ -175,9 +208,31 @@ class RecordingStorageProvider:
             metadata=dict(request.metadata),
         )
 
+    def create_access_reference(
+        self,
+        reference: StorageObjectReference,
+        expires_in_seconds: int,
+    ) -> ControlledAccessReference:
+        self.access_requests.append((reference, expires_in_seconds))
+        return ControlledAccessReference(
+            reference=reference,
+            access_url=f"memory://{reference.bucket}/{reference.key}",
+            method="GET",
+            expires_at=datetime(2026, 6, 23, 6, 15, tzinfo=UTC),
+        )
+
 
 class FailingStorageProvider:
     def put_object(self, request: PutObjectRequest) -> StoredObject:
+        raise RuntimeError("provider internal failure")
+
+
+class FailingAccessStorageProvider(RecordingStorageProvider):
+    def create_access_reference(
+        self,
+        reference: StorageObjectReference,
+        expires_in_seconds: int,
+    ) -> ControlledAccessReference:
         raise RuntimeError("provider internal failure")
 
 
@@ -1089,3 +1144,234 @@ def test_source_document_detail_response_shape_excludes_out_of_scope_fields(monk
     assert "reviewAction" not in serialized_body
     assert "audit" not in serialized_body.lower()
     assert "financialMovement" not in serialized_body
+
+
+def build_document_with_evidence(
+    active_context: ActiveContext,
+    *,
+    document_company_id: UUID | None = None,
+    object_company_id: UUID | None = None,
+) -> tuple[SourceDocument, SourceDocumentObject]:
+    source_document = build_source_document(
+        company_id=document_company_id or active_context.company.id,
+        uploaded_by_user_id=active_context.user.id,
+        original_filename="stored.pdf",
+        received_at=datetime(2026, 6, 23, 6, 10, tzinfo=UTC),
+    )
+    source_document.storage_status = StorageStatus.STORED
+    source_document.processing_status = ProcessingStatus.STORED
+    source_document_object = build_source_document_object(source_document=source_document)
+    if object_company_id is not None:
+        source_document_object.company_id = object_company_id
+    source_document.objects = [source_document_object]
+    return source_document, source_document_object
+
+
+def test_source_document_evidence_access_returns_temporary_reference(monkeypatch) -> None:
+    fake_session = FakeSession()
+    active_context = build_active_context()
+    source_document, source_document_object = build_document_with_evidence(active_context)
+    fake_session.source_documents = [source_document]
+    fake_session.source_document_objects = [source_document_object]
+    storage_provider = RecordingStorageProvider()
+    client = build_client(
+        monkeypatch,
+        fake_session,
+        active_context,
+        storage_provider,
+        storage_access_url_ttl_seconds=123,
+    )
+
+    response = client.post(
+        f"/source-documents/{source_document.id}/evidence/{source_document_object.id}/access"
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "available": True,
+        "accessType": "temporary_reference",
+        "method": "GET",
+        "url": f"memory://controlled-evidence-access/{source_document_object.id}",
+        "expiresAt": "2026-06-23T06:15:00Z",
+        "expiresInSeconds": 123,
+    }
+    assert storage_provider.access_requests == [
+        (
+            StorageObjectReference(
+                provider="memory",
+                bucket="controlpyme-local-evidence",
+                key=source_document_object.storage_key,
+            ),
+            123,
+        )
+    ]
+
+
+def test_source_document_evidence_access_returns_404_for_other_company_document(
+    monkeypatch,
+) -> None:
+    fake_session = FakeSession()
+    active_context = build_active_context()
+    source_document, source_document_object = build_document_with_evidence(
+        active_context,
+        document_company_id=uuid4(),
+    )
+    fake_session.source_documents = [source_document]
+    fake_session.source_document_objects = [source_document_object]
+    client = build_client(monkeypatch, fake_session, active_context, RecordingStorageProvider())
+
+    response = client.post(
+        f"/source-documents/{source_document.id}/evidence/{source_document_object.id}/access"
+    )
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "source_document_evidence_not_found"}
+
+
+def test_source_document_evidence_access_returns_404_for_other_company_object(monkeypatch) -> None:
+    fake_session = FakeSession()
+    active_context = build_active_context()
+    source_document, source_document_object = build_document_with_evidence(
+        active_context,
+        object_company_id=uuid4(),
+    )
+    fake_session.source_documents = [source_document]
+    fake_session.source_document_objects = [source_document_object]
+    client = build_client(monkeypatch, fake_session, active_context, RecordingStorageProvider())
+
+    response = client.post(
+        f"/source-documents/{source_document.id}/evidence/{source_document_object.id}/access"
+    )
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "source_document_evidence_not_found"}
+
+
+def test_source_document_evidence_access_returns_404_for_object_from_other_document(
+    monkeypatch,
+) -> None:
+    fake_session = FakeSession()
+    active_context = build_active_context()
+    source_document, source_document_object = build_document_with_evidence(active_context)
+    other_document = build_source_document(
+        company_id=active_context.company.id,
+        uploaded_by_user_id=active_context.user.id,
+        original_filename="other.pdf",
+        received_at=datetime(2026, 6, 23, 6, 12, tzinfo=UTC),
+    )
+    source_document_object.source_document_id = other_document.id
+    fake_session.source_documents = [source_document, other_document]
+    fake_session.source_document_objects = [source_document_object]
+    client = build_client(monkeypatch, fake_session, active_context, RecordingStorageProvider())
+
+    response = client.post(
+        f"/source-documents/{source_document.id}/evidence/{source_document_object.id}/access"
+    )
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "source_document_evidence_not_found"}
+
+
+def test_source_document_evidence_access_returns_409_without_active_context(monkeypatch) -> None:
+    fake_session = FakeSession()
+    client = build_client(monkeypatch, fake_session, storage_provider=RecordingStorageProvider())
+
+    def unavailable_context(session) -> ActiveContext:
+        raise ActiveContextUnavailableError("active_context_not_available")
+
+    monkeypatch.setattr(source_documents_api, "resolve_active_context", unavailable_context)
+
+    response = client.post(f"/source-documents/{uuid4()}/evidence/{uuid4()}/access")
+
+    assert response.status_code == 409
+    assert response.json() == {"detail": "active_context_not_available"}
+
+
+def test_source_document_evidence_access_response_excludes_storage_internals(monkeypatch) -> None:
+    fake_session = FakeSession()
+    active_context = build_active_context()
+    source_document, source_document_object = build_document_with_evidence(active_context)
+    fake_session.source_documents = [source_document]
+    fake_session.source_document_objects = [source_document_object]
+    client = build_client(monkeypatch, fake_session, active_context, RecordingStorageProvider())
+
+    response = client.post(
+        f"/source-documents/{source_document.id}/evidence/{source_document_object.id}/access"
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert set(body) == {
+        "available",
+        "accessType",
+        "method",
+        "url",
+        "expiresAt",
+        "expiresInSeconds",
+    }
+    serialized_body = str(body)
+    assert "storage_key" not in serialized_body
+    assert "storageKey" not in serialized_body
+    assert "storage_bucket" not in serialized_body
+    assert "storageBucket" not in serialized_body
+    assert "storage_provider" not in serialized_body
+    assert "storageProvider" not in serialized_body
+    assert "controlpyme-local-evidence" not in serialized_body
+    assert source_document_object.storage_key not in serialized_body
+    assert "etag" not in serialized_body.lower()
+    assert "bytes" not in serialized_body.lower()
+
+
+def test_source_document_evidence_access_provider_error_is_controlled(monkeypatch) -> None:
+    fake_session = FakeSession()
+    active_context = build_active_context()
+    source_document, source_document_object = build_document_with_evidence(active_context)
+    fake_session.source_documents = [source_document]
+    fake_session.source_document_objects = [source_document_object]
+    client = build_client(monkeypatch, fake_session, active_context, FailingAccessStorageProvider())
+
+    response = client.post(
+        f"/source-documents/{source_document.id}/evidence/{source_document_object.id}/access"
+    )
+
+    assert response.status_code == 502
+    assert response.json() == {"detail": {"code": "evidence_access_reference_failed"}}
+    assert "provider internal failure" not in response.text
+
+
+def test_source_document_evidence_access_rejects_client_scope_fields(monkeypatch) -> None:
+    fake_session = FakeSession()
+    active_context = build_active_context()
+    source_document, source_document_object = build_document_with_evidence(active_context)
+    fake_session.source_documents = [source_document]
+    fake_session.source_document_objects = [source_document_object]
+    client = build_client(monkeypatch, fake_session, active_context, RecordingStorageProvider())
+
+    response = client.post(
+        f"/source-documents/{source_document.id}/evidence/{source_document_object.id}/access",
+        json={"company_id": str(active_context.company.id), "storage_key": "client-key"},
+    )
+
+    assert response.status_code == 422
+    assert response.json() == {
+        "detail": {"code": "evidence_access_request_does_not_accept_client_scope"}
+    }
+
+
+def test_source_document_detail_does_not_generate_access_reference(monkeypatch) -> None:
+    fake_session = FakeSession()
+    active_context = build_active_context()
+    source_document, source_document_object = build_document_with_evidence(active_context)
+    fake_session.source_documents = [source_document]
+    fake_session.source_document_objects = [source_document_object]
+    storage_provider = RecordingStorageProvider()
+    client = build_client(monkeypatch, fake_session, active_context, storage_provider)
+
+    response = client.get(f"/source-documents/{source_document.id}/detail")
+
+    assert response.status_code == 200
+    assert response.json()["evidence"]["access"] == {
+        "available": False,
+        "reason": "secure_access_not_implemented",
+    }
+    assert storage_provider.access_requests == []

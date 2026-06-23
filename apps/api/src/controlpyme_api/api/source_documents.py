@@ -16,9 +16,11 @@ from fastapi import (
 from sqlalchemy.orm import Session
 
 from controlpyme_api.api.dependencies import get_db, get_storage_provider
+from controlpyme_api.config.settings import get_settings
 from controlpyme_api.schemas.source_documents import (
     ManualUploadValidationError,
     SourceDocumentDetailRead,
+    SourceDocumentEvidenceAccessRequestRead,
     SourceDocumentHistoryItem,
     SourceDocumentHistoryRead,
     SourceDocumentRead,
@@ -33,10 +35,13 @@ from controlpyme_api.services.active_context import (
 )
 from controlpyme_api.services.source_documents import (
     DEFAULT_SOURCE_DOCUMENT_HISTORY_LIMIT,
+    EvidenceAccessReferenceError,
     SourceDocumentNotFoundError,
+    SourceDocumentObjectNotFoundError,
     StorageWriteError,
     create_manual_upload_source_document,
     create_manual_upload_source_document_with_evidence,
+    create_source_document_evidence_access,
     get_source_document_detail,
     list_manual_upload_source_documents,
 )
@@ -74,6 +79,45 @@ def read_source_document_detail(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="source_document_not_found",
+        ) from exc
+
+
+@router.post(
+    "/{source_document_id}/evidence/{object_id}/access",
+    response_model=SourceDocumentEvidenceAccessRequestRead,
+)
+async def create_source_document_evidence_access_reference(
+    request: Request,
+    source_document_id: UUID,
+    object_id: UUID,
+    session: Annotated[Session, Depends(get_db)],
+    storage_provider: Annotated[StorageProvider, Depends(get_storage_provider)],
+) -> SourceDocumentEvidenceAccessRequestRead:
+    if request.query_params or (await request.body()).strip():
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "evidence_access_request_does_not_accept_client_scope"},
+        )
+
+    active_context = resolve_request_active_context(session)
+    try:
+        return create_source_document_evidence_access(
+            session=session,
+            storage_provider=storage_provider,
+            active_context=active_context,
+            source_document_id=source_document_id,
+            object_id=object_id,
+            expires_in_seconds=get_settings().storage_access_url_ttl_seconds,
+        )
+    except (SourceDocumentNotFoundError, SourceDocumentObjectNotFoundError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="source_document_evidence_not_found",
+        ) from exc
+    except EvidenceAccessReferenceError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail={"code": "evidence_access_reference_failed"},
         ) from exc
 
 
