@@ -43,6 +43,11 @@ MANUAL_UPLOAD_ALLOWED_METADATA_FIELDS = frozenset(
 )
 
 
+def to_camel(value: str) -> str:
+    parts = value.split("_")
+    return parts[0] + "".join(part.capitalize() for part in parts[1:])
+
+
 type ManualUploadValidationIssue = dict[str, str]
 
 
@@ -318,3 +323,76 @@ class SourceDocumentHistoryItem(BaseModel):
 
 class SourceDocumentHistoryRead(BaseModel):
     items: list[SourceDocumentHistoryItem]
+
+
+class SourceDocumentEvidenceObjectRead(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+    id: UUID
+    object_role: str
+    content_type: str
+    content_length_bytes: int
+    checksum: str
+    stored_at: datetime
+
+
+class SourceDocumentEvidenceAccessRead(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+    available: bool
+    reason: str
+
+
+class SourceDocumentEvidenceRead(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+    status: StorageStatus
+    objects: list[SourceDocumentEvidenceObjectRead]
+    access: SourceDocumentEvidenceAccessRead
+
+
+class SourceDocumentExtractionSummaryRead(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+    document_type: str | None
+    invoice_fiscal_type: str | None
+    overall_confidence: float | None
+    field_count: int
+
+
+class SourceDocumentExtractionRead(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+    status: str
+    result: dict[str, object] | None
+    summary: SourceDocumentExtractionSummaryRead
+
+
+class SourceDocumentReviewRead(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+    recommendation_level: str | None
+    reasons: list[str]
+    blocking_reasons: list[str]
+    status: str
+
+
+class SourceDocumentDetailRead(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+    id: UUID
+    source_channel: SourceChannel
+    original_filename: str
+    content_type: str
+    file_size_bytes: int
+    evidence_type_hint: EvidenceTypeHint
+    processing_status: ProcessingStatus
+    storage_status: StorageStatus
+    received_at: datetime
+    uploaded_by_user_id: UUID
+    evidence: SourceDocumentEvidenceRead
+    extraction: SourceDocumentExtractionRead
+    review: SourceDocumentReviewRead
+    warnings: list[object]
+    conflicts: list[object]
+    missing_fields: list[str]
