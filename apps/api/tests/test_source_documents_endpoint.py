@@ -6,7 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from controlpyme_api.api import source_documents as source_documents_api
-from controlpyme_api.api.dependencies import get_db
+from controlpyme_api.api.dependencies import get_db, get_storage_provider
 from controlpyme_api.main import create_app
 from controlpyme_api.models.company import Company
 from controlpyme_api.models.company_membership import CompanyMembership
@@ -20,12 +20,18 @@ from controlpyme_api.models.enums import (
     StorageStatus,
 )
 from controlpyme_api.models.source_document import SourceDocument
+from controlpyme_api.models.source_document_object import SourceDocumentObject
 from controlpyme_api.models.user import User
 from controlpyme_api.services.active_context import ActiveContext, ActiveContextUnavailableError
 from controlpyme_api.services.source_documents import (
     DEFAULT_SOURCE_DOCUMENT_HISTORY_LIMIT,
     MAX_SOURCE_DOCUMENT_HISTORY_LIMIT,
     filter_source_document_history_items,
+)
+from controlpyme_api.storage.provider import (
+    PutObjectRequest,
+    StorageObjectReference,
+    StoredObject,
 )
 
 MAX_MANUAL_UPLOAD_FILE_SIZE_BYTES = 25 * 1024 * 1024
@@ -36,10 +42,13 @@ class FakeSession:
         self.added: list[object] = []
         self.committed = False
         self.source_documents: list[SourceDocument] = []
+        self.source_document_objects: list[SourceDocumentObject] = []
         self.active_company_id: UUID | None = None
 
     def add(self, instance: object) -> None:
         self.added.append(instance)
+        if isinstance(instance, SourceDocumentObject):
+            self.source_document_objects.append(instance)
 
     def commit(self) -> None:
         self.committed = True
@@ -47,6 +56,15 @@ class FakeSession:
     def refresh(self, instance: object) -> None:
         if isinstance(instance, SourceDocument) and instance.id is None:
             instance.id = uuid4()
+        if isinstance(instance, SourceDocumentObject) and instance.id is None:
+            instance.id = uuid4()
+
+    def flush(self) -> None:
+        for instance in self.added:
+            if isinstance(instance, SourceDocument) and instance.id is None:
+                instance.id = uuid4()
+            if isinstance(instance, SourceDocumentObject) and instance.id is None:
+                instance.id = uuid4()
 
     def scalars(self, statement):
         limit_clause = getattr(statement, "_limit_clause", None)
@@ -96,6 +114,7 @@ def build_client(
     monkeypatch,
     fake_session: FakeSession,
     active_context: ActiveContext | None = None,
+    storage_provider=None,
 ) -> TestClient:
     app = create_app()
 
@@ -103,6 +122,8 @@ def build_client(
         yield fake_session
 
     app.dependency_overrides[get_db] = override_get_db
+    if storage_provider is not None:
+        app.dependency_overrides[get_storage_provider] = lambda: storage_provider
     if active_context is not None:
         fake_session.active_company_id = active_context.company.id
         monkeypatch.setattr(
@@ -111,6 +132,32 @@ def build_client(
             lambda session: active_context,
         )
     return TestClient(app)
+
+
+class RecordingStorageProvider:
+    def __init__(self) -> None:
+        self.put_requests: list[PutObjectRequest] = []
+
+    def put_object(self, request: PutObjectRequest) -> StoredObject:
+        self.put_requests.append(request)
+        return StoredObject(
+            reference=StorageObjectReference(
+                provider="memory",
+                bucket="controlpyme-local-evidence",
+                key=request.key,
+            ),
+            content_type=request.content_type,
+            content_length=request.content_length,
+            checksum="checksum",
+            etag="etag",
+            created_at=datetime.now(UTC),
+            metadata=dict(request.metadata),
+        )
+
+
+class FailingStorageProvider:
+    def put_object(self, request: PutObjectRequest) -> StoredObject:
+        raise RuntimeError("provider internal failure")
 
 
 def valid_payload() -> dict[str, object]:
@@ -437,6 +484,181 @@ def test_manual_upload_endpoint_rejects_out_of_scope_fields(monkeypatch) -> None
     response = client.post("/source-documents/manual-upload", json=payload)
 
     assert response.status_code == 422
+
+
+def test_manual_upload_evidence_endpoint_stores_file_outside_database(monkeypatch) -> None:
+    fake_session = FakeSession()
+    active_context = build_active_context()
+    storage_provider = RecordingStorageProvider()
+    client = build_client(monkeypatch, fake_session, active_context, storage_provider)
+
+    response = client.post(
+        "/source-documents/manual-upload/evidence",
+        data={
+            "original_filename": "factura-a.pdf",
+            "content_type": "application/pdf",
+            "file_size_bytes": "9",
+            "evidence_type_hint": "invoice",
+        },
+        files={"file": ("factura-a.pdf", b"pdf bytes", "application/pdf")},
+    )
+
+    assert response.status_code == 201
+    body = response.json()
+    assert body["storage_status"] == StorageStatus.STORED
+    assert body["processing_status"] == ProcessingStatus.STORED
+    assert len(storage_provider.put_requests) == 1
+    assert storage_provider.put_requests[0].content == b"pdf bytes"
+    assert len(fake_session.source_document_objects) == 1
+    source_document_object = fake_session.source_document_objects[0]
+    assert source_document_object.storage_provider == "memory"
+    assert source_document_object.storage_bucket == "controlpyme-local-evidence"
+    assert source_document_object.content_type == "application/pdf"
+    assert source_document_object.content_length_bytes == 9
+    assert source_document_object.checksum == "checksum"
+    assert source_document_object.etag == "etag"
+    assert source_document_object.object_role == "original"
+    assert not hasattr(source_document_object, "content")
+
+
+def test_manual_upload_evidence_object_key_is_opaque(monkeypatch) -> None:
+    fake_session = FakeSession()
+    active_context = build_active_context()
+    active_context.company.name = "Acme SRL"
+    active_context.user.email = "juan@example.com"
+    storage_provider = RecordingStorageProvider()
+    client = build_client(monkeypatch, fake_session, active_context, storage_provider)
+
+    response = client.post(
+        "/source-documents/manual-upload/evidence",
+        data={
+            "original_filename": "factura-a.pdf",
+            "content_type": "application/pdf",
+            "file_size_bytes": "9",
+            "evidence_type_hint": "invoice",
+        },
+        files={"file": ("factura-a.pdf", b"pdf bytes", "application/pdf")},
+    )
+
+    assert response.status_code == 201
+    storage_key = storage_provider.put_requests[0].key
+    source_document = next(item for item in fake_session.added if isinstance(item, SourceDocument))
+    assert storage_key.startswith(
+        f"companies/{active_context.company.id}/source-documents/{source_document.id}/original/"
+    )
+    assert storage_key.endswith(".pdf")
+    assert "Acme SRL" not in storage_key
+    assert "juan@example.com" not in storage_key
+    assert "factura-a.pdf" not in storage_key
+
+
+def test_manual_upload_evidence_storage_failure_persists_failed_source_document(
+    monkeypatch,
+) -> None:
+    fake_session = FakeSession()
+    active_context = build_active_context()
+    client = build_client(monkeypatch, fake_session, active_context, FailingStorageProvider())
+
+    response = client.post(
+        "/source-documents/manual-upload/evidence",
+        data={
+            "original_filename": "factura-a.pdf",
+            "content_type": "application/pdf",
+            "file_size_bytes": "9",
+            "evidence_type_hint": "invoice",
+        },
+        files={"file": ("factura-a.pdf", b"pdf bytes", "application/pdf")},
+    )
+
+    assert response.status_code == 502
+    body = response.json()
+    assert body["detail"]["code"] == "storage_write_failed"
+    assert UUID(body["detail"]["source_document_id"])
+    source_document = next(item for item in fake_session.added if isinstance(item, SourceDocument))
+    assert source_document.storage_status == StorageStatus.FAILED
+    assert source_document.processing_status == ProcessingStatus.UPLOADED
+    assert fake_session.committed is True
+    assert fake_session.source_document_objects == []
+
+
+def test_manual_upload_evidence_endpoint_rejects_client_company_id(monkeypatch) -> None:
+    fake_session = FakeSession()
+    active_context = build_active_context()
+    storage_provider = RecordingStorageProvider()
+    client = build_client(monkeypatch, fake_session, active_context, storage_provider)
+
+    response = client.post(
+        "/source-documents/manual-upload/evidence",
+        data={
+            "original_filename": "factura-a.pdf",
+            "content_type": "application/pdf",
+            "file_size_bytes": "9",
+            "evidence_type_hint": "invoice",
+            "company_id": str(uuid4()),
+        },
+        files={"file": ("factura-a.pdf", b"pdf bytes", "application/pdf")},
+    )
+
+    assert_manual_upload_validation_error(
+        response,
+        field="company_id",
+        code="missing_required_metadata",
+    )
+    assert fake_session.added == []
+
+
+def test_manual_upload_evidence_validation_rules_still_apply(monkeypatch) -> None:
+    fake_session = FakeSession()
+    active_context = build_active_context()
+    client = build_client(monkeypatch, fake_session, active_context, RecordingStorageProvider())
+
+    response = client.post(
+        "/source-documents/manual-upload/evidence",
+        data={
+            "original_filename": "factura-a.exe",
+            "content_type": "application/pdf",
+            "file_size_bytes": "9",
+            "evidence_type_hint": "invoice",
+        },
+        files={"file": ("factura-a.exe", b"pdf bytes", "application/pdf")},
+    )
+
+    assert_manual_upload_validation_error(
+        response,
+        field="original_filename",
+        code="unsupported_file_extension",
+    )
+    assert fake_session.added == []
+
+
+def test_manual_upload_evidence_response_excludes_storage_and_processing_internals(
+    monkeypatch,
+) -> None:
+    fake_session = FakeSession()
+    active_context = build_active_context()
+    client = build_client(monkeypatch, fake_session, active_context, RecordingStorageProvider())
+
+    response = client.post(
+        "/source-documents/manual-upload/evidence",
+        data={
+            "original_filename": "factura-a.pdf",
+            "content_type": "application/pdf",
+            "file_size_bytes": "9",
+            "evidence_type_hint": "invoice",
+        },
+        files={"file": ("factura-a.pdf", b"pdf bytes", "application/pdf")},
+    )
+
+    assert response.status_code == 201
+    body = response.json()
+    assert "file_bytes" not in body
+    assert "storage_url" not in body
+    assert "preview_url" not in body
+    assert "signed_url" not in body
+    assert "storage_key" not in body
+    assert "ocr_output" not in body
+    assert "ai_result" not in body
+    assert "financial_movement_id" not in body
 
 
 def test_manual_upload_history_returns_empty_items(monkeypatch) -> None:

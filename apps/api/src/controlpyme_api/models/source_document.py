@@ -57,3 +57,4 @@ class SourceDocument(UuidPrimaryKeyMixin, TimestampMixin, Base):
 
     company = relationship("Company", back_populates="source_documents")
     uploaded_by_user = relationship("User", back_populates="uploaded_source_documents")
+    objects = relationship("SourceDocumentObject", back_populates="source_document")

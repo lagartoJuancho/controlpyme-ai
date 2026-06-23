@@ -1,11 +1,13 @@
 from controlpyme_api.models.company import Company
 from controlpyme_api.models.company_membership import CompanyMembership
 from controlpyme_api.models.source_document import SourceDocument
+from controlpyme_api.models.source_document_object import SourceDocumentObject
 from controlpyme_api.models.user import User
 
 __all__ = [
     "Company",
     "CompanyMembership",
     "SourceDocument",
+    "SourceDocumentObject",
     "User",
 ]

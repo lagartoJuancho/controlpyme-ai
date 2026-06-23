@@ -1,9 +1,20 @@
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Body, Depends, HTTPException, Query, status
+from fastapi import (
+    APIRouter,
+    Body,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    Request,
+    UploadFile,
+    status,
+)
 from sqlalchemy.orm import Session
 
-from controlpyme_api.api.dependencies import get_db
+from controlpyme_api.api.dependencies import get_db, get_storage_provider
 from controlpyme_api.schemas.source_documents import (
     ManualUploadValidationError,
     SourceDocumentHistoryItem,
@@ -11,6 +22,7 @@ from controlpyme_api.schemas.source_documents import (
     SourceDocumentRead,
     build_manual_upload_validation_detail,
     validate_manual_upload_source_document_payload,
+    validation_issue,
 )
 from controlpyme_api.services.active_context import (
     ActiveContext,
@@ -19,9 +31,12 @@ from controlpyme_api.services.active_context import (
 )
 from controlpyme_api.services.source_documents import (
     DEFAULT_SOURCE_DOCUMENT_HISTORY_LIMIT,
+    StorageWriteError,
     create_manual_upload_source_document,
+    create_manual_upload_source_document_with_evidence,
     list_manual_upload_source_documents,
 )
+from controlpyme_api.storage.provider import StorageProvider
 
 router = APIRouter(prefix="/source-documents", tags=["source-documents"])
 
@@ -60,6 +75,82 @@ def register_manual_upload_source_document(
         active_context=active_context,
         payload=validated_payload,
     )
+    return SourceDocumentRead.model_validate(source_document)
+
+
+@router.post(
+    "/manual-upload/evidence",
+    response_model=SourceDocumentRead,
+    status_code=status.HTTP_201_CREATED,
+)
+async def store_manual_upload_evidence(
+    request: Request,
+    session: Annotated[Session, Depends(get_db)],
+    storage_provider: Annotated[StorageProvider, Depends(get_storage_provider)],
+    file: Annotated[UploadFile, File()],
+    original_filename: Annotated[str, Form()],
+    content_type: Annotated[str, Form()],
+    file_size_bytes: Annotated[int, Form()],
+    evidence_type_hint: Annotated[str, Form()],
+) -> SourceDocumentRead:
+    form = await request.form()
+    allowed_form_fields = {
+        "file",
+        "original_filename",
+        "content_type",
+        "file_size_bytes",
+        "evidence_type_hint",
+    }
+    unexpected_fields = sorted(set(form) - allowed_form_fields)
+    if unexpected_fields:
+        raise HTTPException(
+            status_code=422,
+            detail=build_manual_upload_validation_detail(
+                [
+                    validation_issue(
+                        field=field,
+                        code="missing_required_metadata",
+                        message="Unsupported manual upload metadata field.",
+                    )
+                    for field in unexpected_fields
+                ]
+            ),
+        )
+
+    try:
+        validated_payload = validate_manual_upload_source_document_payload(
+            {
+                "original_filename": original_filename,
+                "content_type": content_type,
+                "file_size_bytes": file_size_bytes,
+                "evidence_type_hint": evidence_type_hint,
+            }
+        )
+    except ManualUploadValidationError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail=build_manual_upload_validation_detail(exc.errors),
+        ) from exc
+
+    active_context = resolve_request_active_context(session)
+    file_content = await file.read()
+    try:
+        source_document = create_manual_upload_source_document_with_evidence(
+            session=session,
+            storage_provider=storage_provider,
+            active_context=active_context,
+            payload=validated_payload,
+            file_content=file_content,
+        )
+    except StorageWriteError as exc:
+        raise HTTPException(
+            status_code=502,
+            detail={
+                "code": "storage_write_failed",
+                "source_document_id": str(exc.source_document_id),
+            },
+        ) from exc
+
     return SourceDocumentRead.model_validate(source_document)
 
 
