@@ -1,7 +1,11 @@
+import { ManualUploadHistory } from "../../../components/upload/manual-upload-history";
 import { ManualUploadForm } from "../../../components/upload/manual-upload-form";
+import { getManualUploadHistory } from "../../../lib/upload/history";
 import { acceptedEvidenceTypes } from "../../../lib/upload/types";
 
-export default function ManualUploadPage() {
+export default async function ManualUploadPage() {
+  const uploadHistory = await getManualUploadHistory();
+
   return (
     <div>
       <p style={{ color: "#475569", marginTop: 0 }}>Manual intake</p>
@@ -45,6 +49,7 @@ export default function ManualUploadPage() {
       </section>
 
       <ManualUploadForm />
+      <ManualUploadHistory history={uploadHistory} />
     </div>
   );
 }

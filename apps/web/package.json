@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@clerk/nextjs": "^7.5.7",
+    "@controlpyme/shared": "file:../../packages/shared",
     "next": "latest",
     "react": "latest",
     "react-dom": "latest"

@@ -1,4 +1,5 @@
 from collections.abc import Generator
+from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 import pytest
@@ -11,6 +12,7 @@ from controlpyme_api.models.company import Company
 from controlpyme_api.models.company_membership import CompanyMembership
 from controlpyme_api.models.enums import (
     CompanyStatus,
+    EvidenceTypeHint,
     MembershipRole,
     MembershipStatus,
     ProcessingStatus,
@@ -20,6 +22,11 @@ from controlpyme_api.models.enums import (
 from controlpyme_api.models.source_document import SourceDocument
 from controlpyme_api.models.user import User
 from controlpyme_api.services.active_context import ActiveContext, ActiveContextUnavailableError
+from controlpyme_api.services.source_documents import (
+    DEFAULT_SOURCE_DOCUMENT_HISTORY_LIMIT,
+    MAX_SOURCE_DOCUMENT_HISTORY_LIMIT,
+    filter_source_document_history_items,
+)
 
 MAX_MANUAL_UPLOAD_FILE_SIZE_BYTES = 25 * 1024 * 1024
 
@@ -28,6 +35,8 @@ class FakeSession:
     def __init__(self) -> None:
         self.added: list[object] = []
         self.committed = False
+        self.source_documents: list[SourceDocument] = []
+        self.active_company_id: UUID | None = None
 
     def add(self, instance: object) -> None:
         self.added.append(instance)
@@ -39,8 +48,29 @@ class FakeSession:
         if isinstance(instance, SourceDocument) and instance.id is None:
             instance.id = uuid4()
 
+    def scalars(self, statement):
+        limit_clause = getattr(statement, "_limit_clause", None)
+        limit = getattr(limit_clause, "value", DEFAULT_SOURCE_DOCUMENT_HISTORY_LIMIT)
+        if self.active_company_id is None:
+            return FakeScalarResult([])
+        return FakeScalarResult(
+            filter_source_document_history_items(
+                source_documents=self.source_documents,
+                company_id=self.active_company_id,
+                limit=limit,
+            )
+        )
+
     def close(self) -> None:
         pass
+
+
+class FakeScalarResult:
+    def __init__(self, items: list[SourceDocument]) -> None:
+        self.items = items
+
+    def __iter__(self):
+        return iter(self.items)
 
 
 def build_active_context() -> ActiveContext:
@@ -74,6 +104,7 @@ def build_client(
 
     app.dependency_overrides[get_db] = override_get_db
     if active_context is not None:
+        fake_session.active_company_id = active_context.company.id
         monkeypatch.setattr(
             source_documents_api,
             "resolve_active_context",
@@ -89,6 +120,30 @@ def valid_payload() -> dict[str, object]:
         "file_size_bytes": 12345,
         "evidence_type_hint": "invoice",
     }
+
+
+def build_source_document(
+    *,
+    company_id: UUID,
+    uploaded_by_user_id: UUID,
+    original_filename: str,
+    received_at: datetime,
+    document_id: UUID | None = None,
+) -> SourceDocument:
+    source_document = SourceDocument(
+        company_id=company_id,
+        uploaded_by_user_id=uploaded_by_user_id,
+        source_channel=SourceChannel.MANUAL_UPLOAD,
+        original_filename=original_filename,
+        content_type="application/pdf",
+        file_size_bytes=12345,
+        evidence_type_hint=EvidenceTypeHint.INVOICE,
+        processing_status=ProcessingStatus.UPLOADED,
+        storage_status=StorageStatus.NOT_STORED,
+        received_at=received_at,
+    )
+    source_document.id = document_id or uuid4()
+    return source_document
 
 
 def assert_manual_upload_validation_error(
@@ -382,3 +437,199 @@ def test_manual_upload_endpoint_rejects_out_of_scope_fields(monkeypatch) -> None
     response = client.post("/source-documents/manual-upload", json=payload)
 
     assert response.status_code == 422
+
+
+def test_manual_upload_history_returns_empty_items(monkeypatch) -> None:
+    client = build_client(monkeypatch, FakeSession(), build_active_context())
+
+    response = client.get("/source-documents/manual-upload/history")
+
+    assert response.status_code == 200
+    assert response.json() == {"items": []}
+
+
+def test_manual_upload_history_lists_only_active_company_documents(monkeypatch) -> None:
+    fake_session = FakeSession()
+    active_context = build_active_context()
+    other_company_id = uuid4()
+    now = datetime(2026, 6, 23, 6, 10, tzinfo=UTC)
+    fake_session.source_documents = [
+        build_source_document(
+            company_id=active_context.company.id,
+            uploaded_by_user_id=active_context.user.id,
+            original_filename="active-company.pdf",
+            received_at=now,
+        ),
+        build_source_document(
+            company_id=other_company_id,
+            uploaded_by_user_id=active_context.user.id,
+            original_filename="other-company.pdf",
+            received_at=now + timedelta(minutes=1),
+        ),
+    ]
+    client = build_client(monkeypatch, fake_session, active_context)
+
+    response = client.get("/source-documents/manual-upload/history")
+
+    assert response.status_code == 200
+    items = response.json()["items"]
+    assert [item["original_filename"] for item in items] == ["active-company.pdf"]
+
+
+def test_manual_upload_history_orders_by_received_at_and_id_desc(monkeypatch) -> None:
+    fake_session = FakeSession()
+    active_context = build_active_context()
+    same_received_at = datetime(2026, 6, 23, 6, 10, tzinfo=UTC)
+    older_received_at = same_received_at - timedelta(minutes=5)
+    lower_id = UUID("00000000-0000-4000-8000-000000000001")
+    higher_id = UUID("00000000-0000-4000-8000-000000000002")
+    fake_session.source_documents = [
+        build_source_document(
+            company_id=active_context.company.id,
+            uploaded_by_user_id=active_context.user.id,
+            original_filename="older.pdf",
+            received_at=older_received_at,
+        ),
+        build_source_document(
+            company_id=active_context.company.id,
+            uploaded_by_user_id=active_context.user.id,
+            original_filename="same-time-lower-id.pdf",
+            received_at=same_received_at,
+            document_id=lower_id,
+        ),
+        build_source_document(
+            company_id=active_context.company.id,
+            uploaded_by_user_id=active_context.user.id,
+            original_filename="same-time-higher-id.pdf",
+            received_at=same_received_at,
+            document_id=higher_id,
+        ),
+    ]
+    client = build_client(monkeypatch, fake_session, active_context)
+
+    response = client.get("/source-documents/manual-upload/history")
+
+    assert response.status_code == 200
+    assert [item["original_filename"] for item in response.json()["items"]] == [
+        "same-time-higher-id.pdf",
+        "same-time-lower-id.pdf",
+        "older.pdf",
+    ]
+
+
+def test_manual_upload_history_uses_default_limit(monkeypatch) -> None:
+    fake_session = FakeSession()
+    active_context = build_active_context()
+    now = datetime(2026, 6, 23, 6, 10, tzinfo=UTC)
+    fake_session.source_documents = [
+        build_source_document(
+            company_id=active_context.company.id,
+            uploaded_by_user_id=active_context.user.id,
+            original_filename=f"document-{index}.pdf",
+            received_at=now + timedelta(minutes=index),
+        )
+        for index in range(DEFAULT_SOURCE_DOCUMENT_HISTORY_LIMIT + 1)
+    ]
+    client = build_client(monkeypatch, fake_session, active_context)
+
+    response = client.get("/source-documents/manual-upload/history")
+
+    assert response.status_code == 200
+    assert len(response.json()["items"]) == DEFAULT_SOURCE_DOCUMENT_HISTORY_LIMIT
+
+
+def test_manual_upload_history_respects_explicit_limit(monkeypatch) -> None:
+    fake_session = FakeSession()
+    active_context = build_active_context()
+    now = datetime(2026, 6, 23, 6, 10, tzinfo=UTC)
+    fake_session.source_documents = [
+        build_source_document(
+            company_id=active_context.company.id,
+            uploaded_by_user_id=active_context.user.id,
+            original_filename=f"document-{index}.pdf",
+            received_at=now + timedelta(minutes=index),
+        )
+        for index in range(5)
+    ]
+    client = build_client(monkeypatch, fake_session, active_context)
+
+    response = client.get("/source-documents/manual-upload/history?limit=2")
+
+    assert response.status_code == 200
+    assert len(response.json()["items"]) == 2
+
+
+def test_manual_upload_history_caps_limit(monkeypatch) -> None:
+    fake_session = FakeSession()
+    active_context = build_active_context()
+    now = datetime(2026, 6, 23, 6, 10, tzinfo=UTC)
+    fake_session.source_documents = [
+        build_source_document(
+            company_id=active_context.company.id,
+            uploaded_by_user_id=active_context.user.id,
+            original_filename=f"document-{index}.pdf",
+            received_at=now + timedelta(minutes=index),
+        )
+        for index in range(MAX_SOURCE_DOCUMENT_HISTORY_LIMIT + 1)
+    ]
+    client = build_client(monkeypatch, fake_session, active_context)
+
+    response = client.get("/source-documents/manual-upload/history?limit=99")
+
+    assert response.status_code == 200
+    assert len(response.json()["items"]) == MAX_SOURCE_DOCUMENT_HISTORY_LIMIT
+
+
+def test_manual_upload_history_response_shape_excludes_out_of_scope_fields(monkeypatch) -> None:
+    fake_session = FakeSession()
+    active_context = build_active_context()
+    fake_session.source_documents = [
+        build_source_document(
+            company_id=active_context.company.id,
+            uploaded_by_user_id=active_context.user.id,
+            original_filename="factura-a.pdf",
+            received_at=datetime(2026, 6, 23, 6, 10, tzinfo=UTC),
+        )
+    ]
+    client = build_client(monkeypatch, fake_session, active_context)
+
+    response = client.get("/source-documents/manual-upload/history")
+
+    assert response.status_code == 200
+    item = response.json()["items"][0]
+    assert set(item) == {
+        "id",
+        "source_channel",
+        "original_filename",
+        "content_type",
+        "file_size_bytes",
+        "evidence_type_hint",
+        "processing_status",
+        "storage_status",
+        "received_at",
+        "uploaded_by_user_id",
+    }
+    assert "company_id" not in item
+    assert "storage_url" not in item
+    assert "object_key" not in item
+    assert "file_bytes" not in item
+    assert "ocr_output" not in item
+    assert "ai_result" not in item
+    assert "review_status" not in item
+    assert "financial_movement_id" not in item
+    assert "document_type" not in item
+
+
+def test_manual_upload_history_returns_clear_error_without_active_context(monkeypatch) -> None:
+    fake_session = FakeSession()
+    client = build_client(monkeypatch, fake_session)
+
+    def unavailable_context(session) -> ActiveContext:
+        raise ActiveContextUnavailableError("active_context_not_available")
+
+    monkeypatch.setattr(source_documents_api, "resolve_active_context", unavailable_context)
+
+    response = client.get("/source-documents/manual-upload/history")
+
+    assert response.status_code == 409
+    assert response.json() == {"detail": "active_context_not_available"}
