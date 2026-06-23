@@ -19,6 +19,7 @@ def test_metadata_contains_initial_tables() -> None:
         "users",
         "company_memberships",
         "source_documents",
+        "source_document_objects",
     }
 
 
@@ -33,6 +34,7 @@ def test_critical_constraints_exist() -> None:
     users = Base.metadata.tables["users"]
     memberships = Base.metadata.tables["company_memberships"]
     source_documents = Base.metadata.tables["source_documents"]
+    source_document_objects = Base.metadata.tables["source_document_objects"]
 
     user_unique_constraints = [
         constraint for constraint in users.constraints if isinstance(constraint, UniqueConstraint)
@@ -62,14 +64,34 @@ def test_critical_constraints_exist() -> None:
         for constraint in source_document_checks
     )
 
+    source_document_object_unique_constraints = [
+        constraint
+        for constraint in source_document_objects.constraints
+        if isinstance(constraint, UniqueConstraint)
+    ]
+    assert any(
+        {"source_document_id", "object_role"} == {column.name for column in constraint.columns}
+        for constraint in source_document_object_unique_constraints
+    )
+    source_document_object_checks = [
+        constraint
+        for constraint in source_document_objects.constraints
+        if isinstance(constraint, CheckConstraint)
+    ]
+    assert any(
+        constraint.name == "ck_source_document_objects_content_length_positive"
+        for constraint in source_document_object_checks
+    )
+
 
 def test_critical_indexes_exist() -> None:
     memberships = Base.metadata.tables["company_memberships"]
     source_documents = Base.metadata.tables["source_documents"]
+    source_document_objects = Base.metadata.tables["source_document_objects"]
 
     index_names = {
         index.name
-        for table in (memberships, source_documents)
+        for table in (memberships, source_documents, source_document_objects)
         for index in table.indexes
         if isinstance(index, Index)
     }
@@ -79,6 +101,8 @@ def test_critical_indexes_exist() -> None:
     assert "ix_source_documents_company_id" in index_names
     assert "ix_source_documents_uploaded_by_user_id" in index_names
     assert "ix_source_documents_company_received_at" in index_names
+    assert "ix_source_document_objects_company_id" in index_names
+    assert "ix_source_document_objects_source_document_id" in index_names
 
 
 def test_enum_values_match_task_scope() -> None:
