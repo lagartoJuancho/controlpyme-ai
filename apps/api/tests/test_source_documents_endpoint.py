@@ -1,6 +1,7 @@
 from collections.abc import Generator
 from uuid import UUID, uuid4
 
+import pytest
 from fastapi.testclient import TestClient
 
 from controlpyme_api.api import source_documents as source_documents_api
@@ -19,6 +20,8 @@ from controlpyme_api.models.enums import (
 from controlpyme_api.models.source_document import SourceDocument
 from controlpyme_api.models.user import User
 from controlpyme_api.services.active_context import ActiveContext, ActiveContextUnavailableError
+
+MAX_MANUAL_UPLOAD_FILE_SIZE_BYTES = 25 * 1024 * 1024
 
 
 class FakeSession:
@@ -88,6 +91,20 @@ def valid_payload() -> dict[str, object]:
     }
 
 
+def assert_manual_upload_validation_error(
+    response,
+    field: str,
+    code: str,
+) -> None:
+    assert response.status_code == 422
+    body = response.json()
+    assert body["detail"]["code"] == "manual_upload_validation_failed"
+    assert {
+        "field": field,
+        "code": code,
+    }.items() <= body["detail"]["errors"][0].items()
+
+
 def test_manual_upload_endpoint_persists_server_scoped_source_document(monkeypatch) -> None:
     fake_session = FakeSession()
     active_context = build_active_context()
@@ -115,6 +132,38 @@ def test_manual_upload_endpoint_persists_server_scoped_source_document(monkeypat
     assert source_document.uploaded_by_user_id == active_context.user.id
 
 
+@pytest.mark.parametrize(
+    ("content_type", "filename"),
+    [
+        ("application/pdf", "factura-a.pdf"),
+        ("image/jpeg", "ticket.jpg"),
+        ("image/jpeg", "ticket.jpeg"),
+        ("image/png", "receipt.png"),
+        ("image/webp", "receipt.webp"),
+        ("text/csv", "bank-statement.csv"),
+    ],
+)
+def test_manual_upload_endpoint_accepts_supported_file_metadata(
+    monkeypatch,
+    content_type: str,
+    filename: str,
+) -> None:
+    fake_session = FakeSession()
+    client = build_client(monkeypatch, fake_session, build_active_context())
+    payload = valid_payload() | {
+        "original_filename": filename,
+        "content_type": content_type.upper(),
+    }
+
+    response = client.post("/source-documents/manual-upload", json=payload)
+
+    assert response.status_code == 201
+    body = response.json()
+    assert body["original_filename"] == filename
+    assert body["content_type"] == content_type
+    assert fake_session.committed is True
+
+
 def test_manual_upload_endpoint_does_not_require_client_company_or_user(monkeypatch) -> None:
     client = build_client(monkeypatch, FakeSession(), build_active_context())
 
@@ -136,39 +185,172 @@ def test_manual_upload_endpoint_rejects_client_company_and_user_fields(monkeypat
 
 
 def test_manual_upload_endpoint_rejects_invalid_evidence_type_hint(monkeypatch) -> None:
-    client = build_client(monkeypatch, FakeSession(), build_active_context())
+    fake_session = FakeSession()
+    client = build_client(monkeypatch, fake_session, build_active_context())
     payload = valid_payload() | {"evidence_type_hint": "storage_url"}
 
     response = client.post("/source-documents/manual-upload", json=payload)
 
-    assert response.status_code == 422
+    assert_manual_upload_validation_error(
+        response,
+        field="evidence_type_hint",
+        code="invalid_evidence_type_hint",
+    )
+    assert fake_session.added == []
 
 
 def test_manual_upload_endpoint_rejects_negative_file_size(monkeypatch) -> None:
-    client = build_client(monkeypatch, FakeSession(), build_active_context())
+    fake_session = FakeSession()
+    client = build_client(monkeypatch, fake_session, build_active_context())
     payload = valid_payload() | {"file_size_bytes": -1}
 
     response = client.post("/source-documents/manual-upload", json=payload)
 
-    assert response.status_code == 422
+    assert_manual_upload_validation_error(
+        response,
+        field="file_size_bytes",
+        code="file_size_must_be_positive",
+    )
+    assert fake_session.added == []
+
+
+def test_manual_upload_endpoint_rejects_zero_file_size(monkeypatch) -> None:
+    fake_session = FakeSession()
+    client = build_client(monkeypatch, fake_session, build_active_context())
+    payload = valid_payload() | {"file_size_bytes": 0}
+
+    response = client.post("/source-documents/manual-upload", json=payload)
+
+    assert_manual_upload_validation_error(
+        response,
+        field="file_size_bytes",
+        code="file_size_must_be_positive",
+    )
+    assert fake_session.added == []
+
+
+def test_manual_upload_endpoint_rejects_file_size_above_limit(monkeypatch) -> None:
+    fake_session = FakeSession()
+    client = build_client(monkeypatch, fake_session, build_active_context())
+    payload = valid_payload() | {
+        "file_size_bytes": MAX_MANUAL_UPLOAD_FILE_SIZE_BYTES + 1,
+    }
+
+    response = client.post("/source-documents/manual-upload", json=payload)
+
+    assert_manual_upload_validation_error(
+        response,
+        field="file_size_bytes",
+        code="file_size_exceeds_limit",
+    )
+    assert fake_session.added == []
 
 
 def test_manual_upload_endpoint_rejects_blank_original_filename(monkeypatch) -> None:
-    client = build_client(monkeypatch, FakeSession(), build_active_context())
+    fake_session = FakeSession()
+    client = build_client(monkeypatch, fake_session, build_active_context())
     payload = valid_payload() | {"original_filename": "   "}
 
     response = client.post("/source-documents/manual-upload", json=payload)
 
-    assert response.status_code == 422
+    assert_manual_upload_validation_error(
+        response,
+        field="original_filename",
+        code="blank_original_filename",
+    )
+    assert fake_session.added == []
 
 
 def test_manual_upload_endpoint_rejects_blank_content_type(monkeypatch) -> None:
-    client = build_client(monkeypatch, FakeSession(), build_active_context())
+    fake_session = FakeSession()
+    client = build_client(monkeypatch, fake_session, build_active_context())
     payload = valid_payload() | {"content_type": "   "}
 
     response = client.post("/source-documents/manual-upload", json=payload)
 
-    assert response.status_code == 422
+    assert_manual_upload_validation_error(
+        response,
+        field="content_type",
+        code="blank_content_type",
+    )
+    assert fake_session.added == []
+
+
+@pytest.mark.parametrize(
+    "content_type",
+    ["application/octet-stream", "application/zip", "text/html"],
+)
+def test_manual_upload_endpoint_rejects_unsupported_content_type(
+    monkeypatch,
+    content_type: str,
+) -> None:
+    fake_session = FakeSession()
+    client = build_client(monkeypatch, fake_session, build_active_context())
+    payload = valid_payload() | {"content_type": content_type}
+
+    response = client.post("/source-documents/manual-upload", json=payload)
+
+    assert_manual_upload_validation_error(
+        response,
+        field="content_type",
+        code="unsupported_content_type",
+    )
+    assert fake_session.added == []
+
+
+def test_manual_upload_endpoint_rejects_text_plain(monkeypatch) -> None:
+    fake_session = FakeSession()
+    client = build_client(monkeypatch, fake_session, build_active_context())
+    payload = valid_payload() | {
+        "original_filename": "notes.txt",
+        "content_type": "text/plain",
+    }
+
+    response = client.post("/source-documents/manual-upload", json=payload)
+
+    assert_manual_upload_validation_error(
+        response,
+        field="original_filename",
+        code="unsupported_file_extension",
+    )
+    assert fake_session.added == []
+
+
+def test_manual_upload_endpoint_rejects_unsupported_file_extension(monkeypatch) -> None:
+    fake_session = FakeSession()
+    client = build_client(monkeypatch, fake_session, build_active_context())
+    payload = valid_payload() | {
+        "original_filename": "factura-a.exe",
+        "content_type": "application/pdf",
+    }
+
+    response = client.post("/source-documents/manual-upload", json=payload)
+
+    assert_manual_upload_validation_error(
+        response,
+        field="original_filename",
+        code="unsupported_file_extension",
+    )
+    assert fake_session.added == []
+
+
+def test_manual_upload_endpoint_rejects_missing_required_metadata(monkeypatch) -> None:
+    fake_session = FakeSession()
+    client = build_client(monkeypatch, fake_session, build_active_context())
+    payload = {
+        "content_type": "application/pdf",
+        "file_size_bytes": 12345,
+        "evidence_type_hint": "invoice",
+    }
+
+    response = client.post("/source-documents/manual-upload", json=payload)
+
+    assert_manual_upload_validation_error(
+        response,
+        field="original_filename",
+        code="missing_required_metadata",
+    )
+    assert fake_session.added == []
 
 
 def test_manual_upload_endpoint_returns_clear_error_without_active_context(monkeypatch) -> None:
