@@ -79,6 +79,19 @@ class FakeSession:
             )
         )
 
+    def execute(self, statement):
+        statement_params = statement.compile().params
+        matching_source_document = next(
+            (
+                source_document
+                for source_document in self.source_documents
+                if source_document.company_id == self.active_company_id
+                and source_document.id in statement_params.values()
+            ),
+            None,
+        )
+        return FakeExecuteResult(matching_source_document)
+
     def close(self) -> None:
         pass
 
@@ -89,6 +102,14 @@ class FakeScalarResult:
 
     def __iter__(self):
         return iter(self.items)
+
+
+class FakeExecuteResult:
+    def __init__(self, item: SourceDocument | None) -> None:
+        self.item = item
+
+    def scalar_one_or_none(self) -> SourceDocument | None:
+        return self.item
 
 
 def build_active_context() -> ActiveContext:
@@ -190,7 +211,30 @@ def build_source_document(
         received_at=received_at,
     )
     source_document.id = document_id or uuid4()
+    source_document.objects = []
     return source_document
+
+
+def build_source_document_object(
+    *,
+    source_document: SourceDocument,
+    object_role: str = "original",
+) -> SourceDocumentObject:
+    source_document_object = SourceDocumentObject(
+        source_document_id=source_document.id,
+        company_id=source_document.company_id,
+        storage_provider="memory",
+        storage_bucket="controlpyme-local-evidence",
+        storage_key=f"companies/{source_document.company_id}/source-documents/{source_document.id}/original/object.pdf",
+        content_type=source_document.content_type,
+        content_length_bytes=source_document.file_size_bytes,
+        checksum="sha256:example",
+        etag="etag",
+        object_role=object_role,
+        stored_at=source_document.received_at + timedelta(seconds=1),
+    )
+    source_document_object.id = uuid4()
+    return source_document_object
 
 
 def assert_manual_upload_validation_error(
@@ -855,3 +899,193 @@ def test_manual_upload_history_returns_clear_error_without_active_context(monkey
 
     assert response.status_code == 409
     assert response.json() == {"detail": "active_context_not_available"}
+
+
+def test_source_document_detail_returns_active_company_document(monkeypatch) -> None:
+    fake_session = FakeSession()
+    active_context = build_active_context()
+    source_document = build_source_document(
+        company_id=active_context.company.id,
+        uploaded_by_user_id=active_context.user.id,
+        original_filename="factura-a.pdf",
+        received_at=datetime(2026, 6, 23, 6, 10, tzinfo=UTC),
+    )
+    fake_session.source_documents = [source_document]
+    client = build_client(monkeypatch, fake_session, active_context)
+
+    response = client.get(f"/source-documents/{source_document.id}/detail")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert UUID(body["id"]) == source_document.id
+    assert body["sourceChannel"] == "manual_upload"
+    assert body["originalFilename"] == "factura-a.pdf"
+    assert body["contentType"] == "application/pdf"
+    assert body["fileSizeBytes"] == 12345
+    assert body["evidenceTypeHint"] == "invoice"
+    assert body["processingStatus"] == "uploaded"
+    assert body["storageStatus"] == "not_stored"
+    assert body["uploadedByUserId"] == str(active_context.user.id)
+
+
+def test_source_document_detail_returns_404_for_other_company_document(monkeypatch) -> None:
+    fake_session = FakeSession()
+    active_context = build_active_context()
+    other_company_document = build_source_document(
+        company_id=uuid4(),
+        uploaded_by_user_id=active_context.user.id,
+        original_filename="other-company.pdf",
+        received_at=datetime(2026, 6, 23, 6, 10, tzinfo=UTC),
+    )
+    fake_session.source_documents = [other_company_document]
+    client = build_client(monkeypatch, fake_session, active_context)
+
+    response = client.get(f"/source-documents/{other_company_document.id}/detail")
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "source_document_not_found"}
+
+
+def test_source_document_detail_returns_404_for_missing_document(monkeypatch) -> None:
+    fake_session = FakeSession()
+    client = build_client(monkeypatch, fake_session, build_active_context())
+
+    response = client.get(f"/source-documents/{uuid4()}/detail")
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "source_document_not_found"}
+
+
+def test_source_document_detail_returns_clear_error_without_active_context(monkeypatch) -> None:
+    fake_session = FakeSession()
+    client = build_client(monkeypatch, fake_session)
+
+    def unavailable_context(session) -> ActiveContext:
+        raise ActiveContextUnavailableError("active_context_not_available")
+
+    monkeypatch.setattr(source_documents_api, "resolve_active_context", unavailable_context)
+
+    response = client.get(f"/source-documents/{uuid4()}/detail")
+
+    assert response.status_code == 409
+    assert response.json() == {"detail": "active_context_not_available"}
+
+
+def test_source_document_detail_without_evidence_returns_safe_placeholders(monkeypatch) -> None:
+    fake_session = FakeSession()
+    active_context = build_active_context()
+    source_document = build_source_document(
+        company_id=active_context.company.id,
+        uploaded_by_user_id=active_context.user.id,
+        original_filename="metadata-only.pdf",
+        received_at=datetime(2026, 6, 23, 6, 10, tzinfo=UTC),
+    )
+    fake_session.source_documents = [source_document]
+    client = build_client(monkeypatch, fake_session, active_context)
+
+    response = client.get(f"/source-documents/{source_document.id}/detail")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["evidence"] == {
+        "status": "not_stored",
+        "objects": [],
+        "access": {
+            "available": False,
+            "reason": "secure_access_not_implemented",
+        },
+    }
+    assert body["extraction"] == {
+        "status": "not_available",
+        "result": None,
+        "summary": {
+            "documentType": None,
+            "invoiceFiscalType": None,
+            "overallConfidence": None,
+            "fieldCount": 0,
+        },
+    }
+    assert body["review"] == {
+        "recommendationLevel": None,
+        "reasons": [],
+        "blockingReasons": [],
+        "status": "not_evaluated",
+    }
+    assert body["warnings"] == []
+    assert body["conflicts"] == []
+    assert body["missingFields"] == []
+
+
+def test_source_document_detail_with_evidence_returns_allowed_object_metadata(monkeypatch) -> None:
+    fake_session = FakeSession()
+    active_context = build_active_context()
+    source_document = build_source_document(
+        company_id=active_context.company.id,
+        uploaded_by_user_id=active_context.user.id,
+        original_filename="stored.pdf",
+        received_at=datetime(2026, 6, 23, 6, 10, tzinfo=UTC),
+    )
+    source_document.storage_status = StorageStatus.STORED
+    source_document.processing_status = ProcessingStatus.STORED
+    source_document.objects = [build_source_document_object(source_document=source_document)]
+    fake_session.source_documents = [source_document]
+    client = build_client(monkeypatch, fake_session, active_context)
+
+    response = client.get(f"/source-documents/{source_document.id}/detail")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["evidence"]["status"] == "stored"
+    assert body["evidence"]["access"] == {
+        "available": False,
+        "reason": "secure_access_not_implemented",
+    }
+    assert body["evidence"]["objects"] == [
+        {
+            "id": str(source_document.objects[0].id),
+            "objectRole": "original",
+            "contentType": "application/pdf",
+            "contentLengthBytes": 12345,
+            "checksum": "sha256:example",
+            "storedAt": source_document.objects[0].stored_at.isoformat().replace("+00:00", "Z"),
+        }
+    ]
+
+
+def test_source_document_detail_response_shape_excludes_out_of_scope_fields(monkeypatch) -> None:
+    fake_session = FakeSession()
+    active_context = build_active_context()
+    source_document = build_source_document(
+        company_id=active_context.company.id,
+        uploaded_by_user_id=active_context.user.id,
+        original_filename="factura-a.pdf",
+        received_at=datetime(2026, 6, 23, 6, 10, tzinfo=UTC),
+    )
+    source_document.objects = [build_source_document_object(source_document=source_document)]
+    fake_session.source_documents = [source_document]
+    client = build_client(monkeypatch, fake_session, active_context)
+
+    response = client.get(f"/source-documents/{source_document.id}/detail")
+
+    assert response.status_code == 200
+    body = response.json()
+    serialized_body = str(body)
+    assert "company_id" not in body
+    assert "companyId" not in body
+    assert "storage_key" not in serialized_body
+    assert "storageKey" not in serialized_body
+    assert "storage_bucket" not in serialized_body
+    assert "storageBucket" not in serialized_body
+    assert "storage_provider" not in serialized_body
+    assert "storageProvider" not in serialized_body
+    assert "etag" not in serialized_body.lower()
+    assert "signedUrl" not in serialized_body
+    assert "previewUrl" not in serialized_body
+    assert "fileBytes" not in serialized_body
+    assert "rawBytes" not in serialized_body
+    assert "ocr" not in serialized_body.lower()
+    assert "aiResult" not in serialized_body
+    assert "ai_result" not in serialized_body
+    assert "reviewAction" not in serialized_body
+    assert "audit" not in serialized_body.lower()
+    assert "financialMovement" not in serialized_body

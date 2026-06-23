@@ -1,4 +1,5 @@
 from typing import Annotated, Any
+from uuid import UUID
 
 from fastapi import (
     APIRouter,
@@ -17,6 +18,7 @@ from sqlalchemy.orm import Session
 from controlpyme_api.api.dependencies import get_db, get_storage_provider
 from controlpyme_api.schemas.source_documents import (
     ManualUploadValidationError,
+    SourceDocumentDetailRead,
     SourceDocumentHistoryItem,
     SourceDocumentHistoryRead,
     SourceDocumentRead,
@@ -31,9 +33,11 @@ from controlpyme_api.services.active_context import (
 )
 from controlpyme_api.services.source_documents import (
     DEFAULT_SOURCE_DOCUMENT_HISTORY_LIMIT,
+    SourceDocumentNotFoundError,
     StorageWriteError,
     create_manual_upload_source_document,
     create_manual_upload_source_document_with_evidence,
+    get_source_document_detail,
     list_manual_upload_source_documents,
 )
 from controlpyme_api.storage.provider import StorageProvider
@@ -48,6 +52,28 @@ def resolve_request_active_context(session: Session) -> ActiveContext:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="active_context_not_available",
+        ) from exc
+
+
+@router.get(
+    "/{source_document_id}/detail",
+    response_model=SourceDocumentDetailRead,
+)
+def read_source_document_detail(
+    source_document_id: UUID,
+    session: Annotated[Session, Depends(get_db)],
+) -> SourceDocumentDetailRead:
+    active_context = resolve_request_active_context(session)
+    try:
+        return get_source_document_detail(
+            session=session,
+            active_context=active_context,
+            source_document_id=source_document_id,
+        )
+    except SourceDocumentNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="source_document_not_found",
         ) from exc
 
 

@@ -2,13 +2,22 @@ from pathlib import PurePath
 from uuid import UUID, uuid4
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from controlpyme_api.database.base import utc_now
 from controlpyme_api.models.enums import ProcessingStatus, SourceChannel, StorageStatus
 from controlpyme_api.models.source_document import SourceDocument
 from controlpyme_api.models.source_document_object import SourceDocumentObject
-from controlpyme_api.schemas.source_documents import ManualUploadSourceDocumentCreate
+from controlpyme_api.schemas.source_documents import (
+    ManualUploadSourceDocumentCreate,
+    SourceDocumentDetailRead,
+    SourceDocumentEvidenceAccessRead,
+    SourceDocumentEvidenceObjectRead,
+    SourceDocumentEvidenceRead,
+    SourceDocumentExtractionRead,
+    SourceDocumentExtractionSummaryRead,
+    SourceDocumentReviewRead,
+)
 from controlpyme_api.services.active_context import ActiveContext
 from controlpyme_api.storage.provider import PutObjectRequest, StorageProvider
 
@@ -21,6 +30,12 @@ class StorageWriteError(RuntimeError):
     def __init__(self, source_document_id: UUID) -> None:
         self.source_document_id = source_document_id
         super().__init__("storage_write_failed")
+
+
+class SourceDocumentNotFoundError(RuntimeError):
+    def __init__(self, source_document_id: UUID) -> None:
+        self.source_document_id = source_document_id
+        super().__init__("source_document_not_found")
 
 
 def create_manual_upload_source_document(
@@ -162,3 +177,82 @@ def list_manual_upload_source_documents(
         .limit(normalized_limit)
     )
     return list(session.scalars(statement))
+
+
+def build_source_document_detail_read(source_document: SourceDocument) -> SourceDocumentDetailRead:
+    evidence_objects = [
+        SourceDocumentEvidenceObjectRead(
+            id=source_document_object.id,
+            object_role=source_document_object.object_role,
+            content_type=source_document_object.content_type,
+            content_length_bytes=source_document_object.content_length_bytes,
+            checksum=source_document_object.checksum,
+            stored_at=source_document_object.stored_at,
+        )
+        for source_document_object in sorted(
+            source_document.objects,
+            key=lambda source_document_object: (
+                source_document_object.object_role,
+                str(source_document_object.id),
+            ),
+        )
+    ]
+
+    return SourceDocumentDetailRead(
+        id=source_document.id,
+        source_channel=source_document.source_channel,
+        original_filename=source_document.original_filename,
+        content_type=source_document.content_type,
+        file_size_bytes=source_document.file_size_bytes,
+        evidence_type_hint=source_document.evidence_type_hint,
+        processing_status=source_document.processing_status,
+        storage_status=source_document.storage_status,
+        received_at=source_document.received_at,
+        uploaded_by_user_id=source_document.uploaded_by_user_id,
+        evidence=SourceDocumentEvidenceRead(
+            status=source_document.storage_status,
+            objects=evidence_objects,
+            access=SourceDocumentEvidenceAccessRead(
+                available=False,
+                reason="secure_access_not_implemented",
+            ),
+        ),
+        extraction=SourceDocumentExtractionRead(
+            status="not_available",
+            result=None,
+            summary=SourceDocumentExtractionSummaryRead(
+                document_type=None,
+                invoice_fiscal_type=None,
+                overall_confidence=None,
+                field_count=0,
+            ),
+        ),
+        review=SourceDocumentReviewRead(
+            recommendation_level=None,
+            reasons=[],
+            blocking_reasons=[],
+            status="not_evaluated",
+        ),
+        warnings=[],
+        conflicts=[],
+        missing_fields=[],
+    )
+
+
+def get_source_document_detail(
+    session: Session,
+    active_context: ActiveContext,
+    source_document_id: UUID,
+) -> SourceDocumentDetailRead:
+    statement = (
+        select(SourceDocument)
+        .options(selectinload(SourceDocument.objects))
+        .where(
+            SourceDocument.id == source_document_id,
+            SourceDocument.company_id == active_context.company.id,
+        )
+    )
+    source_document = session.execute(statement).scalar_one_or_none()
+    if source_document is None:
+        raise SourceDocumentNotFoundError(source_document_id)
+    return build_source_document_detail_read(source_document)
