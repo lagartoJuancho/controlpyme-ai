@@ -343,6 +343,17 @@ class SourceDocumentEvidenceAccessRead(BaseModel):
     reason: str
 
 
+class SourceDocumentEvidenceAccessRequestRead(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+    available: bool
+    access_type: str
+    method: str
+    url: str
+    expires_at: datetime
+    expires_in_seconds: int
+
+
 class SourceDocumentEvidenceRead(BaseModel):
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
 
