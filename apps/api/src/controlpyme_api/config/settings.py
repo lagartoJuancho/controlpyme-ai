@@ -22,6 +22,16 @@ class Settings(BaseSettings):
         default="ControlPyme Local Company",
         alias="DEV_BOOTSTRAP_COMPANY_NAME",
     )
+    storage_provider: str = Field(default="memory", alias="STORAGE_PROVIDER")
+    storage_access_url_ttl_seconds: int = Field(
+        default=300,
+        alias="STORAGE_ACCESS_URL_TTL_SECONDS",
+    )
+    r2_account_id: str = Field(default="", alias="R2_ACCOUNT_ID")
+    r2_bucket_name: str = Field(default="", alias="R2_BUCKET_NAME")
+    r2_access_key_id: str = Field(default="", alias="R2_ACCESS_KEY_ID")
+    r2_secret_access_key: str = Field(default="", alias="R2_SECRET_ACCESS_KEY")
+    r2_s3_endpoint: str = Field(default="", alias="R2_S3_ENDPOINT")
 
 
 @lru_cache
