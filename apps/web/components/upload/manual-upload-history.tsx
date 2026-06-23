@@ -3,35 +3,10 @@ import {
   documentStorageStatusLabels,
   evidenceTypeHintLabels,
 } from "@controlpyme/shared";
+import Link from "next/link";
 
 import type { ManualUploadHistoryItem, ManualUploadHistoryResult } from "../../lib/upload/history";
-
-function formatFileSize(sizeInBytes: number): string {
-  if (sizeInBytes < 1024) {
-    return `${sizeInBytes} B`;
-  }
-
-  if (sizeInBytes < 1024 * 1024) {
-    return `${(sizeInBytes / 1024).toFixed(1)} KB`;
-  }
-
-  return `${(sizeInBytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-function formatReceivedAt(receivedAt: string): string {
-  return new Intl.DateTimeFormat("en", {
-    dateStyle: "medium",
-    timeStyle: "short",
-  }).format(new Date(receivedAt));
-}
-
-function sourceChannelLabel(sourceChannel: ManualUploadHistoryItem["source_channel"]): string {
-  if (sourceChannel === "manual_upload") {
-    return "Manual upload";
-  }
-
-  return "WhatsApp";
-}
+import { formatFileSize, formatMetadataTimestamp, sourceChannelLabel } from "../../lib/upload/formatters";
 
 function historyStatusMessage(status: ManualUploadHistoryResult["status"]): string | null {
   if (status === "not_configured") {
@@ -114,7 +89,7 @@ export function ManualUploadHistory({ history }: { history: ManualUploadHistoryR
               <div>
                 <h3 style={{ margin: 0 }}>{item.original_filename}</h3>
                 <p style={{ color: "#64748b", margin: "4px 0 0" }}>
-                  {formatReceivedAt(item.received_at)}
+                  {formatMetadataTimestamp(item.received_at)}
                 </p>
               </div>
 
@@ -153,6 +128,8 @@ export function ManualUploadHistory({ history }: { history: ManualUploadHistoryR
                   <dd style={{ margin: 0 }}>{formatFileSize(item.file_size_bytes)}</dd>
                 </div>
               </dl>
+
+              <Link href={`/workspace/documents/${item.id}`}>View document detail</Link>
             </article>
           ))}
         </div>
