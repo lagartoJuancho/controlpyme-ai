@@ -1,5 +1,6 @@
 from collections.abc import Generator
 
+from fastapi import Request
 from sqlalchemy.orm import Session
 
 from controlpyme_api.config.settings import get_settings
@@ -16,5 +17,11 @@ def get_db() -> Generator[Session]:
         session.close()
 
 
-def get_storage_provider() -> StorageProvider:
-    return create_storage_provider(build_storage_config(get_settings()))
+def get_storage_provider(request: Request) -> StorageProvider:
+    storage_provider = getattr(request.app.state, "storage_provider", None)
+    if storage_provider is None:
+        # Memory storage is process-local for local/dev/test;
+        # remote storage will provide durability.
+        storage_provider = create_storage_provider(build_storage_config(get_settings()))
+        request.app.state.storage_provider = storage_provider
+    return storage_provider

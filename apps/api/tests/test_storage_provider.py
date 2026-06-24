@@ -1,9 +1,12 @@
 from datetime import UTC, datetime
+from types import SimpleNamespace
+from typing import Any, cast
 from uuid import uuid4
 
 import pytest
 
-from controlpyme_api.config.settings import Settings
+from controlpyme_api.api import dependencies
+from controlpyme_api.config.settings import Settings, get_settings
 from controlpyme_api.storage.config import (
     StorageProviderName,
     build_storage_config,
@@ -164,6 +167,20 @@ def test_storage_config_and_factory_create_memory_provider_without_r2_connection
     assert config.provider == StorageProviderName.MEMORY
     assert config.access_url_ttl_seconds == 300
     assert isinstance(provider, InMemoryStorageProvider)
+
+
+def test_storage_dependency_reuses_app_scoped_provider(monkeypatch) -> None:
+    get_settings.cache_clear()
+    monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://user:pass@localhost:5432/db")
+    monkeypatch.setenv("STORAGE_PROVIDER", "memory")
+    request = cast(Any, SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace())))
+
+    first_provider = dependencies.get_storage_provider(request)
+    second_provider = dependencies.get_storage_provider(request)
+
+    assert first_provider is second_provider
+    assert isinstance(first_provider, InMemoryStorageProvider)
+    get_settings.cache_clear()
 
 
 def test_storage_config_reads_r2_variables_without_requiring_real_values() -> None:

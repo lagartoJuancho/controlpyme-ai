@@ -28,6 +28,7 @@ from controlpyme_api.services.source_documents import (
     MAX_SOURCE_DOCUMENT_HISTORY_LIMIT,
     filter_source_document_history_items,
 )
+from controlpyme_api.storage.in_memory import InMemoryStorageProvider
 from controlpyme_api.storage.provider import (
     ControlledAccessReference,
     PutObjectRequest,
@@ -158,9 +159,12 @@ def build_client(
     fake_session: FakeSession,
     active_context: ActiveContext | None = None,
     storage_provider=None,
+    app_storage_provider=None,
     storage_access_url_ttl_seconds: int = 300,
 ) -> TestClient:
     app = create_app()
+    if app_storage_provider is not None:
+        app.state.storage_provider = app_storage_provider
 
     def override_get_db() -> Generator[FakeSession]:
         yield fake_session
@@ -618,6 +622,78 @@ def test_manual_upload_evidence_endpoint_stores_file_outside_database(monkeypatc
     assert source_document_object.etag == "etag"
     assert source_document_object.object_role == "original"
     assert not hasattr(source_document_object, "content")
+
+
+def test_manual_upload_evidence_can_create_secure_access_in_same_app_runtime(
+    monkeypatch,
+) -> None:
+    fake_session = FakeSession()
+    active_context = build_active_context()
+    app_storage_provider = InMemoryStorageProvider()
+    client = build_client(
+        monkeypatch,
+        fake_session,
+        active_context,
+        app_storage_provider=app_storage_provider,
+    )
+
+    upload_response = client.post(
+        "/source-documents/manual-upload/evidence",
+        data={
+            "original_filename": "factura-a.pdf",
+            "content_type": "application/pdf",
+            "file_size_bytes": "9",
+            "evidence_type_hint": "invoice",
+        },
+        files={"file": ("factura-a.pdf", b"pdf bytes", "application/pdf")},
+    )
+
+    assert upload_response.status_code == 201
+    source_document = next(item for item in fake_session.added if isinstance(item, SourceDocument))
+    fake_session.source_documents = [source_document]
+    source_document_object = fake_session.source_document_objects[0]
+    if source_document_object.id is None:
+        source_document_object.id = uuid4()
+    assert app_storage_provider.object_exists(
+        StorageObjectReference(
+            provider=source_document_object.storage_provider,
+            bucket=source_document_object.storage_bucket,
+            key=source_document_object.storage_key,
+        )
+    )
+
+    detail_response = client.get(f"/source-documents/{source_document.id}/detail")
+    access_response = client.post(
+        f"/source-documents/{source_document.id}/evidence/{source_document_object.id}/access"
+    )
+
+    assert detail_response.status_code == 200
+    assert access_response.status_code == 200, access_response.json()
+    body = access_response.json()
+    assert body["available"] is True
+    assert body["accessType"] == "temporary_reference"
+    assert body["method"] == "GET"
+    assert body["url"] == f"memory://controlled-evidence-access/{source_document_object.id}"
+    assert body["expiresInSeconds"] == 300
+    assert set(body) == {
+        "available",
+        "accessType",
+        "method",
+        "url",
+        "expiresAt",
+        "expiresInSeconds",
+    }
+    serialized_body = str(body)
+    assert "storage_key" not in serialized_body
+    assert "storageKey" not in serialized_body
+    assert "storage_bucket" not in serialized_body
+    assert "storageBucket" not in serialized_body
+    assert "storage_provider" not in serialized_body
+    assert "storageProvider" not in serialized_body
+    assert "controlpyme-local-evidence" not in serialized_body
+    assert source_document_object.storage_key not in serialized_body
+    assert "etag" not in serialized_body.lower()
+    assert "bytes" not in serialized_body.lower()
 
 
 def test_manual_upload_evidence_object_key_is_opaque(monkeypatch) -> None:
