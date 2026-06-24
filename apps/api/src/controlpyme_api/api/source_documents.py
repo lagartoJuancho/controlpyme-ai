@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from controlpyme_api.api.dependencies import get_db, get_storage_provider
 from controlpyme_api.config.settings import get_settings
+from controlpyme_api.models.enums import ProcessingStatus
 from controlpyme_api.schemas.source_documents import (
     ManualUploadValidationError,
     SourceDocumentDetailRead,
@@ -24,6 +25,8 @@ from controlpyme_api.schemas.source_documents import (
     SourceDocumentHistoryItem,
     SourceDocumentHistoryRead,
     SourceDocumentRead,
+    SourceDocumentReviewQueueItem,
+    SourceDocumentReviewQueueRead,
     SourceDocumentSoftDeleteRead,
     SourceDocumentSoftDeleteRequest,
     build_manual_upload_validation_detail,
@@ -37,6 +40,7 @@ from controlpyme_api.services.active_context import (
 )
 from controlpyme_api.services.source_documents import (
     DEFAULT_SOURCE_DOCUMENT_HISTORY_LIMIT,
+    REVIEW_QUEUE_PROCESSING_STATUSES,
     EvidenceAccessReferenceError,
     SourceDocumentNotFoundError,
     SourceDocumentObjectNotFoundError,
@@ -46,6 +50,7 @@ from controlpyme_api.services.source_documents import (
     create_source_document_evidence_access,
     get_source_document_detail,
     list_manual_upload_source_documents,
+    list_review_queue_source_documents,
     soft_delete_source_document_reference,
 )
 from controlpyme_api.storage.provider import StorageProvider
@@ -85,6 +90,42 @@ def soft_delete_source_document(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="source_document_not_found",
         ) from exc
+
+
+@router.get(
+    "/review-queue",
+    response_model=SourceDocumentReviewQueueRead,
+)
+def list_source_document_review_queue(
+    session: Annotated[Session, Depends(get_db)],
+    status_filter: Annotated[
+        ProcessingStatus | None,
+        Query(alias="status"),
+    ] = None,
+    limit: Annotated[int, Query(ge=1)] = DEFAULT_SOURCE_DOCUMENT_HISTORY_LIMIT,
+) -> SourceDocumentReviewQueueRead:
+    if status_filter is not None and status_filter not in REVIEW_QUEUE_PROCESSING_STATUSES:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "invalid_review_queue_status",
+                "allowed_values": sorted(item.value for item in REVIEW_QUEUE_PROCESSING_STATUSES),
+            },
+        )
+
+    active_context = resolve_request_active_context(session)
+    source_documents = list_review_queue_source_documents(
+        session=session,
+        active_context=active_context,
+        limit=limit,
+        processing_status=status_filter,
+    )
+    return SourceDocumentReviewQueueRead(
+        items=[
+            SourceDocumentReviewQueueItem.model_validate(source_document)
+            for source_document in source_documents
+        ]
+    )
 
 
 @router.get(
