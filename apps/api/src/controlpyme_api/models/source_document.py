@@ -22,6 +22,12 @@ class SourceDocument(UuidPrimaryKeyMixin, TimestampMixin, Base):
         Index("ix_source_documents_company_id", "company_id"),
         Index("ix_source_documents_uploaded_by_user_id", "uploaded_by_user_id"),
         Index("ix_source_documents_company_received_at", "company_id", "received_at"),
+        Index(
+            "ix_source_documents_company_deleted_received_at",
+            "company_id",
+            "deleted_at",
+            "received_at",
+        ),
     )
 
     company_id: Mapped[UUID] = mapped_column(
@@ -54,7 +60,19 @@ class SourceDocument(UuidPrimaryKeyMixin, TimestampMixin, Base):
         nullable=False,
     )
     received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    deleted_by_user_id: Mapped[UUID | None] = mapped_column(
+        PostgresUUID(as_uuid=True),
+        ForeignKey("users.id"),
+        nullable=True,
+    )
+    deletion_reason: Mapped[str | None] = mapped_column(String(512), nullable=True)
 
     company = relationship("Company", back_populates="source_documents")
-    uploaded_by_user = relationship("User", back_populates="uploaded_source_documents")
+    uploaded_by_user = relationship(
+        "User",
+        back_populates="uploaded_source_documents",
+        foreign_keys=[uploaded_by_user_id],
+    )
+    deleted_by_user = relationship("User", foreign_keys=[deleted_by_user_id])
     objects = relationship("SourceDocumentObject", back_populates="source_document")

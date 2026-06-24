@@ -24,6 +24,8 @@ from controlpyme_api.schemas.source_documents import (
     SourceDocumentHistoryItem,
     SourceDocumentHistoryRead,
     SourceDocumentRead,
+    SourceDocumentSoftDeleteRead,
+    SourceDocumentSoftDeleteRequest,
     build_manual_upload_validation_detail,
     validate_manual_upload_source_document_payload,
     validation_issue,
@@ -44,6 +46,7 @@ from controlpyme_api.services.source_documents import (
     create_source_document_evidence_access,
     get_source_document_detail,
     list_manual_upload_source_documents,
+    soft_delete_source_document_reference,
 )
 from controlpyme_api.storage.provider import StorageProvider
 
@@ -57,6 +60,30 @@ def resolve_request_active_context(session: Session) -> ActiveContext:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="active_context_not_available",
+        ) from exc
+
+
+@router.delete(
+    "/{source_document_id}",
+    response_model=SourceDocumentSoftDeleteRead,
+)
+def soft_delete_source_document(
+    source_document_id: UUID,
+    session: Annotated[Session, Depends(get_db)],
+    payload: Annotated[SourceDocumentSoftDeleteRequest | None, Body()] = None,
+) -> SourceDocumentSoftDeleteRead:
+    active_context = resolve_request_active_context(session)
+    try:
+        return soft_delete_source_document_reference(
+            session=session,
+            active_context=active_context,
+            source_document_id=source_document_id,
+            deletion_reason=payload.deletion_reason if payload else None,
+        )
+    except SourceDocumentNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="source_document_not_found",
         ) from exc
 
 

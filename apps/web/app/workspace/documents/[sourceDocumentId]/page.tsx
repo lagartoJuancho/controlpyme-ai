@@ -1,6 +1,8 @@
 import Link from "next/link";
 
 import { EvidenceMetadataSection } from "../../../../components/source-documents/evidence-metadata-section";
+import { SoftDeleteDocumentButton } from "../../../../components/source-documents/soft-delete-document-button";
+import { getApiBaseUrl } from "../../../../lib/source-documents/detail";
 import { getSourceDocumentDetail } from "../../../../lib/source-documents/detail";
 
 function detailStatusMessage(status: "not_configured" | "not_found" | "unavailable"): string {
@@ -22,6 +24,7 @@ export default async function SourceDocumentDetailPage({
 }) {
   const { sourceDocumentId } = await params;
   const result = await getSourceDocumentDetail(sourceDocumentId);
+  const apiBaseUrl = getApiBaseUrl();
 
   return (
     <div style={{ display: "grid", gap: "24px" }}>
@@ -32,7 +35,10 @@ export default async function SourceDocumentDetailPage({
       </div>
 
       {result.status === "loaded" ? (
-        <EvidenceMetadataSection detail={result.detail} />
+        <>
+          <EvidenceMetadataSection detail={result.detail} />
+          <SoftDeleteDocumentButton apiBaseUrl={apiBaseUrl} sourceDocumentId={result.detail.id} />
+        </>
       ) : (
         <p
           style={{

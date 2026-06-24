@@ -18,6 +18,7 @@ from controlpyme_api.schemas.source_documents import (
     SourceDocumentExtractionRead,
     SourceDocumentExtractionSummaryRead,
     SourceDocumentReviewRead,
+    SourceDocumentSoftDeleteRead,
 )
 from controlpyme_api.services.active_context import ActiveContext
 from controlpyme_api.storage.provider import (
@@ -188,7 +189,7 @@ def filter_source_document_history_items(
     company_source_documents = [
         source_document
         for source_document in source_documents
-        if source_document.company_id == company_id
+        if source_document.company_id == company_id and source_document.deleted_at is None
     ]
     return sort_source_document_history_items(company_source_documents)[:normalized_limit]
 
@@ -202,6 +203,7 @@ def list_manual_upload_source_documents(
     statement = (
         select(SourceDocument)
         .where(SourceDocument.company_id == active_context.company.id)
+        .where(SourceDocument.deleted_at.is_(None))
         .order_by(SourceDocument.received_at.desc(), SourceDocument.id.desc())
         .limit(normalized_limit)
     )
@@ -279,12 +281,40 @@ def get_source_document_detail(
         .where(
             SourceDocument.id == source_document_id,
             SourceDocument.company_id == active_context.company.id,
+            SourceDocument.deleted_at.is_(None),
         )
     )
     source_document = session.execute(statement).scalar_one_or_none()
-    if source_document is None:
+    if source_document is None or source_document.deleted_at is not None:
         raise SourceDocumentNotFoundError(source_document_id)
     return build_source_document_detail_read(source_document)
+
+
+def soft_delete_source_document_reference(
+    session: Session,
+    active_context: ActiveContext,
+    source_document_id: UUID,
+    deletion_reason: str | None = None,
+) -> SourceDocumentSoftDeleteRead:
+    source_document = session.get(SourceDocument, source_document_id)
+    if source_document is None or source_document.company_id != active_context.company.id:
+        raise SourceDocumentNotFoundError(source_document_id)
+
+    if source_document.deleted_at is None:
+        source_document.deleted_at = utc_now()
+        source_document.deleted_by_user_id = active_context.user.id
+        source_document.deletion_reason = deletion_reason
+        session.commit()
+
+    assert source_document.deleted_at is not None
+    assert source_document.deleted_by_user_id is not None
+
+    return SourceDocumentSoftDeleteRead(
+        id=source_document.id,
+        deleted_at=source_document.deleted_at,
+        deleted_by_user_id=source_document.deleted_by_user_id,
+        deletion_reason=source_document.deletion_reason,
+    )
 
 
 def create_source_document_evidence_access(
@@ -296,7 +326,11 @@ def create_source_document_evidence_access(
     expires_in_seconds: int,
 ) -> SourceDocumentEvidenceAccessRequestRead:
     source_document = session.get(SourceDocument, source_document_id)
-    if source_document is None or source_document.company_id != active_context.company.id:
+    if (
+        source_document is None
+        or source_document.company_id != active_context.company.id
+        or source_document.deleted_at is not None
+    ):
         raise SourceDocumentNotFoundError(source_document_id)
 
     source_document_object = session.get(SourceDocumentObject, object_id)
