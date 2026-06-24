@@ -1,4 +1,18 @@
 export {
+  auditEventActorTypeLabels,
+  auditEventActorTypes,
+  auditEventCategories,
+  auditEventCategoryByEvent,
+  auditEventCategoryLabels,
+  auditEventDescriptions,
+  auditEventLabels,
+  auditEventSeverities,
+  auditEventSeverityByEvent,
+  auditEventSeverityLabels,
+  auditEvents,
+  businessCriticalAuditEvents,
+} from "./audit-events.ts";
+export {
   documentProcessingStatusLabels,
   documentProcessingStatuses,
   documentStorageStatusLabels,
@@ -40,6 +54,12 @@ export {
   reviewRecommendationLevels,
 } from "./review-policy.ts";
 export type { DocumentProcessingStatus, DocumentStorageStatus } from "./document-statuses.ts";
+export type {
+  AuditEventActorType,
+  AuditEventCategory,
+  AuditEventName,
+  AuditEventSeverity,
+} from "./audit-events.ts";
 export type {
   AutomationSupport,
   DocumentType,
