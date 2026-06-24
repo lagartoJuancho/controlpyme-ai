@@ -28,6 +28,9 @@ def test_source_document_required_company_and_uploader_columns() -> None:
 
     assert table.c.company_id.nullable is False
     assert table.c.uploaded_by_user_id.nullable is False
+    assert table.c.deleted_at.nullable is True
+    assert table.c.deleted_by_user_id.nullable is True
+    assert table.c.deletion_reason.nullable is True
 
 
 def test_critical_constraints_exist() -> None:
@@ -101,6 +104,7 @@ def test_critical_indexes_exist() -> None:
     assert "ix_source_documents_company_id" in index_names
     assert "ix_source_documents_uploaded_by_user_id" in index_names
     assert "ix_source_documents_company_received_at" in index_names
+    assert "ix_source_documents_company_deleted_received_at" in index_names
     assert "ix_source_document_objects_company_id" in index_names
     assert "ix_source_document_objects_source_document_id" in index_names
 

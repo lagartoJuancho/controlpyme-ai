@@ -15,4 +15,5 @@ class User(UuidPrimaryKeyMixin, TimestampMixin, Base):
     uploaded_source_documents = relationship(
         "SourceDocument",
         back_populates="uploaded_by_user",
+        foreign_keys="SourceDocument.uploaded_by_user_id",
     )

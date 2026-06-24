@@ -33,6 +33,7 @@ ALLOWED_MANUAL_UPLOAD_FILE_EXTENSIONS = frozenset(
         ".csv",
     }
 )
+SOURCE_DOCUMENT_SOFT_DELETED_AUDIT_EVENT_NAME = "source_document_soft_deleted"
 MANUAL_UPLOAD_ALLOWED_METADATA_FIELDS = frozenset(
     {
         "original_filename",
@@ -323,6 +324,30 @@ class SourceDocumentHistoryItem(BaseModel):
 
 class SourceDocumentHistoryRead(BaseModel):
     items: list[SourceDocumentHistoryItem]
+
+
+class SourceDocumentSoftDeleteRequest(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+    deletion_reason: str | None = None
+
+    @field_validator("deletion_reason")
+    @classmethod
+    def normalize_deletion_reason(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        normalized_value = value.strip()
+        return normalized_value or None
+
+
+class SourceDocumentSoftDeleteRead(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+    id: UUID
+    deleted_at: datetime
+    deleted_by_user_id: UUID
+    deletion_reason: str | None
+    audit_event_name: str = SOURCE_DOCUMENT_SOFT_DELETED_AUDIT_EVENT_NAME
 
 
 class SourceDocumentEvidenceObjectRead(BaseModel):

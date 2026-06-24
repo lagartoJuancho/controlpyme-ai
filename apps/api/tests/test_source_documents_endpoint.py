@@ -797,6 +797,35 @@ def test_manual_upload_history_lists_only_active_company_documents(monkeypatch) 
     assert [item["original_filename"] for item in items] == ["active-company.pdf"]
 
 
+def test_manual_upload_history_excludes_soft_deleted_documents(monkeypatch) -> None:
+    fake_session = FakeSession()
+    active_context = build_active_context()
+    now = datetime(2026, 6, 23, 6, 10, tzinfo=UTC)
+    active_document = build_source_document(
+        company_id=active_context.company.id,
+        uploaded_by_user_id=active_context.user.id,
+        original_filename="active-company.pdf",
+        received_at=now,
+    )
+    deleted_document = build_source_document(
+        company_id=active_context.company.id,
+        uploaded_by_user_id=active_context.user.id,
+        original_filename="deleted-company.pdf",
+        received_at=now + timedelta(minutes=1),
+    )
+    deleted_document.deleted_at = now + timedelta(minutes=2)
+    deleted_document.deleted_by_user_id = active_context.user.id
+    deleted_document.deletion_reason = "Duplicated upload"
+    fake_session.source_documents = [active_document, deleted_document]
+    client = build_client(monkeypatch, fake_session, active_context)
+
+    response = client.get("/source-documents/manual-upload/history")
+
+    assert response.status_code == 200
+    items = response.json()["items"]
+    assert [item["original_filename"] for item in items] == ["active-company.pdf"]
+
+
 def test_manual_upload_history_orders_by_received_at_and_id_desc(monkeypatch) -> None:
     fake_session = FakeSession()
     active_context = build_active_context()
@@ -1011,6 +1040,26 @@ def test_source_document_detail_returns_404_for_missing_document(monkeypatch) ->
     assert response.json() == {"detail": "source_document_not_found"}
 
 
+def test_source_document_detail_returns_404_for_soft_deleted_document(monkeypatch) -> None:
+    fake_session = FakeSession()
+    active_context = build_active_context()
+    source_document = build_source_document(
+        company_id=active_context.company.id,
+        uploaded_by_user_id=active_context.user.id,
+        original_filename="deleted.pdf",
+        received_at=datetime(2026, 6, 23, 6, 10, tzinfo=UTC),
+    )
+    source_document.deleted_at = datetime(2026, 6, 23, 6, 12, tzinfo=UTC)
+    source_document.deleted_by_user_id = active_context.user.id
+    fake_session.source_documents = [source_document]
+    client = build_client(monkeypatch, fake_session, active_context)
+
+    response = client.get(f"/source-documents/{source_document.id}/detail")
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "source_document_not_found"}
+
+
 def test_source_document_detail_returns_clear_error_without_active_context(monkeypatch) -> None:
     fake_session = FakeSession()
     client = build_client(monkeypatch, fake_session)
@@ -1146,6 +1195,138 @@ def test_source_document_detail_response_shape_excludes_out_of_scope_fields(monk
     assert "financialMovement" not in serialized_body
 
 
+def test_soft_delete_source_document_marks_reference_without_changing_status_or_objects(
+    monkeypatch,
+) -> None:
+    fake_session = FakeSession()
+    active_context = build_active_context()
+    source_document = build_source_document(
+        company_id=active_context.company.id,
+        uploaded_by_user_id=active_context.user.id,
+        original_filename="stored.pdf",
+        received_at=datetime(2026, 6, 23, 6, 10, tzinfo=UTC),
+    )
+    source_document.processing_status = ProcessingStatus.STORED
+    source_document.storage_status = StorageStatus.STORED
+    source_document.objects = [build_source_document_object(source_document=source_document)]
+    fake_session.source_documents = [source_document]
+    client = build_client(monkeypatch, fake_session, active_context)
+
+    response = client.request(
+        "DELETE",
+        f"/source-documents/{source_document.id}",
+        json={"deletionReason": "Duplicated upload"},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["id"] == str(source_document.id)
+    assert body["deletedAt"]
+    assert body["deletedByUserId"] == str(active_context.user.id)
+    assert body["deletionReason"] == "Duplicated upload"
+    assert body["auditEventName"] == "source_document_soft_deleted"
+    assert source_document.deleted_at is not None
+    assert source_document.deleted_by_user_id == active_context.user.id
+    assert source_document.deletion_reason == "Duplicated upload"
+    assert source_document.processing_status == ProcessingStatus.STORED
+    assert source_document.storage_status == StorageStatus.STORED
+    assert source_document.objects
+    assert fake_session.committed is True
+
+
+def test_soft_delete_source_document_does_not_use_storage_provider(monkeypatch) -> None:
+    fake_session = FakeSession()
+    active_context = build_active_context()
+    storage_provider = RecordingStorageProvider()
+    source_document = build_source_document(
+        company_id=active_context.company.id,
+        uploaded_by_user_id=active_context.user.id,
+        original_filename="stored.pdf",
+        received_at=datetime(2026, 6, 23, 6, 10, tzinfo=UTC),
+    )
+    source_document.objects = [build_source_document_object(source_document=source_document)]
+    fake_session.source_documents = [source_document]
+    client = build_client(monkeypatch, fake_session, active_context, storage_provider)
+
+    response = client.request("DELETE", f"/source-documents/{source_document.id}")
+
+    assert response.status_code == 200
+    assert storage_provider.put_requests == []
+    assert storage_provider.access_requests == []
+    assert source_document.objects
+
+
+def test_soft_delete_source_document_is_company_scoped(monkeypatch) -> None:
+    fake_session = FakeSession()
+    active_context = build_active_context()
+    other_company_document = build_source_document(
+        company_id=uuid4(),
+        uploaded_by_user_id=active_context.user.id,
+        original_filename="other-company.pdf",
+        received_at=datetime(2026, 6, 23, 6, 10, tzinfo=UTC),
+    )
+    fake_session.source_documents = [other_company_document]
+    client = build_client(monkeypatch, fake_session, active_context)
+
+    response = client.request("DELETE", f"/source-documents/{other_company_document.id}")
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "source_document_not_found"}
+    assert other_company_document.deleted_at is None
+
+
+def test_soft_delete_source_document_returns_clear_error_without_active_context(
+    monkeypatch,
+) -> None:
+    fake_session = FakeSession()
+    client = build_client(monkeypatch, fake_session)
+
+    def unavailable_context(session) -> ActiveContext:
+        raise ActiveContextUnavailableError("active_context_not_available")
+
+    monkeypatch.setattr(source_documents_api, "resolve_active_context", unavailable_context)
+
+    response = client.request("DELETE", f"/source-documents/{uuid4()}")
+
+    assert response.status_code == 409
+    assert response.json() == {"detail": "active_context_not_available"}
+
+
+def test_soft_delete_source_document_is_idempotent_without_overwriting_metadata(
+    monkeypatch,
+) -> None:
+    fake_session = FakeSession()
+    active_context = build_active_context()
+    original_deleted_at = datetime(2026, 6, 23, 6, 12, tzinfo=UTC)
+    original_deleted_by_user_id = uuid4()
+    source_document = build_source_document(
+        company_id=active_context.company.id,
+        uploaded_by_user_id=active_context.user.id,
+        original_filename="already-deleted.pdf",
+        received_at=datetime(2026, 6, 23, 6, 10, tzinfo=UTC),
+    )
+    source_document.deleted_at = original_deleted_at
+    source_document.deleted_by_user_id = original_deleted_by_user_id
+    source_document.deletion_reason = "Original reason"
+    fake_session.source_documents = [source_document]
+    client = build_client(monkeypatch, fake_session, active_context)
+
+    response = client.request(
+        "DELETE",
+        f"/source-documents/{source_document.id}",
+        json={"deletionReason": "New reason"},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["deletedAt"] == original_deleted_at.isoformat().replace("+00:00", "Z")
+    assert body["deletedByUserId"] == str(original_deleted_by_user_id)
+    assert body["deletionReason"] == "Original reason"
+    assert source_document.deleted_at == original_deleted_at
+    assert source_document.deleted_by_user_id == original_deleted_by_user_id
+    assert source_document.deletion_reason == "Original reason"
+
+
 def build_document_with_evidence(
     active_context: ActiveContext,
     *,
@@ -1205,6 +1386,26 @@ def test_source_document_evidence_access_returns_temporary_reference(monkeypatch
             123,
         )
     ]
+
+
+def test_source_document_evidence_access_returns_404_for_soft_deleted_document(monkeypatch) -> None:
+    fake_session = FakeSession()
+    active_context = build_active_context()
+    source_document, source_document_object = build_document_with_evidence(active_context)
+    source_document.deleted_at = datetime(2026, 6, 23, 6, 12, tzinfo=UTC)
+    source_document.deleted_by_user_id = active_context.user.id
+    fake_session.source_documents = [source_document]
+    fake_session.source_document_objects = [source_document_object]
+    storage_provider = RecordingStorageProvider()
+    client = build_client(monkeypatch, fake_session, active_context, storage_provider)
+
+    response = client.post(
+        f"/source-documents/{source_document.id}/evidence/{source_document_object.id}/access"
+    )
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "source_document_evidence_not_found"}
+    assert storage_provider.access_requests == []
 
 
 def test_source_document_evidence_access_returns_404_for_other_company_document(
