@@ -1,76 +1,152 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import React from "react";
+import { useRef, useState } from "react";
 import type { ChangeEvent } from "react";
+import type { RefObject } from "react";
 
-import type { SelectedFile, UploadState } from "../../lib/upload/types";
+import {
+  type ManualEvidenceUploadResult,
+  uploadManualEvidence,
+} from "../../lib/upload/evidence-upload";
+import { formatFileSize } from "../../lib/upload/formatters";
+import { acceptedEvidenceTypes } from "../../lib/upload/types";
+import type { EvidenceType, UploadState } from "../../lib/upload/types";
 
-function formatFileSize(sizeInBytes: number): string {
-  if (sizeInBytes < 1024) {
-    return `${sizeInBytes} B`;
+const DEFAULT_EVIDENCE_TYPE_HINT: EvidenceType["id"] = "invoice";
+
+type ManualUploadFormProps = {
+  apiBaseUrl: string | null;
+};
+
+type ManualUploadFormViewProps = {
+  evidenceTypeHint: EvidenceType["id"];
+  fileInputRef?: RefObject<HTMLInputElement | null>;
+  onEvidenceTypeChange: (event: ChangeEvent<HTMLSelectElement>) => void;
+  onFileChange: (event: ChangeEvent<HTMLInputElement>) => void;
+  onUpload: () => void;
+  selectedFile: File | null;
+  statusMessage: string;
+  uploadState: UploadState;
+};
+
+type ManualUploadActionOptions = {
+  apiBaseUrl: string | null;
+  clearSelection: () => void;
+  evidenceTypeHint: EvidenceType["id"];
+  file: File | null;
+  refreshHistory: () => void;
+  setStatusMessage: (message: string) => void;
+  setUploadState: (uploadState: UploadState) => void;
+  uploadEvidence?: typeof uploadManualEvidence;
+};
+
+export async function runManualUploadAction({
+  apiBaseUrl,
+  clearSelection,
+  evidenceTypeHint,
+  file,
+  refreshHistory,
+  setStatusMessage,
+  setUploadState,
+  uploadEvidence = uploadManualEvidence,
+}: ManualUploadActionOptions): Promise<void> {
+  if (!file) {
+    setUploadState("error");
+    setStatusMessage("Select a file before uploading evidence.");
+    return;
   }
 
-  if (sizeInBytes < 1024 * 1024) {
-    return `${(sizeInBytes / 1024).toFixed(1)} KB`;
+  setUploadState("loading");
+  setStatusMessage("Uploading evidence and storing the original file...");
+
+  const result: ManualEvidenceUploadResult = await uploadEvidence({
+    apiBaseUrl,
+    evidenceTypeHint,
+    file,
+  });
+
+  if (result.status === "success") {
+    setUploadState("success");
+    setStatusMessage("Evidence uploaded and stored.");
+    clearSelection();
+    refreshHistory();
+    return;
   }
 
-  return `${(sizeInBytes / (1024 * 1024)).toFixed(1)} MB`;
+  setUploadState("error");
+  if (result.status === "not_configured") {
+    setStatusMessage("Document API is not configured in this environment.");
+    return;
+  }
+  if (result.status === "request_failed") {
+    setStatusMessage("Evidence upload was rejected. Check file type and size.");
+    return;
+  }
+  setStatusMessage("Upload could not be completed.");
 }
 
-export function ManualUploadForm() {
-  const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [selectedFile, setSelectedFile] = useState<SelectedFile | null>(null);
+export function ManualUploadForm({ apiBaseUrl }: ManualUploadFormProps) {
+  const router = useRouter();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [evidenceTypeHint, setEvidenceTypeHint] =
+    useState<EvidenceType["id"]>(DEFAULT_EVIDENCE_TYPE_HINT);
   const [uploadState, setUploadState] = useState<UploadState>("idle");
-
-  useEffect(() => {
-    return () => {
-      if (timeoutRef.current) {
-        clearTimeout(timeoutRef.current);
-      }
-    };
-  }, []);
+  const [statusMessage, setStatusMessage] = useState("Select one evidence file to upload.");
 
   function handleFileChange(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
-
-    if (!file) {
-      setSelectedFile(null);
-      setUploadState("idle");
-      return;
-    }
-
-    setSelectedFile({
-      name: file.name,
-      sizeInBytes: file.size,
-      type: file.type || "Unknown type",
-    });
+    setSelectedFile(event.target.files?.[0] ?? null);
     setUploadState("idle");
+    setStatusMessage("Select one evidence file to upload.");
   }
 
-  function handleUploadClick() {
-    if (!selectedFile) {
-      setUploadState("error");
-      return;
-    }
-
-    setUploadState("loading");
-
-    if (timeoutRef.current) {
-      clearTimeout(timeoutRef.current);
-    }
-
-    timeoutRef.current = setTimeout(() => {
-      setUploadState("success");
-    }, 700);
+  function handleEvidenceTypeChange(event: ChangeEvent<HTMLSelectElement>) {
+    setEvidenceTypeHint(event.target.value as EvidenceType["id"]);
   }
 
-  const statusMessage = {
-    idle: "Select one evidence file to prepare a future upload.",
-    loading: "Simulating local upload flow. No file is being sent anywhere.",
-    success: "Local simulation complete. Future tasks will replace this with real upload.",
-    error: "Select a file before starting the local upload simulation.",
-  } satisfies Record<UploadState, string>;
+  async function handleUploadClick() {
+    await runManualUploadAction({
+      apiBaseUrl,
+      clearSelection: () => {
+        setSelectedFile(null);
+        if (fileInputRef.current) {
+          fileInputRef.current.value = "";
+        }
+      },
+      evidenceTypeHint,
+      file: selectedFile,
+      refreshHistory: () => router.refresh(),
+      setStatusMessage,
+      setUploadState,
+    });
+  }
 
+  return (
+    <ManualUploadFormView
+      evidenceTypeHint={evidenceTypeHint}
+      fileInputRef={fileInputRef}
+      onEvidenceTypeChange={handleEvidenceTypeChange}
+      onFileChange={handleFileChange}
+      onUpload={handleUploadClick}
+      selectedFile={selectedFile}
+      statusMessage={statusMessage}
+      uploadState={uploadState}
+    />
+  );
+}
+
+export function ManualUploadFormView({
+  evidenceTypeHint,
+  fileInputRef,
+  onEvidenceTypeChange,
+  onFileChange,
+  onUpload,
+  selectedFile,
+  statusMessage,
+  uploadState,
+}: ManualUploadFormViewProps) {
   return (
     <section
       aria-labelledby="manual-upload-form-title"
@@ -90,18 +166,30 @@ export function ManualUploadForm() {
           Select evidence
         </h2>
         <p style={{ color: "#64748b", margin: "8px 0 0" }}>
-          This is a UI-only simulation. It does not upload, store, process, or persist the file.
+          Upload one evidence file to register the document and store the original evidence.
         </p>
       </div>
 
       <label style={{ display: "grid", gap: "8px" }}>
         <span style={{ fontWeight: 600 }}>Evidence file</span>
         <input
-          accept=".pdf,image/*,.csv,.txt"
+          accept=".pdf,image/jpeg,image/png,image/webp,.csv,text/csv"
           aria-describedby="selected-file-summary"
-          onChange={handleFileChange}
+          onChange={onFileChange}
+          ref={fileInputRef}
           type="file"
         />
+      </label>
+
+      <label style={{ display: "grid", gap: "8px" }}>
+        <span style={{ fontWeight: 600 }}>Evidence type</span>
+        <select onChange={onEvidenceTypeChange} value={evidenceTypeHint}>
+          {acceptedEvidenceTypes.map((evidenceType) => (
+            <option key={evidenceType.id} value={evidenceType.id}>
+              {evidenceType.label}
+            </option>
+          ))}
+        </select>
       </label>
 
       <div
@@ -121,11 +209,11 @@ export function ManualUploadForm() {
             </div>
             <div>
               <dt style={{ color: "#64748b" }}>Size</dt>
-              <dd style={{ margin: 0 }}>{formatFileSize(selectedFile.sizeInBytes)}</dd>
+              <dd style={{ margin: 0 }}>{formatFileSize(selectedFile.size)}</dd>
             </div>
             <div>
-              <dt style={{ color: "#64748b" }}>Browser-reported type</dt>
-              <dd style={{ margin: 0 }}>{selectedFile.type}</dd>
+              <dt style={{ color: "#64748b" }}>Content type</dt>
+              <dd style={{ margin: 0 }}>{selectedFile.type || "Unknown type"}</dd>
             </div>
           </dl>
         ) : (
@@ -133,8 +221,8 @@ export function ManualUploadForm() {
         )}
       </div>
 
-      <button disabled={uploadState === "loading"} onClick={handleUploadClick} type="button">
-        {uploadState === "loading" ? "Preparing..." : "Upload"}
+      <button disabled={uploadState === "loading"} onClick={onUpload} type="button">
+        {uploadState === "loading" ? "Uploading..." : "Upload"}
       </button>
 
       <p
@@ -144,7 +232,7 @@ export function ManualUploadForm() {
           margin: 0,
         }}
       >
-        {statusMessage[uploadState]}
+        {statusMessage}
       </p>
     </section>
   );
