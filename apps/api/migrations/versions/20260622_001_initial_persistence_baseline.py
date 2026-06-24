@@ -17,10 +17,25 @@ branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
 
-company_status = postgresql.ENUM("active", "inactive", name="company_status")
-membership_role = postgresql.ENUM("owner", "admin", name="membership_role")
-membership_status = postgresql.ENUM("active", "inactive", name="membership_status")
-source_channel = postgresql.ENUM("manual_upload", "whatsapp", name="source_channel")
+company_status = postgresql.ENUM(
+    "active",
+    "inactive",
+    name="company_status",
+    create_type=False,
+)
+membership_role = postgresql.ENUM("owner", "admin", name="membership_role", create_type=False)
+membership_status = postgresql.ENUM(
+    "active",
+    "inactive",
+    name="membership_status",
+    create_type=False,
+)
+source_channel = postgresql.ENUM(
+    "manual_upload",
+    "whatsapp",
+    name="source_channel",
+    create_type=False,
+)
 evidence_type_hint = postgresql.ENUM(
     "invoice",
     "ticket",
@@ -28,6 +43,7 @@ evidence_type_hint = postgresql.ENUM(
     "receipt",
     "unknown",
     name="evidence_type_hint",
+    create_type=False,
 )
 processing_status = postgresql.ENUM(
     "uploaded",
@@ -39,8 +55,16 @@ processing_status = postgresql.ENUM(
     "failed",
     "rejected",
     name="processing_status",
+    create_type=False,
 )
-storage_status = postgresql.ENUM("not_stored", "pending", "stored", "failed", name="storage_status")
+storage_status = postgresql.ENUM(
+    "not_stored",
+    "pending",
+    "stored",
+    "failed",
+    name="storage_status",
+    create_type=False,
+)
 
 
 def upgrade() -> None:
