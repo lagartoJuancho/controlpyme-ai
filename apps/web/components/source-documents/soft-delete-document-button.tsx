@@ -21,6 +21,67 @@ type SoftDeleteDocumentButtonViewProps = {
   onSoftDelete: () => void;
 };
 
+type SoftDeleteDocumentActionOptions = {
+  apiBaseUrl: string | null;
+  confirmDelete: (message: string) => boolean;
+  fetchDocument: typeof fetch;
+  navigateToHistory: () => void;
+  refreshDocumentView: () => void;
+  setIsDeleting: (isDeleting: boolean) => void;
+  setMessage: (message: string | null) => void;
+  sourceDocumentId: string;
+};
+
+export async function runSoftDeleteDocumentAction({
+  apiBaseUrl,
+  confirmDelete,
+  fetchDocument,
+  navigateToHistory,
+  refreshDocumentView,
+  setIsDeleting,
+  setMessage,
+  sourceDocumentId,
+}: SoftDeleteDocumentActionOptions): Promise<void> {
+  const normalizedApiBaseUrl = normalizeApiBaseUrl(apiBaseUrl);
+
+  if (!normalizedApiBaseUrl) {
+    setMessage("Document API is not configured in this environment.");
+    return;
+  }
+
+  if (!confirmDelete(SOFT_DELETE_CONFIRMATION_MESSAGE)) {
+    return;
+  }
+
+  setIsDeleting(true);
+  setMessage(null);
+
+  try {
+    const response = await fetchDocument(
+      buildSourceDocumentSoftDeleteEndpoint(normalizedApiBaseUrl, sourceDocumentId),
+      {
+        body: JSON.stringify({ deletionReason: null }),
+        headers: {
+          "Content-Type": "application/json",
+        },
+        method: "DELETE",
+      },
+    );
+
+    if (!response.ok) {
+      setMessage("Document reference could not be deleted.");
+      return;
+    }
+
+    navigateToHistory();
+    refreshDocumentView();
+  } catch {
+    setMessage("Document reference deletion failed.");
+  } finally {
+    setIsDeleting(false);
+  }
+}
+
 export function SoftDeleteDocumentButton({
   apiBaseUrl,
   sourceDocumentId,
@@ -28,45 +89,18 @@ export function SoftDeleteDocumentButton({
   const router = useRouter();
   const [isDeleting, setIsDeleting] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
-  const normalizedApiBaseUrl = normalizeApiBaseUrl(apiBaseUrl);
 
   async function handleSoftDelete() {
-    if (!normalizedApiBaseUrl) {
-      setMessage("Document API is not configured in this environment.");
-      return;
-    }
-
-    if (!window.confirm(SOFT_DELETE_CONFIRMATION_MESSAGE)) {
-      return;
-    }
-
-    setIsDeleting(true);
-    setMessage(null);
-
-    try {
-      const response = await fetch(
-        buildSourceDocumentSoftDeleteEndpoint(normalizedApiBaseUrl, sourceDocumentId),
-        {
-          body: JSON.stringify({ deletionReason: null }),
-          headers: {
-            "Content-Type": "application/json",
-          },
-          method: "DELETE",
-        },
-      );
-
-      if (!response.ok) {
-        setMessage("Document reference could not be deleted.");
-        return;
-      }
-
-      router.push("/workspace/upload");
-      router.refresh();
-    } catch {
-      setMessage("Document reference deletion failed.");
-    } finally {
-      setIsDeleting(false);
-    }
+    await runSoftDeleteDocumentAction({
+      apiBaseUrl,
+      confirmDelete: window.confirm,
+      fetchDocument: fetch,
+      navigateToHistory: () => router.push("/workspace/upload"),
+      refreshDocumentView: () => router.refresh(),
+      setIsDeleting,
+      setMessage,
+      sourceDocumentId,
+    });
   }
 
   return (
