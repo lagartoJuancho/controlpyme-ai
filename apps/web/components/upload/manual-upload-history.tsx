@@ -39,8 +39,8 @@ export function ManualUploadHistory({ history }: { history: ManualUploadHistoryR
           Recent uploads
         </h2>
         <p style={{ color: "#64748b", margin: 0 }}>
-          These rows show registered SourceDocument metadata only. Files are not stored yet, so
-          download and preview are intentionally unavailable.
+          These rows show registered SourceDocument metadata. Open document detail to review stored
+          evidence metadata and request controlled access when available.
         </p>
       </div>
 
