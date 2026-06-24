@@ -27,6 +27,7 @@ from controlpyme_api.services.source_documents import (
     DEFAULT_SOURCE_DOCUMENT_HISTORY_LIMIT,
     MAX_SOURCE_DOCUMENT_HISTORY_LIMIT,
     filter_source_document_history_items,
+    filter_source_document_review_queue_items,
 )
 from controlpyme_api.storage.in_memory import InMemoryStorageProvider
 from controlpyme_api.storage.provider import (
@@ -73,6 +74,15 @@ class FakeSession:
         limit = getattr(limit_clause, "value", DEFAULT_SOURCE_DOCUMENT_HISTORY_LIMIT)
         if self.active_company_id is None:
             return FakeScalarResult([])
+        if statement.get_execution_options().get("controlpyme_list") == "review_queue":
+            return FakeScalarResult(
+                filter_source_document_review_queue_items(
+                    source_documents=self.source_documents,
+                    company_id=self.active_company_id,
+                    limit=limit,
+                    processing_status=statement.get_execution_options().get("processing_status"),
+                )
+            )
         return FakeScalarResult(
             filter_source_document_history_items(
                 source_documents=self.source_documents,
@@ -1059,6 +1069,252 @@ def test_manual_upload_history_returns_clear_error_without_active_context(monkey
 
     assert response.status_code == 409
     assert response.json() == {"detail": "active_context_not_available"}
+
+
+def build_review_queue_document(
+    active_context: ActiveContext,
+    *,
+    original_filename: str,
+    processing_status: ProcessingStatus,
+    received_at: datetime,
+    document_id: UUID | None = None,
+    company_id: UUID | None = None,
+) -> SourceDocument:
+    source_document = build_source_document(
+        company_id=company_id or active_context.company.id,
+        uploaded_by_user_id=active_context.user.id,
+        original_filename=original_filename,
+        received_at=received_at,
+        document_id=document_id,
+    )
+    source_document.processing_status = processing_status
+    source_document.storage_status = StorageStatus.STORED
+    return source_document
+
+
+def test_review_queue_lists_review_required_and_recommended_documents(monkeypatch) -> None:
+    fake_session = FakeSession()
+    active_context = build_active_context()
+    now = datetime(2026, 6, 23, 6, 10, tzinfo=UTC)
+    fake_session.source_documents = [
+        build_review_queue_document(
+            active_context,
+            original_filename="required.pdf",
+            processing_status=ProcessingStatus.REVIEW_REQUIRED,
+            received_at=now,
+        ),
+        build_review_queue_document(
+            active_context,
+            original_filename="recommended.pdf",
+            processing_status=ProcessingStatus.REVIEW_RECOMMENDED,
+            received_at=now + timedelta(minutes=1),
+        ),
+        build_review_queue_document(
+            active_context,
+            original_filename="stored.pdf",
+            processing_status=ProcessingStatus.STORED,
+            received_at=now + timedelta(minutes=2),
+        ),
+    ]
+    client = build_client(monkeypatch, fake_session, active_context)
+
+    response = client.get("/source-documents/review-queue")
+
+    assert response.status_code == 200
+    assert [item["original_filename"] for item in response.json()["items"]] == [
+        "recommended.pdf",
+        "required.pdf",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("status_filter", "expected_filename"),
+    [
+        ("review_required", "required.pdf"),
+        ("review_recommended", "recommended.pdf"),
+    ],
+)
+def test_review_queue_filters_by_status(
+    monkeypatch,
+    status_filter: str,
+    expected_filename: str,
+) -> None:
+    fake_session = FakeSession()
+    active_context = build_active_context()
+    now = datetime(2026, 6, 23, 6, 10, tzinfo=UTC)
+    fake_session.source_documents = [
+        build_review_queue_document(
+            active_context,
+            original_filename="required.pdf",
+            processing_status=ProcessingStatus.REVIEW_REQUIRED,
+            received_at=now,
+        ),
+        build_review_queue_document(
+            active_context,
+            original_filename="recommended.pdf",
+            processing_status=ProcessingStatus.REVIEW_RECOMMENDED,
+            received_at=now + timedelta(minutes=1),
+        ),
+    ]
+    client = build_client(monkeypatch, fake_session, active_context)
+
+    response = client.get(f"/source-documents/review-queue?status={status_filter}")
+
+    assert response.status_code == 200
+    assert [item["original_filename"] for item in response.json()["items"]] == [expected_filename]
+
+
+def test_review_queue_excludes_non_review_statuses(monkeypatch) -> None:
+    fake_session = FakeSession()
+    active_context = build_active_context()
+    now = datetime(2026, 6, 23, 6, 10, tzinfo=UTC)
+    fake_session.source_documents = [
+        build_review_queue_document(
+            active_context,
+            original_filename=f"{processing_status.value}.pdf",
+            processing_status=processing_status,
+            received_at=now + timedelta(minutes=index),
+        )
+        for index, processing_status in enumerate(
+            [
+                ProcessingStatus.STORED,
+                ProcessingStatus.PROCESSED,
+                ProcessingStatus.FAILED,
+                ProcessingStatus.REJECTED,
+            ]
+        )
+    ]
+    client = build_client(monkeypatch, fake_session, active_context)
+
+    response = client.get("/source-documents/review-queue")
+
+    assert response.status_code == 200
+    assert response.json() == {"items": []}
+
+
+def test_review_queue_excludes_soft_deleted_and_other_company_documents(monkeypatch) -> None:
+    fake_session = FakeSession()
+    active_context = build_active_context()
+    now = datetime(2026, 6, 23, 6, 10, tzinfo=UTC)
+    active_document = build_review_queue_document(
+        active_context,
+        original_filename="active.pdf",
+        processing_status=ProcessingStatus.REVIEW_REQUIRED,
+        received_at=now,
+    )
+    deleted_document = build_review_queue_document(
+        active_context,
+        original_filename="deleted.pdf",
+        processing_status=ProcessingStatus.REVIEW_REQUIRED,
+        received_at=now + timedelta(minutes=1),
+    )
+    deleted_document.deleted_at = now + timedelta(minutes=2)
+    deleted_document.deleted_by_user_id = active_context.user.id
+    other_company_document = build_review_queue_document(
+        active_context,
+        original_filename="other-company.pdf",
+        processing_status=ProcessingStatus.REVIEW_RECOMMENDED,
+        received_at=now + timedelta(minutes=3),
+        company_id=uuid4(),
+    )
+    fake_session.source_documents = [active_document, deleted_document, other_company_document]
+    client = build_client(monkeypatch, fake_session, active_context)
+
+    response = client.get("/source-documents/review-queue")
+
+    assert response.status_code == 200
+    assert [item["original_filename"] for item in response.json()["items"]] == ["active.pdf"]
+
+
+def test_review_queue_orders_by_received_at_and_id_desc_and_respects_limit(monkeypatch) -> None:
+    fake_session = FakeSession()
+    active_context = build_active_context()
+    same_received_at = datetime(2026, 6, 23, 6, 10, tzinfo=UTC)
+    older_received_at = same_received_at - timedelta(minutes=5)
+    lower_id = UUID("00000000-0000-4000-8000-000000000001")
+    higher_id = UUID("00000000-0000-4000-8000-000000000002")
+    fake_session.source_documents = [
+        build_review_queue_document(
+            active_context,
+            original_filename="older.pdf",
+            processing_status=ProcessingStatus.REVIEW_REQUIRED,
+            received_at=older_received_at,
+        ),
+        build_review_queue_document(
+            active_context,
+            original_filename="same-time-lower-id.pdf",
+            processing_status=ProcessingStatus.REVIEW_REQUIRED,
+            received_at=same_received_at,
+            document_id=lower_id,
+        ),
+        build_review_queue_document(
+            active_context,
+            original_filename="same-time-higher-id.pdf",
+            processing_status=ProcessingStatus.REVIEW_RECOMMENDED,
+            received_at=same_received_at,
+            document_id=higher_id,
+        ),
+    ]
+    client = build_client(monkeypatch, fake_session, active_context)
+
+    response = client.get("/source-documents/review-queue?limit=2")
+
+    assert response.status_code == 200
+    assert [item["original_filename"] for item in response.json()["items"]] == [
+        "same-time-higher-id.pdf",
+        "same-time-lower-id.pdf",
+    ]
+
+
+def test_review_queue_response_shape_excludes_review_runtime_fields(monkeypatch) -> None:
+    fake_session = FakeSession()
+    active_context = build_active_context()
+    fake_session.source_documents = [
+        build_review_queue_document(
+            active_context,
+            original_filename="required.pdf",
+            processing_status=ProcessingStatus.REVIEW_REQUIRED,
+            received_at=datetime(2026, 6, 23, 6, 10, tzinfo=UTC),
+        )
+    ]
+    client = build_client(monkeypatch, fake_session, active_context)
+
+    response = client.get("/source-documents/review-queue")
+
+    assert response.status_code == 200
+    item = response.json()["items"][0]
+    assert set(item) == {
+        "id",
+        "source_channel",
+        "original_filename",
+        "content_type",
+        "file_size_bytes",
+        "evidence_type_hint",
+        "processing_status",
+        "storage_status",
+        "received_at",
+    }
+    assert "company_id" not in item
+    assert "review_status" not in item
+    assert "review_reasons" not in item
+    assert "confidence" not in item
+    assert "extraction_result" not in item
+    assert "audit_event" not in item
+    assert "financial_movement_id" not in item
+
+
+def test_review_queue_rejects_invalid_review_status(monkeypatch) -> None:
+    client = build_client(monkeypatch, FakeSession(), build_active_context())
+
+    response = client.get("/source-documents/review-queue?status=stored")
+
+    assert response.status_code == 422
+    assert response.json() == {
+        "detail": {
+            "code": "invalid_review_queue_status",
+            "allowed_values": ["review_recommended", "review_required"],
+        }
+    }
 
 
 def test_source_document_detail_returns_active_company_document(monkeypatch) -> None:

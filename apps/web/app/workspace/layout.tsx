@@ -63,7 +63,9 @@ export default async function WorkspaceLayout({ children }: { children: ReactNod
             <li>
               <Link href="/workspace/upload">Manual upload</Link>
             </li>
-            <li>Review queue placeholder</li>
+            <li>
+              <Link href="/workspace/review">Review queue</Link>
+            </li>
             <li>Dashboard placeholder</li>
           </ul>
         </aside>

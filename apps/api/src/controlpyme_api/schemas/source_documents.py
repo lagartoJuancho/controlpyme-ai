@@ -326,6 +326,24 @@ class SourceDocumentHistoryRead(BaseModel):
     items: list[SourceDocumentHistoryItem]
 
 
+class SourceDocumentReviewQueueItem(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    source_channel: SourceChannel
+    original_filename: str
+    content_type: str
+    file_size_bytes: int
+    evidence_type_hint: EvidenceTypeHint
+    processing_status: ProcessingStatus
+    storage_status: StorageStatus
+    received_at: datetime
+
+
+class SourceDocumentReviewQueueRead(BaseModel):
+    items: list[SourceDocumentReviewQueueItem]
+
+
 class SourceDocumentSoftDeleteRequest(BaseModel):
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
 

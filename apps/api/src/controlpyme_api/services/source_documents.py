@@ -31,6 +31,12 @@ from controlpyme_api.storage.provider import (
 DEFAULT_SOURCE_DOCUMENT_HISTORY_LIMIT = 20
 MAX_SOURCE_DOCUMENT_HISTORY_LIMIT = 50
 ORIGINAL_OBJECT_ROLE = "original"
+REVIEW_QUEUE_PROCESSING_STATUSES = frozenset(
+    {
+        ProcessingStatus.REVIEW_REQUIRED,
+        ProcessingStatus.REVIEW_RECOMMENDED,
+    }
+)
 
 
 class StorageWriteError(RuntimeError):
@@ -194,6 +200,26 @@ def filter_source_document_history_items(
     return sort_source_document_history_items(company_source_documents)[:normalized_limit]
 
 
+def filter_source_document_review_queue_items(
+    source_documents: list[SourceDocument],
+    company_id: UUID,
+    limit: int,
+    processing_status: ProcessingStatus | None = None,
+) -> list[SourceDocument]:
+    normalized_limit = normalize_source_document_history_limit(limit)
+    allowed_processing_statuses = (
+        {processing_status} if processing_status is not None else REVIEW_QUEUE_PROCESSING_STATUSES
+    )
+    company_source_documents = [
+        source_document
+        for source_document in source_documents
+        if source_document.company_id == company_id
+        and source_document.deleted_at is None
+        and source_document.processing_status in allowed_processing_statuses
+    ]
+    return sort_source_document_history_items(company_source_documents)[:normalized_limit]
+
+
 def list_manual_upload_source_documents(
     session: Session,
     active_context: ActiveContext,
@@ -206,6 +232,31 @@ def list_manual_upload_source_documents(
         .where(SourceDocument.deleted_at.is_(None))
         .order_by(SourceDocument.received_at.desc(), SourceDocument.id.desc())
         .limit(normalized_limit)
+    )
+    return list(session.scalars(statement))
+
+
+def list_review_queue_source_documents(
+    session: Session,
+    active_context: ActiveContext,
+    limit: int = DEFAULT_SOURCE_DOCUMENT_HISTORY_LIMIT,
+    processing_status: ProcessingStatus | None = None,
+) -> list[SourceDocument]:
+    normalized_limit = normalize_source_document_history_limit(limit)
+    allowed_processing_statuses = (
+        {processing_status} if processing_status is not None else REVIEW_QUEUE_PROCESSING_STATUSES
+    )
+    statement = (
+        select(SourceDocument)
+        .where(SourceDocument.company_id == active_context.company.id)
+        .where(SourceDocument.deleted_at.is_(None))
+        .where(SourceDocument.processing_status.in_(allowed_processing_statuses))
+        .order_by(SourceDocument.received_at.desc(), SourceDocument.id.desc())
+        .limit(normalized_limit)
+        .execution_options(
+            controlpyme_list="review_queue",
+            processing_status=processing_status,
+        )
     )
     return list(session.scalars(statement))
 
