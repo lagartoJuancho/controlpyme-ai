@@ -1,4 +1,5 @@
 import { SourceDocumentDetailPageView } from "../../../../components/source-documents/review-detail-page";
+import { ReviewConfirmationButton } from "../../../../components/source-documents/review-confirmation-button";
 import { SoftDeleteDocumentButton } from "../../../../components/source-documents/soft-delete-document-button";
 import { getApiBaseUrl } from "../../../../lib/source-documents/detail";
 import { getSourceDocumentDetail } from "../../../../lib/source-documents/detail";
@@ -15,6 +16,11 @@ export default async function SourceDocumentDetailPage({
   return (
     <SourceDocumentDetailPageView
       apiBaseUrl={apiBaseUrl}
+      reviewConfirmationElement={
+        result.status === "loaded" ? (
+          <ReviewConfirmationButton apiBaseUrl={apiBaseUrl} detail={result.detail} />
+        ) : null
+      }
       result={result}
       softDeleteElement={
         result.status === "loaded" ? (

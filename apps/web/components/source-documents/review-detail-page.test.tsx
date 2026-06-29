@@ -4,6 +4,7 @@ import test from "node:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
+import { canConfirmReview } from "../../lib/source-documents/review-confirmation";
 import type { SourceDocumentDetail } from "../../lib/source-documents/detail";
 import { SourceDocumentDetailPageView, detailStatusMessage } from "./review-detail-page";
 
@@ -68,6 +69,18 @@ function renderLoadedDetail(detail = buildDetail()): string {
   );
 }
 
+function renderLoadedDetailWithConfirmation(detail = buildDetail()): string {
+  return renderToStaticMarkup(
+    <SourceDocumentDetailPageView
+      apiBaseUrl="https://api.example.test"
+      result={{ detail, status: "loaded" }}
+      reviewConfirmationElement={
+        canConfirmReview(detail.processingStatus) ? <div>Confirm review</div> : null
+      }
+    />,
+  );
+}
+
 test("renders Review Detail with real document metadata", () => {
   const html = renderLoadedDetail();
 
@@ -128,14 +141,31 @@ test("does not claim no warnings conflicts or missing fields before runtime eval
   assert.doesNotMatch(html, /Review signals/);
 });
 
-test("does not render premature review action buttons", () => {
+test("renders confirm review action only for review statuses", () => {
+  assert.match(renderLoadedDetailWithConfirmation(), /Confirm review/);
+  assert.match(
+    renderLoadedDetailWithConfirmation(
+      buildDetail({
+        processingStatus: "review_recommended",
+      }),
+    ),
+    /Confirm review/,
+  );
+  for (const processingStatus of ["processed", "stored", "failed", "rejected"] as const) {
+    assert.doesNotMatch(
+      renderLoadedDetailWithConfirmation(buildDetail({ processingStatus })),
+      /Confirm review/,
+    );
+  }
+});
+
+test("does not render premature correction rejection or approval action buttons", () => {
   const html = renderLoadedDetail();
 
-  assert.doesNotMatch(html, />Confirm</i);
   assert.doesNotMatch(html, />Reject</i);
   assert.doesNotMatch(html, />Correct</i);
   assert.doesNotMatch(html, />Approve</i);
-  assert.doesNotMatch(html, /Confirm review|Reject document|Correct fields|Approve document/i);
+  assert.doesNotMatch(html, /Reject document|Correct fields|Approve document/i);
 });
 
 test("preserves existing detail status messages", () => {

@@ -16,6 +16,7 @@ import { EvidenceMetadataSection } from "./evidence-metadata-section";
 type SourceDocumentDetailPageViewProps = {
   apiBaseUrl: string | null;
   result: SourceDocumentDetailResult;
+  reviewConfirmationElement?: React.ReactNode;
   softDeleteElement?: React.ReactNode;
 };
 
@@ -355,6 +356,7 @@ function ReviewSignalsSection({ detail }: { detail: SourceDocumentDetailResult["
 export function SourceDocumentDetailPageView({
   apiBaseUrl,
   result,
+  reviewConfirmationElement,
   softDeleteElement,
 }: SourceDocumentDetailPageViewProps) {
   return (
@@ -379,6 +381,7 @@ export function SourceDocumentDetailPageView({
           <EvidenceMetadataSection apiBaseUrl={apiBaseUrl} detail={result.detail} />
           <ExtractionSummarySection detail={result.detail} />
           <ReviewEvaluationSection detail={result.detail} />
+          {reviewConfirmationElement}
           <ReviewSignalsSection detail={result.detail} />
           {softDeleteElement}
         </>

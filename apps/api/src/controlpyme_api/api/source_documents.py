@@ -25,6 +25,8 @@ from controlpyme_api.schemas.source_documents import (
     SourceDocumentHistoryItem,
     SourceDocumentHistoryRead,
     SourceDocumentRead,
+    SourceDocumentReviewConfirmRequest,
+    SourceDocumentReviewDecisionRead,
     SourceDocumentReviewQueueItem,
     SourceDocumentReviewQueueRead,
     SourceDocumentSoftDeleteRead,
@@ -44,7 +46,9 @@ from controlpyme_api.services.source_documents import (
     EvidenceAccessReferenceError,
     SourceDocumentNotFoundError,
     SourceDocumentObjectNotFoundError,
+    SourceDocumentReviewConfirmationInvalidStatusError,
     StorageWriteError,
+    confirm_source_document_review_decision,
     create_manual_upload_source_document,
     create_manual_upload_source_document_with_evidence,
     create_source_document_evidence_access,
@@ -147,6 +151,39 @@ def read_source_document_detail(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="source_document_not_found",
+        ) from exc
+
+
+@router.post(
+    "/{source_document_id}/review/confirm",
+    response_model=SourceDocumentReviewDecisionRead,
+)
+def confirm_source_document_review(
+    source_document_id: UUID,
+    session: Annotated[Session, Depends(get_db)],
+    payload: Annotated[SourceDocumentReviewConfirmRequest | None, Body()] = None,
+) -> SourceDocumentReviewDecisionRead:
+    active_context = resolve_request_active_context(session)
+    try:
+        return confirm_source_document_review_decision(
+            session=session,
+            active_context=active_context,
+            source_document_id=source_document_id,
+            confirmation_note=payload.confirmation_note if payload else None,
+        )
+    except SourceDocumentNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="source_document_not_found",
+        ) from exc
+    except SourceDocumentReviewConfirmationInvalidStatusError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "invalid_review_confirmation_status",
+                "processing_status": exc.processing_status.value,
+                "allowed_values": sorted(item.value for item in REVIEW_QUEUE_PROCESSING_STATUSES),
+            },
         ) from exc
 
 

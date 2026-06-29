@@ -2,12 +2,14 @@ from pathlib import PurePath
 from uuid import UUID, uuid4
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from controlpyme_api.database.base import utc_now
 from controlpyme_api.models.enums import ProcessingStatus, SourceChannel, StorageStatus
 from controlpyme_api.models.source_document import SourceDocument
 from controlpyme_api.models.source_document_object import SourceDocumentObject
+from controlpyme_api.models.source_document_review_decision import SourceDocumentReviewDecision
 from controlpyme_api.schemas.source_documents import (
     ManualUploadSourceDocumentCreate,
     SourceDocumentDetailRead,
@@ -17,6 +19,7 @@ from controlpyme_api.schemas.source_documents import (
     SourceDocumentEvidenceRead,
     SourceDocumentExtractionRead,
     SourceDocumentExtractionSummaryRead,
+    SourceDocumentReviewDecisionRead,
     SourceDocumentReviewRead,
     SourceDocumentSoftDeleteRead,
 )
@@ -31,6 +34,7 @@ from controlpyme_api.storage.provider import (
 DEFAULT_SOURCE_DOCUMENT_HISTORY_LIMIT = 20
 MAX_SOURCE_DOCUMENT_HISTORY_LIMIT = 50
 ORIGINAL_OBJECT_ROLE = "original"
+REVIEW_CONFIRM_DECISION_TYPE = "confirm"
 REVIEW_QUEUE_PROCESSING_STATUSES = frozenset(
     {
         ProcessingStatus.REVIEW_REQUIRED,
@@ -63,6 +67,13 @@ class EvidenceAccessReferenceError(RuntimeError):
         self.source_document_id = source_document_id
         self.object_id = object_id
         super().__init__("evidence_access_reference_failed")
+
+
+class SourceDocumentReviewConfirmationInvalidStatusError(RuntimeError):
+    def __init__(self, source_document_id: UUID, processing_status: ProcessingStatus) -> None:
+        self.source_document_id = source_document_id
+        self.processing_status = processing_status
+        super().__init__("invalid_review_confirmation_status")
 
 
 def build_controlled_access_response_url(
@@ -339,6 +350,108 @@ def get_source_document_detail(
     if source_document is None or source_document.deleted_at is not None:
         raise SourceDocumentNotFoundError(source_document_id)
     return build_source_document_detail_read(source_document)
+
+
+def find_confirm_review_decision(
+    session: Session,
+    active_context: ActiveContext,
+    source_document_id: UUID,
+) -> SourceDocumentReviewDecision | None:
+    statement = select(SourceDocumentReviewDecision).where(
+        SourceDocumentReviewDecision.company_id == active_context.company.id,
+        SourceDocumentReviewDecision.source_document_id == source_document_id,
+        SourceDocumentReviewDecision.decision_type == REVIEW_CONFIRM_DECISION_TYPE,
+    )
+    return session.execute(statement).scalar_one_or_none()
+
+
+def get_source_document_for_review_confirmation(
+    session: Session,
+    active_context: ActiveContext,
+    source_document_id: UUID,
+) -> SourceDocument | None:
+    statement = (
+        select(SourceDocument)
+        .where(
+            SourceDocument.id == source_document_id,
+            SourceDocument.company_id == active_context.company.id,
+            SourceDocument.deleted_at.is_(None),
+        )
+        .with_for_update()
+    )
+    source_document = session.execute(statement).scalar_one_or_none()
+    if source_document is None or source_document.deleted_at is not None:
+        return None
+    return source_document
+
+
+def build_source_document_review_decision_read(
+    review_decision: SourceDocumentReviewDecision,
+) -> SourceDocumentReviewDecisionRead:
+    return SourceDocumentReviewDecisionRead.model_validate(review_decision)
+
+
+def confirm_source_document_review_decision(
+    session: Session,
+    active_context: ActiveContext,
+    source_document_id: UUID,
+    confirmation_note: str | None = None,
+) -> SourceDocumentReviewDecisionRead:
+    source_document = get_source_document_for_review_confirmation(
+        session=session,
+        active_context=active_context,
+        source_document_id=source_document_id,
+    )
+    if source_document is None:
+        raise SourceDocumentNotFoundError(source_document_id)
+
+    existing_decision = find_confirm_review_decision(
+        session=session,
+        active_context=active_context,
+        source_document_id=source_document_id,
+    )
+    if source_document.processing_status == ProcessingStatus.PROCESSED:
+        if existing_decision is not None:
+            return build_source_document_review_decision_read(existing_decision)
+        raise SourceDocumentReviewConfirmationInvalidStatusError(
+            source_document_id,
+            source_document.processing_status,
+        )
+
+    if source_document.processing_status not in REVIEW_QUEUE_PROCESSING_STATUSES:
+        raise SourceDocumentReviewConfirmationInvalidStatusError(
+            source_document_id,
+            source_document.processing_status,
+        )
+
+    previous_processing_status = source_document.processing_status
+    decided_at = utc_now()
+    review_decision = SourceDocumentReviewDecision(
+        company_id=active_context.company.id,
+        source_document_id=source_document_id,
+        decision_type=REVIEW_CONFIRM_DECISION_TYPE,
+        decided_by_user_id=active_context.user.id,
+        decided_at=decided_at,
+        previous_processing_status=previous_processing_status,
+        new_processing_status=ProcessingStatus.PROCESSED,
+        confirmation_note=confirmation_note,
+    )
+    session.add(review_decision)
+    source_document.processing_status = ProcessingStatus.PROCESSED
+    try:
+        session.commit()
+    except IntegrityError:
+        session.rollback()
+        existing_decision = find_confirm_review_decision(
+            session=session,
+            active_context=active_context,
+            source_document_id=source_document_id,
+        )
+        if existing_decision is not None:
+            return build_source_document_review_decision_read(existing_decision)
+        raise
+    session.refresh(review_decision)
+    return build_source_document_review_decision_read(review_decision)
 
 
 def soft_delete_source_document_reference(
