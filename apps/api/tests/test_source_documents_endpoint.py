@@ -21,6 +21,7 @@ from controlpyme_api.models.enums import (
 )
 from controlpyme_api.models.source_document import SourceDocument
 from controlpyme_api.models.source_document_object import SourceDocumentObject
+from controlpyme_api.models.source_document_review_decision import SourceDocumentReviewDecision
 from controlpyme_api.models.user import User
 from controlpyme_api.services.active_context import ActiveContext, ActiveContextUnavailableError
 from controlpyme_api.services.source_documents import (
@@ -46,12 +47,15 @@ class FakeSession:
         self.committed = False
         self.source_documents: list[SourceDocument] = []
         self.source_document_objects: list[SourceDocumentObject] = []
+        self.source_document_review_decisions: list[SourceDocumentReviewDecision] = []
         self.active_company_id: UUID | None = None
 
     def add(self, instance: object) -> None:
         self.added.append(instance)
         if isinstance(instance, SourceDocumentObject):
             self.source_document_objects.append(instance)
+        if isinstance(instance, SourceDocumentReviewDecision):
+            self.source_document_review_decisions.append(instance)
 
     def commit(self) -> None:
         self.committed = True
@@ -61,12 +65,16 @@ class FakeSession:
             instance.id = uuid4()
         if isinstance(instance, SourceDocumentObject) and instance.id is None:
             instance.id = uuid4()
+        if isinstance(instance, SourceDocumentReviewDecision) and instance.id is None:
+            instance.id = uuid4()
 
     def flush(self) -> None:
         for instance in self.added:
             if isinstance(instance, SourceDocument) and instance.id is None:
                 instance.id = uuid4()
             if isinstance(instance, SourceDocumentObject) and instance.id is None:
+                instance.id = uuid4()
+            if isinstance(instance, SourceDocumentReviewDecision) and instance.id is None:
                 instance.id = uuid4()
 
     def scalars(self, statement):
@@ -93,6 +101,18 @@ class FakeSession:
 
     def execute(self, statement):
         statement_params = statement.compile().params
+        if statement.column_descriptions[0].get("entity") is SourceDocumentReviewDecision:
+            matching_review_decision = next(
+                (
+                    review_decision
+                    for review_decision in self.source_document_review_decisions
+                    if review_decision.company_id == self.active_company_id
+                    and review_decision.source_document_id in statement_params.values()
+                    and review_decision.decision_type in statement_params.values()
+                ),
+                None,
+            )
+            return FakeExecuteResult(matching_review_decision)
         matching_source_document = next(
             (
                 source_document
@@ -138,10 +158,10 @@ class FakeScalarResult:
 
 
 class FakeExecuteResult:
-    def __init__(self, item: SourceDocument | None) -> None:
+    def __init__(self, item: SourceDocument | SourceDocumentReviewDecision | None) -> None:
         self.item = item
 
-    def scalar_one_or_none(self) -> SourceDocument | None:
+    def scalar_one_or_none(self) -> SourceDocument | SourceDocumentReviewDecision | None:
         return self.item
 
 
@@ -1315,6 +1335,278 @@ def test_review_queue_rejects_invalid_review_status(monkeypatch) -> None:
             "allowed_values": ["review_recommended", "review_required"],
         }
     }
+
+
+def build_confirm_review_decision(
+    active_context: ActiveContext,
+    source_document: SourceDocument,
+) -> SourceDocumentReviewDecision:
+    review_decision = SourceDocumentReviewDecision(
+        company_id=active_context.company.id,
+        source_document_id=source_document.id,
+        decision_type="confirm",
+        decided_by_user_id=active_context.user.id,
+        decided_at=datetime(2026, 6, 23, 6, 20, tzinfo=UTC),
+        previous_processing_status=ProcessingStatus.REVIEW_REQUIRED,
+        new_processing_status=ProcessingStatus.PROCESSED,
+        confirmation_note=None,
+    )
+    review_decision.id = uuid4()
+    return review_decision
+
+
+@pytest.mark.parametrize(
+    "processing_status",
+    [
+        ProcessingStatus.REVIEW_REQUIRED,
+        ProcessingStatus.REVIEW_RECOMMENDED,
+    ],
+)
+def test_confirm_review_decision_marks_review_document_processed(
+    monkeypatch,
+    processing_status: ProcessingStatus,
+) -> None:
+    fake_session = FakeSession()
+    active_context = build_active_context()
+    source_document = build_review_queue_document(
+        active_context,
+        original_filename="review.pdf",
+        processing_status=processing_status,
+        received_at=datetime(2026, 6, 23, 6, 10, tzinfo=UTC),
+    )
+    source_document_object = build_source_document_object(source_document=source_document)
+    source_document.objects = [source_document_object]
+    fake_session.source_documents = [source_document]
+    fake_session.source_document_objects = [source_document_object]
+    client = build_client(monkeypatch, fake_session, active_context)
+
+    response = client.post(
+        f"/source-documents/{source_document.id}/review/confirm",
+        json={"confirmationNote": "  listo para procesar  "},
+    )
+
+    assert response.status_code == 200
+    assert source_document.processing_status == ProcessingStatus.PROCESSED
+    assert source_document.storage_status == StorageStatus.STORED
+    assert source_document.objects == [source_document_object]
+    assert len(fake_session.source_document_review_decisions) == 1
+    review_decision = fake_session.source_document_review_decisions[0]
+    assert review_decision.decision_type == "confirm"
+    assert review_decision.decided_by_user_id == active_context.user.id
+    assert review_decision.decided_at.tzinfo is not None
+    assert review_decision.previous_processing_status == processing_status
+    assert review_decision.new_processing_status == ProcessingStatus.PROCESSED
+    assert review_decision.confirmation_note == "listo para procesar"
+    assert fake_session.committed is True
+
+    body = response.json()
+    assert UUID(body["id"]) == review_decision.id
+    assert body["sourceDocumentId"] == str(source_document.id)
+    assert body["decisionType"] == "confirm"
+    assert body["previousProcessingStatus"] == processing_status.value
+    assert body["newProcessingStatus"] == "processed"
+    assert body["decidedByUserId"] == str(active_context.user.id)
+    assert body["confirmationNote"] == "listo para procesar"
+    assert body["auditEventName"] == "review_decision_confirmed"
+    assert "financialMovement" not in body
+    assert "extractionResult" not in body
+    assert "reviewReasons" not in body
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {},
+        {"confirmationNote": ""},
+        {"confirmationNote": "   "},
+    ],
+)
+def test_confirm_review_decision_normalizes_empty_confirmation_note(monkeypatch, payload) -> None:
+    fake_session = FakeSession()
+    active_context = build_active_context()
+    source_document = build_review_queue_document(
+        active_context,
+        original_filename="review.pdf",
+        processing_status=ProcessingStatus.REVIEW_REQUIRED,
+        received_at=datetime(2026, 6, 23, 6, 10, tzinfo=UTC),
+    )
+    fake_session.source_documents = [source_document]
+    client = build_client(monkeypatch, fake_session, active_context)
+
+    response = client.post(f"/source-documents/{source_document.id}/review/confirm", json=payload)
+
+    assert response.status_code == 200
+    assert fake_session.source_document_review_decisions[0].confirmation_note is None
+    assert response.json()["confirmationNote"] is None
+
+
+def test_confirm_review_decision_accepts_empty_body(monkeypatch) -> None:
+    fake_session = FakeSession()
+    active_context = build_active_context()
+    source_document = build_review_queue_document(
+        active_context,
+        original_filename="review.pdf",
+        processing_status=ProcessingStatus.REVIEW_REQUIRED,
+        received_at=datetime(2026, 6, 23, 6, 10, tzinfo=UTC),
+    )
+    fake_session.source_documents = [source_document]
+    client = build_client(monkeypatch, fake_session, active_context)
+
+    response = client.post(f"/source-documents/{source_document.id}/review/confirm")
+
+    assert response.status_code == 200
+    assert response.json()["confirmationNote"] is None
+
+
+def test_confirm_review_decision_returns_404_for_other_company_document(monkeypatch) -> None:
+    fake_session = FakeSession()
+    active_context = build_active_context()
+    source_document = build_review_queue_document(
+        active_context,
+        original_filename="other-company.pdf",
+        processing_status=ProcessingStatus.REVIEW_REQUIRED,
+        received_at=datetime(2026, 6, 23, 6, 10, tzinfo=UTC),
+        company_id=uuid4(),
+    )
+    fake_session.source_documents = [source_document]
+    client = build_client(monkeypatch, fake_session, active_context)
+
+    response = client.post(f"/source-documents/{source_document.id}/review/confirm", json={})
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "source_document_not_found"}
+    assert fake_session.source_document_review_decisions == []
+
+
+def test_confirm_review_decision_returns_404_for_soft_deleted_document(monkeypatch) -> None:
+    fake_session = FakeSession()
+    active_context = build_active_context()
+    source_document = build_review_queue_document(
+        active_context,
+        original_filename="deleted.pdf",
+        processing_status=ProcessingStatus.REVIEW_REQUIRED,
+        received_at=datetime(2026, 6, 23, 6, 10, tzinfo=UTC),
+    )
+    source_document.deleted_at = datetime(2026, 6, 23, 6, 12, tzinfo=UTC)
+    source_document.deleted_by_user_id = active_context.user.id
+    fake_session.source_documents = [source_document]
+    client = build_client(monkeypatch, fake_session, active_context)
+
+    response = client.post(f"/source-documents/{source_document.id}/review/confirm", json={})
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "source_document_not_found"}
+    assert fake_session.source_document_review_decisions == []
+
+
+def test_confirm_review_decision_returns_404_for_missing_document(monkeypatch) -> None:
+    fake_session = FakeSession()
+    client = build_client(monkeypatch, fake_session, build_active_context())
+
+    response = client.post(f"/source-documents/{uuid4()}/review/confirm", json={})
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "source_document_not_found"}
+
+
+@pytest.mark.parametrize(
+    "processing_status",
+    [
+        ProcessingStatus.UPLOADED,
+        ProcessingStatus.STORED,
+        ProcessingStatus.PROCESSING,
+        ProcessingStatus.FAILED,
+        ProcessingStatus.REJECTED,
+    ],
+)
+def test_confirm_review_decision_returns_409_for_invalid_statuses(
+    monkeypatch,
+    processing_status: ProcessingStatus,
+) -> None:
+    fake_session = FakeSession()
+    active_context = build_active_context()
+    source_document = build_review_queue_document(
+        active_context,
+        original_filename=f"{processing_status.value}.pdf",
+        processing_status=processing_status,
+        received_at=datetime(2026, 6, 23, 6, 10, tzinfo=UTC),
+    )
+    fake_session.source_documents = [source_document]
+    client = build_client(monkeypatch, fake_session, active_context)
+
+    response = client.post(f"/source-documents/{source_document.id}/review/confirm", json={})
+
+    assert response.status_code == 409
+    assert response.json() == {
+        "detail": {
+            "code": "invalid_review_confirmation_status",
+            "processing_status": processing_status.value,
+            "allowed_values": ["review_recommended", "review_required"],
+        }
+    }
+    assert source_document.processing_status == processing_status
+    assert fake_session.source_document_review_decisions == []
+
+
+def test_confirm_review_decision_is_idempotent_for_previously_confirmed_document(
+    monkeypatch,
+) -> None:
+    fake_session = FakeSession()
+    active_context = build_active_context()
+    source_document = build_review_queue_document(
+        active_context,
+        original_filename="processed.pdf",
+        processing_status=ProcessingStatus.PROCESSED,
+        received_at=datetime(2026, 6, 23, 6, 10, tzinfo=UTC),
+    )
+    review_decision = build_confirm_review_decision(active_context, source_document)
+    fake_session.source_documents = [source_document]
+    fake_session.source_document_review_decisions = [review_decision]
+    client = build_client(monkeypatch, fake_session, active_context)
+
+    response = client.post(f"/source-documents/{source_document.id}/review/confirm", json={})
+
+    assert response.status_code == 200
+    assert len(fake_session.source_document_review_decisions) == 1
+    assert fake_session.source_document_review_decisions[0] is review_decision
+    assert response.json()["id"] == str(review_decision.id)
+    assert response.json()["newProcessingStatus"] == "processed"
+
+
+def test_confirm_review_decision_returns_409_for_processed_without_confirm_decision(
+    monkeypatch,
+) -> None:
+    fake_session = FakeSession()
+    active_context = build_active_context()
+    source_document = build_review_queue_document(
+        active_context,
+        original_filename="processed.pdf",
+        processing_status=ProcessingStatus.PROCESSED,
+        received_at=datetime(2026, 6, 23, 6, 10, tzinfo=UTC),
+    )
+    fake_session.source_documents = [source_document]
+    client = build_client(monkeypatch, fake_session, active_context)
+
+    response = client.post(f"/source-documents/{source_document.id}/review/confirm", json={})
+
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "invalid_review_confirmation_status"
+    assert response.json()["detail"]["processing_status"] == "processed"
+
+
+def test_confirm_review_decision_returns_clear_error_without_active_context(monkeypatch) -> None:
+    fake_session = FakeSession()
+    client = build_client(monkeypatch, fake_session)
+
+    def unavailable_context(session) -> ActiveContext:
+        raise ActiveContextUnavailableError
+
+    monkeypatch.setattr(source_documents_api, "resolve_active_context", unavailable_context)
+
+    response = client.post(f"/source-documents/{uuid4()}/review/confirm", json={})
+
+    assert response.status_code == 409
+    assert response.json() == {"detail": "active_context_not_available"}
 
 
 def test_source_document_detail_returns_active_company_document(monkeypatch) -> None:

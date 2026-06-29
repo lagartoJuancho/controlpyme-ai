@@ -34,6 +34,7 @@ ALLOWED_MANUAL_UPLOAD_FILE_EXTENSIONS = frozenset(
     }
 )
 SOURCE_DOCUMENT_SOFT_DELETED_AUDIT_EVENT_NAME = "source_document_soft_deleted"
+SOURCE_DOCUMENT_REVIEW_DECISION_CONFIRMED_AUDIT_EVENT_NAME = "review_decision_confirmed"
 MANUAL_UPLOAD_ALLOWED_METADATA_FIELDS = frozenset(
     {
         "original_filename",
@@ -366,6 +367,38 @@ class SourceDocumentSoftDeleteRead(BaseModel):
     deleted_by_user_id: UUID
     deletion_reason: str | None
     audit_event_name: str = SOURCE_DOCUMENT_SOFT_DELETED_AUDIT_EVENT_NAME
+
+
+class SourceDocumentReviewConfirmRequest(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+    confirmation_note: str | None = Field(default=None, max_length=512)
+
+    @field_validator("confirmation_note")
+    @classmethod
+    def normalize_confirmation_note(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        normalized_value = value.strip()
+        return normalized_value or None
+
+
+class SourceDocumentReviewDecisionRead(BaseModel):
+    model_config = ConfigDict(
+        alias_generator=to_camel,
+        from_attributes=True,
+        populate_by_name=True,
+    )
+
+    id: UUID
+    source_document_id: UUID
+    decision_type: str
+    previous_processing_status: ProcessingStatus
+    new_processing_status: ProcessingStatus
+    decided_by_user_id: UUID
+    decided_at: datetime
+    confirmation_note: str | None
+    audit_event_name: str = SOURCE_DOCUMENT_REVIEW_DECISION_CONFIRMED_AUDIT_EVENT_NAME
 
 
 class SourceDocumentEvidenceObjectRead(BaseModel):
