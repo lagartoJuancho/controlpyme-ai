@@ -2,6 +2,7 @@ from pathlib import PurePath
 from uuid import UUID, uuid4
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from controlpyme_api.database.base import utc_now
@@ -364,6 +365,26 @@ def find_confirm_review_decision(
     return session.execute(statement).scalar_one_or_none()
 
 
+def get_source_document_for_review_confirmation(
+    session: Session,
+    active_context: ActiveContext,
+    source_document_id: UUID,
+) -> SourceDocument | None:
+    statement = (
+        select(SourceDocument)
+        .where(
+            SourceDocument.id == source_document_id,
+            SourceDocument.company_id == active_context.company.id,
+            SourceDocument.deleted_at.is_(None),
+        )
+        .with_for_update()
+    )
+    source_document = session.execute(statement).scalar_one_or_none()
+    if source_document is None or source_document.deleted_at is not None:
+        return None
+    return source_document
+
+
 def build_source_document_review_decision_read(
     review_decision: SourceDocumentReviewDecision,
 ) -> SourceDocumentReviewDecisionRead:
@@ -376,12 +397,12 @@ def confirm_source_document_review_decision(
     source_document_id: UUID,
     confirmation_note: str | None = None,
 ) -> SourceDocumentReviewDecisionRead:
-    source_document = session.get(SourceDocument, source_document_id)
-    if (
-        source_document is None
-        or source_document.company_id != active_context.company.id
-        or source_document.deleted_at is not None
-    ):
+    source_document = get_source_document_for_review_confirmation(
+        session=session,
+        active_context=active_context,
+        source_document_id=source_document_id,
+    )
+    if source_document is None:
         raise SourceDocumentNotFoundError(source_document_id)
 
     existing_decision = find_confirm_review_decision(
@@ -417,7 +438,18 @@ def confirm_source_document_review_decision(
     )
     session.add(review_decision)
     source_document.processing_status = ProcessingStatus.PROCESSED
-    session.commit()
+    try:
+        session.commit()
+    except IntegrityError:
+        session.rollback()
+        existing_decision = find_confirm_review_decision(
+            session=session,
+            active_context=active_context,
+            source_document_id=source_document_id,
+        )
+        if existing_decision is not None:
+            return build_source_document_review_decision_read(existing_decision)
+        raise
     session.refresh(review_decision)
     return build_source_document_review_decision_read(review_decision)
 

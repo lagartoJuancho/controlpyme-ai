@@ -4,6 +4,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy.exc import IntegrityError
 
 from controlpyme_api.api import source_documents as source_documents_api
 from controlpyme_api.api.dependencies import get_db, get_storage_provider
@@ -59,6 +60,9 @@ class FakeSession:
 
     def commit(self) -> None:
         self.committed = True
+
+    def rollback(self) -> None:
+        pass
 
     def refresh(self, instance: object) -> None:
         if isinstance(instance, SourceDocument) and instance.id is None:
@@ -163,6 +167,27 @@ class FakeExecuteResult:
 
     def scalar_one_or_none(self) -> SourceDocument | SourceDocumentReviewDecision | None:
         return self.item
+
+
+class ConfirmReviewIntegrityErrorSession(FakeSession):
+    def __init__(self, existing_review_decision: SourceDocumentReviewDecision) -> None:
+        super().__init__()
+        self.existing_review_decision = existing_review_decision
+        self.rollback_called = False
+
+    def commit(self) -> None:
+        self.source_document_review_decisions = [self.existing_review_decision]
+        for source_document in self.source_documents:
+            if source_document.id == self.existing_review_decision.source_document_id:
+                source_document.processing_status = ProcessingStatus.PROCESSED
+        raise IntegrityError(
+            "duplicate source document review decision",
+            params=None,
+            orig=Exception("unique_violation"),
+        )
+
+    def rollback(self) -> None:
+        self.rollback_called = True
 
 
 def build_active_context() -> ActiveContext:
@@ -1570,6 +1595,33 @@ def test_confirm_review_decision_is_idempotent_for_previously_confirmed_document
     assert len(fake_session.source_document_review_decisions) == 1
     assert fake_session.source_document_review_decisions[0] is review_decision
     assert response.json()["id"] == str(review_decision.id)
+    assert response.json()["newProcessingStatus"] == "processed"
+
+
+def test_confirm_review_decision_handles_unique_constraint_collision_idempotently(
+    monkeypatch,
+) -> None:
+    active_context = build_active_context()
+    source_document = build_review_queue_document(
+        active_context,
+        original_filename="review.pdf",
+        processing_status=ProcessingStatus.REVIEW_REQUIRED,
+        received_at=datetime(2026, 6, 23, 6, 10, tzinfo=UTC),
+    )
+    existing_review_decision = build_confirm_review_decision(active_context, source_document)
+    fake_session = ConfirmReviewIntegrityErrorSession(existing_review_decision)
+    fake_session.source_documents = [source_document]
+    client = build_client(monkeypatch, fake_session, active_context)
+
+    response = client.post(f"/source-documents/{source_document.id}/review/confirm", json={})
+
+    assert response.status_code == 200
+    assert fake_session.rollback_called is True
+    assert source_document.processing_status == ProcessingStatus.PROCESSED
+    assert len(fake_session.source_document_review_decisions) == 1
+    assert fake_session.source_document_review_decisions[0] is existing_review_decision
+    assert response.json()["id"] == str(existing_review_decision.id)
+    assert response.json()["previousProcessingStatus"] == "review_required"
     assert response.json()["newProcessingStatus"] == "processed"
 
 
