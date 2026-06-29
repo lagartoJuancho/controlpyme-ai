@@ -36,6 +36,25 @@ function buildDetail(overrides: Partial<SourceDocumentDetail> = {}): SourceDocum
         },
       ],
     },
+    extraction: {
+      status: "not_available",
+      result: null,
+      summary: {
+        documentType: null,
+        invoiceFiscalType: null,
+        overallConfidence: null,
+        fieldCount: 0,
+      },
+    },
+    review: {
+      status: "not_evaluated",
+      recommendationLevel: null,
+      reasons: [],
+      blockingReasons: [],
+    },
+    warnings: [],
+    conflicts: [],
+    missingFields: [],
     ...overrides,
   };
 }

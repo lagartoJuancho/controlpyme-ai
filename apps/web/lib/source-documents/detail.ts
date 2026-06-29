@@ -2,6 +2,11 @@ import type {
   DocumentProcessingStatus,
   DocumentStorageStatus,
   EvidenceTypeHint,
+  ExtractionConflict,
+  ExtractionResult,
+  ExtractionWarning,
+  ReviewReason,
+  ReviewRecommendationLevel,
 } from "@controlpyme/shared";
 
 import type { SourceChannel } from "../upload/history";
@@ -24,6 +29,26 @@ export type SourceDocumentEvidence = {
   };
 };
 
+export type SourceDocumentExtractionSummary = {
+  documentType: string | null;
+  invoiceFiscalType: string | null;
+  overallConfidence: number | null;
+  fieldCount: number;
+};
+
+export type SourceDocumentExtraction = {
+  status: string;
+  result: ExtractionResult | null;
+  summary: SourceDocumentExtractionSummary;
+};
+
+export type SourceDocumentReview = {
+  status: string;
+  recommendationLevel: ReviewRecommendationLevel | null;
+  reasons: ReviewReason[];
+  blockingReasons: ReviewReason[];
+};
+
 export type SourceDocumentDetail = {
   id: string;
   sourceChannel: SourceChannel;
@@ -36,6 +61,11 @@ export type SourceDocumentDetail = {
   receivedAt: string;
   uploadedByUserId: string;
   evidence: SourceDocumentEvidence;
+  extraction: SourceDocumentExtraction;
+  review: SourceDocumentReview;
+  warnings: ExtractionWarning[];
+  conflicts: ExtractionConflict[];
+  missingFields: string[];
 };
 
 export type SourceDocumentDetailResult =
