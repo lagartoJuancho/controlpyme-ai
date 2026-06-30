@@ -16,6 +16,7 @@ import { EvidenceMetadataSection } from "./evidence-metadata-section";
 type SourceDocumentDetailPageViewProps = {
   apiBaseUrl: string | null;
   result: SourceDocumentDetailResult;
+  reviewCorrectionElement?: React.ReactNode;
   reviewConfirmationElement?: React.ReactNode;
   softDeleteElement?: React.ReactNode;
 };
@@ -356,6 +357,7 @@ function ReviewSignalsSection({ detail }: { detail: SourceDocumentDetailResult["
 export function SourceDocumentDetailPageView({
   apiBaseUrl,
   result,
+  reviewCorrectionElement,
   reviewConfirmationElement,
   softDeleteElement,
 }: SourceDocumentDetailPageViewProps) {
@@ -369,8 +371,8 @@ export function SourceDocumentDetailPageView({
         <p style={{ color: "#475569", margin: "16px 0 0" }}>Human review workflow</p>
         <h1 style={{ fontSize: "2rem", margin: "8px 0 0" }}>Review detail</h1>
         <p style={{ color: "#64748b", margin: "8px 0 0", maxWidth: "920px" }}>
-          Review context for the selected source document. This page does not submit confirm,
-          reject, or correction actions.
+          Review context for the selected source document. Correction and confirmation actions stay
+          explicit and do not create financial movements.
         </p>
       </div>
 
@@ -381,6 +383,7 @@ export function SourceDocumentDetailPageView({
           <EvidenceMetadataSection apiBaseUrl={apiBaseUrl} detail={result.detail} />
           <ExtractionSummarySection detail={result.detail} />
           <ReviewEvaluationSection detail={result.detail} />
+          {reviewCorrectionElement}
           {reviewConfirmationElement}
           <ReviewSignalsSection detail={result.detail} />
           {softDeleteElement}

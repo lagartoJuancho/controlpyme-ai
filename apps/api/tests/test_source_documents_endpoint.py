@@ -22,6 +22,7 @@ from controlpyme_api.models.enums import (
 )
 from controlpyme_api.models.source_document import SourceDocument
 from controlpyme_api.models.source_document_object import SourceDocumentObject
+from controlpyme_api.models.source_document_review_correction import SourceDocumentReviewCorrection
 from controlpyme_api.models.source_document_review_decision import SourceDocumentReviewDecision
 from controlpyme_api.models.user import User
 from controlpyme_api.services.active_context import ActiveContext, ActiveContextUnavailableError
@@ -48,13 +49,17 @@ class FakeSession:
         self.committed = False
         self.source_documents: list[SourceDocument] = []
         self.source_document_objects: list[SourceDocumentObject] = []
+        self.source_document_review_corrections: list[SourceDocumentReviewCorrection] = []
         self.source_document_review_decisions: list[SourceDocumentReviewDecision] = []
         self.active_company_id: UUID | None = None
+        self.source_document_for_update_seen = False
 
     def add(self, instance: object) -> None:
         self.added.append(instance)
         if isinstance(instance, SourceDocumentObject):
             self.source_document_objects.append(instance)
+        if isinstance(instance, SourceDocumentReviewCorrection):
+            self.source_document_review_corrections.append(instance)
         if isinstance(instance, SourceDocumentReviewDecision):
             self.source_document_review_decisions.append(instance)
 
@@ -69,6 +74,8 @@ class FakeSession:
             instance.id = uuid4()
         if isinstance(instance, SourceDocumentObject) and instance.id is None:
             instance.id = uuid4()
+        if isinstance(instance, SourceDocumentReviewCorrection) and instance.id is None:
+            instance.id = uuid4()
         if isinstance(instance, SourceDocumentReviewDecision) and instance.id is None:
             instance.id = uuid4()
 
@@ -77,6 +84,8 @@ class FakeSession:
             if isinstance(instance, SourceDocument) and instance.id is None:
                 instance.id = uuid4()
             if isinstance(instance, SourceDocumentObject) and instance.id is None:
+                instance.id = uuid4()
+            if isinstance(instance, SourceDocumentReviewCorrection) and instance.id is None:
                 instance.id = uuid4()
             if isinstance(instance, SourceDocumentReviewDecision) and instance.id is None:
                 instance.id = uuid4()
@@ -105,6 +114,19 @@ class FakeSession:
 
     def execute(self, statement):
         statement_params = statement.compile().params
+        if statement.column_descriptions[0].get("entity") is SourceDocumentReviewCorrection:
+            matching_review_corrections = [
+                review_correction
+                for review_correction in self.source_document_review_corrections
+                if review_correction.company_id == self.active_company_id
+                and review_correction.source_document_id in statement_params.values()
+            ]
+            latest_review_correction = max(
+                matching_review_corrections,
+                key=lambda review_correction: review_correction.correction_version,
+                default=None,
+            )
+            return FakeExecuteResult(latest_review_correction)
         if statement.column_descriptions[0].get("entity") is SourceDocumentReviewDecision:
             matching_review_decision = next(
                 (
@@ -117,6 +139,11 @@ class FakeSession:
                 None,
             )
             return FakeExecuteResult(matching_review_decision)
+        if statement.column_descriptions[0].get("entity") is SourceDocument:
+            self.source_document_for_update_seen = (
+                self.source_document_for_update_seen
+                or getattr(statement, "_for_update_arg", None) is not None
+            )
         matching_source_document = next(
             (
                 source_document
@@ -162,10 +189,15 @@ class FakeScalarResult:
 
 
 class FakeExecuteResult:
-    def __init__(self, item: SourceDocument | SourceDocumentReviewDecision | None) -> None:
+    def __init__(
+        self,
+        item: SourceDocument | SourceDocumentReviewCorrection | SourceDocumentReviewDecision | None,
+    ) -> None:
         self.item = item
 
-    def scalar_one_or_none(self) -> SourceDocument | SourceDocumentReviewDecision | None:
+    def scalar_one_or_none(
+        self,
+    ) -> SourceDocument | SourceDocumentReviewCorrection | SourceDocumentReviewDecision | None:
         return self.item
 
 
@@ -1380,6 +1412,353 @@ def build_confirm_review_decision(
     return review_decision
 
 
+def build_review_correction(
+    active_context: ActiveContext,
+    source_document: SourceDocument,
+    *,
+    correction_version: int = 1,
+    invoice_number: str | None = "0003-00001234",
+) -> SourceDocumentReviewCorrection:
+    fields = {
+        "documentType": "received_invoice",
+        "invoiceFiscalType": "factura_a",
+        "invoiceNumber": invoice_number,
+        "documentDate": None,
+        "counterpartyName": "Proveedor Uno SA",
+        "counterpartyTaxId": None,
+        "totalAmount": 121000.0,
+        "currency": "ARS",
+    }
+    review_correction = SourceDocumentReviewCorrection(
+        company_id=active_context.company.id,
+        source_document_id=source_document.id,
+        correction_version=correction_version,
+        corrected_by_user_id=active_context.user.id,
+        corrected_at=datetime(2026, 6, 23, 6, 20, tzinfo=UTC),
+        correction_reason="manual review",
+        schema_version="source_document_review_correction.v1",
+        corrected_result={
+            "schemaVersion": "source_document_review_correction.v1",
+            "source": "human_review_correction",
+            "sourceDocumentId": str(source_document.id),
+            "correctionVersion": correction_version,
+            "fields": fields,
+        },
+        field_changes={
+            "invoiceNumber": {
+                "previousValue": None,
+                "newValue": invoice_number,
+            }
+        },
+        base_extraction_reference=None,
+        audit_event_name="review_correction_applied",
+    )
+    review_correction.id = uuid4()
+    return review_correction
+
+
+@pytest.mark.parametrize(
+    "processing_status",
+    [
+        ProcessingStatus.REVIEW_REQUIRED,
+        ProcessingStatus.REVIEW_RECOMMENDED,
+    ],
+)
+def test_create_review_correction_persists_human_snapshot(
+    monkeypatch,
+    processing_status: ProcessingStatus,
+) -> None:
+    fake_session = FakeSession()
+    active_context = build_active_context()
+    source_document = build_review_queue_document(
+        active_context,
+        original_filename="review.pdf",
+        processing_status=processing_status,
+        received_at=datetime(2026, 6, 23, 6, 10, tzinfo=UTC),
+    )
+    fake_session.source_documents = [source_document]
+    client = build_client(monkeypatch, fake_session, active_context)
+
+    response = client.post(
+        f"/source-documents/{source_document.id}/review/corrections",
+        json={
+            "correctionReason": "  verified against PDF  ",
+            "fields": {
+                "documentType": "received_invoice",
+                "invoiceFiscalType": "factura_a",
+                "invoiceNumber": "0003-00001234",
+                "documentDate": "2026-06-20",
+                "counterpartyName": "Proveedor Uno SA",
+                "counterpartyTaxId": "30711222334",
+                "totalAmount": 121000,
+                "currency": "ars",
+            },
+        },
+    )
+
+    assert response.status_code == 200
+    assert source_document.processing_status == processing_status
+    assert fake_session.source_document_for_update_seen is True
+    assert len(fake_session.source_document_review_corrections) == 1
+    review_correction = fake_session.source_document_review_corrections[0]
+    assert review_correction.correction_version == 1
+    assert review_correction.corrected_by_user_id == active_context.user.id
+    assert review_correction.correction_reason == "verified against PDF"
+    assert review_correction.audit_event_name == "review_correction_applied"
+    assert review_correction.corrected_result["source"] == "human_review_correction"
+    assert review_correction.corrected_result["fields"]["currency"] == "ARS"
+    assert fake_session.committed is True
+
+    body = response.json()
+    assert UUID(body["id"]) == review_correction.id
+    assert body["sourceDocumentId"] == str(source_document.id)
+    assert body["correctionVersion"] == 1
+    assert body["correctedByUserId"] == str(active_context.user.id)
+    assert body["correctionReason"] == "verified against PDF"
+    assert body["schemaVersion"] == "source_document_review_correction.v1"
+    assert body["correctedResult"]["fields"]["invoiceNumber"] == "0003-00001234"
+    assert body["fieldChanges"]["invoiceNumber"]["previousValue"] is None
+    assert body["fieldChanges"]["invoiceNumber"]["newValue"] == "0003-00001234"
+    assert body["auditEventName"] == "review_correction_applied"
+    assert "financialMovement" not in body
+    assert "rawExtraction" not in body
+
+
+def test_create_review_correction_appends_new_version_with_prior_and_new_values(
+    monkeypatch,
+) -> None:
+    fake_session = FakeSession()
+    active_context = build_active_context()
+    source_document = build_review_queue_document(
+        active_context,
+        original_filename="review.pdf",
+        processing_status=ProcessingStatus.REVIEW_REQUIRED,
+        received_at=datetime(2026, 6, 23, 6, 10, tzinfo=UTC),
+    )
+    existing_review_correction = build_review_correction(
+        active_context,
+        source_document,
+        correction_version=1,
+        invoice_number="0003-00001234",
+    )
+    fake_session.source_documents = [source_document]
+    fake_session.source_document_review_corrections = [existing_review_correction]
+    client = build_client(monkeypatch, fake_session, active_context)
+
+    response = client.post(
+        f"/source-documents/{source_document.id}/review/corrections",
+        json={
+            "fields": {
+                "documentType": "received_invoice",
+                "invoiceFiscalType": "factura_a",
+                "invoiceNumber": "0003-00009999",
+                "totalAmount": 121000,
+                "currency": "ARS",
+            }
+        },
+    )
+
+    assert response.status_code == 200
+    assert len(fake_session.source_document_review_corrections) == 2
+    assert fake_session.source_document_review_corrections[0] is existing_review_correction
+    new_review_correction = fake_session.source_document_review_corrections[1]
+    assert new_review_correction.correction_version == 2
+    assert new_review_correction.field_changes["invoiceNumber"] == {
+        "previousValue": "0003-00001234",
+        "newValue": "0003-00009999",
+    }
+    assert response.json()["correctionVersion"] == 2
+    assert response.json()["fieldChanges"]["invoiceNumber"] == {
+        "previousValue": "0003-00001234",
+        "newValue": "0003-00009999",
+    }
+
+
+def test_create_review_correction_normalizes_empty_fields(monkeypatch) -> None:
+    fake_session = FakeSession()
+    active_context = build_active_context()
+    source_document = build_review_queue_document(
+        active_context,
+        original_filename="review.pdf",
+        processing_status=ProcessingStatus.REVIEW_REQUIRED,
+        received_at=datetime(2026, 6, 23, 6, 10, tzinfo=UTC),
+    )
+    fake_session.source_documents = [source_document]
+    client = build_client(monkeypatch, fake_session, active_context)
+
+    response = client.post(
+        f"/source-documents/{source_document.id}/review/corrections",
+        json={
+            "correctionReason": "   ",
+            "fields": {
+                "documentType": "   ",
+                "invoiceFiscalType": "",
+                "invoiceNumber": "  ",
+                "documentDate": "",
+                "counterpartyName": " Proveedor Uno SA ",
+                "counterpartyTaxId": "",
+                "totalAmount": None,
+                "currency": " ars ",
+            },
+        },
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    fields = body["correctedResult"]["fields"]
+    assert body["correctionReason"] is None
+    assert fields["documentType"] is None
+    assert fields["invoiceFiscalType"] is None
+    assert fields["invoiceNumber"] is None
+    assert fields["documentDate"] is None
+    assert fields["counterpartyName"] == "Proveedor Uno SA"
+    assert fields["counterpartyTaxId"] is None
+    assert fields["totalAmount"] is None
+    assert fields["currency"] == "ARS"
+
+
+def test_create_review_correction_returns_404_for_other_company_document(monkeypatch) -> None:
+    fake_session = FakeSession()
+    active_context = build_active_context()
+    source_document = build_review_queue_document(
+        active_context,
+        original_filename="other-company.pdf",
+        processing_status=ProcessingStatus.REVIEW_REQUIRED,
+        received_at=datetime(2026, 6, 23, 6, 10, tzinfo=UTC),
+        company_id=uuid4(),
+    )
+    fake_session.source_documents = [source_document]
+    client = build_client(monkeypatch, fake_session, active_context)
+
+    response = client.post(
+        f"/source-documents/{source_document.id}/review/corrections",
+        json={"fields": {"invoiceNumber": "0001"}},
+    )
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "source_document_not_found"}
+    assert fake_session.source_document_review_corrections == []
+
+
+def test_create_review_correction_returns_404_for_soft_deleted_document(monkeypatch) -> None:
+    fake_session = FakeSession()
+    active_context = build_active_context()
+    source_document = build_review_queue_document(
+        active_context,
+        original_filename="deleted.pdf",
+        processing_status=ProcessingStatus.REVIEW_REQUIRED,
+        received_at=datetime(2026, 6, 23, 6, 10, tzinfo=UTC),
+    )
+    source_document.deleted_at = datetime(2026, 6, 23, 6, 12, tzinfo=UTC)
+    source_document.deleted_by_user_id = active_context.user.id
+    fake_session.source_documents = [source_document]
+    client = build_client(monkeypatch, fake_session, active_context)
+
+    response = client.post(
+        f"/source-documents/{source_document.id}/review/corrections",
+        json={"fields": {"invoiceNumber": "0001"}},
+    )
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "source_document_not_found"}
+    assert fake_session.source_document_review_corrections == []
+
+
+def test_create_review_correction_returns_404_for_missing_document(monkeypatch) -> None:
+    fake_session = FakeSession()
+    client = build_client(monkeypatch, fake_session, build_active_context())
+
+    response = client.post(
+        f"/source-documents/{uuid4()}/review/corrections",
+        json={"fields": {"invoiceNumber": "0001"}},
+    )
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "source_document_not_found"}
+
+
+@pytest.mark.parametrize(
+    "processing_status",
+    [
+        ProcessingStatus.UPLOADED,
+        ProcessingStatus.STORED,
+        ProcessingStatus.PROCESSING,
+        ProcessingStatus.PROCESSED,
+        ProcessingStatus.FAILED,
+        ProcessingStatus.REJECTED,
+    ],
+)
+def test_create_review_correction_returns_409_for_invalid_statuses(
+    monkeypatch,
+    processing_status: ProcessingStatus,
+) -> None:
+    fake_session = FakeSession()
+    active_context = build_active_context()
+    source_document = build_review_queue_document(
+        active_context,
+        original_filename=f"{processing_status.value}.pdf",
+        processing_status=processing_status,
+        received_at=datetime(2026, 6, 23, 6, 10, tzinfo=UTC),
+    )
+    fake_session.source_documents = [source_document]
+    client = build_client(monkeypatch, fake_session, active_context)
+
+    response = client.post(
+        f"/source-documents/{source_document.id}/review/corrections",
+        json={"fields": {"invoiceNumber": "0001"}},
+    )
+
+    assert response.status_code == 409
+    assert response.json() == {
+        "detail": {
+            "code": "invalid_review_correction_status",
+            "processing_status": processing_status.value,
+            "allowed_values": ["review_recommended", "review_required"],
+        }
+    }
+    assert source_document.processing_status == processing_status
+    assert fake_session.source_document_review_corrections == []
+
+
+def test_source_document_detail_returns_latest_review_correction(monkeypatch) -> None:
+    fake_session = FakeSession()
+    active_context = build_active_context()
+    source_document = build_review_queue_document(
+        active_context,
+        original_filename="review.pdf",
+        processing_status=ProcessingStatus.REVIEW_REQUIRED,
+        received_at=datetime(2026, 6, 23, 6, 10, tzinfo=UTC),
+    )
+    older_review_correction = build_review_correction(
+        active_context,
+        source_document,
+        correction_version=1,
+        invoice_number="0003-00001234",
+    )
+    latest_review_correction = build_review_correction(
+        active_context,
+        source_document,
+        correction_version=2,
+        invoice_number="0003-00009999",
+    )
+    fake_session.source_documents = [source_document]
+    fake_session.source_document_review_corrections = [
+        older_review_correction,
+        latest_review_correction,
+    ]
+    client = build_client(monkeypatch, fake_session, active_context)
+
+    response = client.get(f"/source-documents/{source_document.id}/detail")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["reviewCorrection"]["id"] == str(latest_review_correction.id)
+    assert body["reviewCorrection"]["correctionVersion"] == 2
+    assert body["reviewCorrection"]["auditEventName"] == "review_correction_applied"
+    assert body["extraction"]["status"] == "not_available"
+    assert body["review"]["status"] == "not_evaluated"
+
+
 @pytest.mark.parametrize(
     "processing_status",
     [
@@ -1785,6 +2164,7 @@ def test_source_document_detail_without_evidence_returns_safe_placeholders(monke
             "fieldCount": 0,
         },
     }
+    assert body["reviewCorrection"] is None
     assert body["review"] == {
         "recommendationLevel": None,
         "reasons": [],

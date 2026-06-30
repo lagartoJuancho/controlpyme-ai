@@ -4,6 +4,7 @@ import test from "node:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
+import { canCorrectReview } from "../../lib/source-documents/review-corrections";
 import { canConfirmReview } from "../../lib/source-documents/review-confirmation";
 import type { SourceDocumentDetail } from "../../lib/source-documents/detail";
 import { SourceDocumentDetailPageView, detailStatusMessage } from "./review-detail-page";
@@ -47,6 +48,7 @@ function buildDetail(overrides: Partial<SourceDocumentDetail> = {}): SourceDocum
         fieldCount: 0,
       },
     },
+    reviewCorrection: null,
     review: {
       status: "not_evaluated",
       recommendationLevel: null,
@@ -74,6 +76,21 @@ function renderLoadedDetailWithConfirmation(detail = buildDetail()): string {
     <SourceDocumentDetailPageView
       apiBaseUrl="https://api.example.test"
       result={{ detail, status: "loaded" }}
+      reviewConfirmationElement={
+        canConfirmReview(detail.processingStatus) ? <div>Confirm review</div> : null
+      }
+    />,
+  );
+}
+
+function renderLoadedDetailWithCorrectionAndConfirmation(detail = buildDetail()): string {
+  return renderToStaticMarkup(
+    <SourceDocumentDetailPageView
+      apiBaseUrl="https://api.example.test"
+      result={{ detail, status: "loaded" }}
+      reviewCorrectionElement={
+        canCorrectReview(detail.processingStatus) ? <div>Correct extraction fields</div> : null
+      }
       reviewConfirmationElement={
         canConfirmReview(detail.processingStatus) ? <div>Confirm review</div> : null
       }
@@ -156,6 +173,28 @@ test("renders confirm review action only for review statuses", () => {
       renderLoadedDetailWithConfirmation(buildDetail({ processingStatus })),
       /Confirm review/,
     );
+  }
+});
+
+test("renders correction action separately from confirm review for review statuses", () => {
+  const html = renderLoadedDetailWithCorrectionAndConfirmation();
+
+  assert.match(html, /Correct extraction fields/);
+  assert.match(html, /Confirm review/);
+  assert.match(
+    renderLoadedDetailWithCorrectionAndConfirmation(
+      buildDetail({
+        processingStatus: "review_recommended",
+      }),
+    ),
+    /Correct extraction fields/,
+  );
+  for (const processingStatus of ["processed", "stored", "failed", "rejected"] as const) {
+    const statusHtml = renderLoadedDetailWithCorrectionAndConfirmation(
+      buildDetail({ processingStatus }),
+    );
+    assert.doesNotMatch(statusHtml, /Correct extraction fields/);
+    assert.doesNotMatch(statusHtml, /Confirm review/);
   }
 });
 

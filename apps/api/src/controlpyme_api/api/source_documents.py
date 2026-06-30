@@ -26,6 +26,8 @@ from controlpyme_api.schemas.source_documents import (
     SourceDocumentHistoryRead,
     SourceDocumentRead,
     SourceDocumentReviewConfirmRequest,
+    SourceDocumentReviewCorrectionRead,
+    SourceDocumentReviewCorrectionRequest,
     SourceDocumentReviewDecisionRead,
     SourceDocumentReviewQueueItem,
     SourceDocumentReviewQueueRead,
@@ -47,11 +49,13 @@ from controlpyme_api.services.source_documents import (
     SourceDocumentNotFoundError,
     SourceDocumentObjectNotFoundError,
     SourceDocumentReviewConfirmationInvalidStatusError,
+    SourceDocumentReviewCorrectionInvalidStatusError,
     StorageWriteError,
     confirm_source_document_review_decision,
     create_manual_upload_source_document,
     create_manual_upload_source_document_with_evidence,
     create_source_document_evidence_access,
+    create_source_document_review_correction,
     get_source_document_detail,
     list_manual_upload_source_documents,
     list_review_queue_source_documents,
@@ -151,6 +155,39 @@ def read_source_document_detail(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="source_document_not_found",
+        ) from exc
+
+
+@router.post(
+    "/{source_document_id}/review/corrections",
+    response_model=SourceDocumentReviewCorrectionRead,
+)
+def create_source_document_review_correction_endpoint(
+    source_document_id: UUID,
+    payload: SourceDocumentReviewCorrectionRequest,
+    session: Annotated[Session, Depends(get_db)],
+) -> SourceDocumentReviewCorrectionRead:
+    active_context = resolve_request_active_context(session)
+    try:
+        return create_source_document_review_correction(
+            session=session,
+            active_context=active_context,
+            source_document_id=source_document_id,
+            payload=payload,
+        )
+    except SourceDocumentNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="source_document_not_found",
+        ) from exc
+    except SourceDocumentReviewCorrectionInvalidStatusError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "invalid_review_correction_status",
+                "processing_status": exc.processing_status.value,
+                "allowed_values": sorted(item.value for item in REVIEW_QUEUE_PROCESSING_STATUSES),
+            },
         ) from exc
 
 

@@ -35,6 +35,8 @@ ALLOWED_MANUAL_UPLOAD_FILE_EXTENSIONS = frozenset(
 )
 SOURCE_DOCUMENT_SOFT_DELETED_AUDIT_EVENT_NAME = "source_document_soft_deleted"
 SOURCE_DOCUMENT_REVIEW_DECISION_CONFIRMED_AUDIT_EVENT_NAME = "review_decision_confirmed"
+SOURCE_DOCUMENT_REVIEW_CORRECTION_APPLIED_AUDIT_EVENT_NAME = "review_correction_applied"
+SOURCE_DOCUMENT_REVIEW_CORRECTION_SCHEMA_VERSION = "source_document_review_correction.v1"
 MANUAL_UPLOAD_ALLOWED_METADATA_FIELDS = frozenset(
     {
         "original_filename",
@@ -401,6 +403,89 @@ class SourceDocumentReviewDecisionRead(BaseModel):
     audit_event_name: str = SOURCE_DOCUMENT_REVIEW_DECISION_CONFIRMED_AUDIT_EVENT_NAME
 
 
+class SourceDocumentReviewCorrectionFields(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+    document_type: str | None = None
+    invoice_fiscal_type: str | None = None
+    invoice_number: str | None = None
+    document_date: str | None = None
+    counterparty_name: str | None = None
+    counterparty_tax_id: str | None = None
+    total_amount: float | None = None
+    currency: str | None = None
+
+    @field_validator(
+        "document_type",
+        "invoice_fiscal_type",
+        "invoice_number",
+        "document_date",
+        "counterparty_name",
+        "counterparty_tax_id",
+        mode="before",
+    )
+    @classmethod
+    def normalize_optional_text(cls, value: object) -> object:
+        if value is None:
+            return None
+        if isinstance(value, str):
+            normalized_value = value.strip()
+            return normalized_value or None
+        return value
+
+    @field_validator("currency", mode="before")
+    @classmethod
+    def normalize_currency(cls, value: object) -> object:
+        if value is None:
+            return None
+        if isinstance(value, str):
+            normalized_value = value.strip().upper()
+            return normalized_value or None
+        return value
+
+
+class SourceDocumentReviewCorrectionRequest(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+    correction_reason: str | None = Field(default=None, max_length=512)
+    fields: SourceDocumentReviewCorrectionFields
+
+    @field_validator("correction_reason")
+    @classmethod
+    def normalize_correction_reason(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        normalized_value = value.strip()
+        return normalized_value or None
+
+
+class SourceDocumentReviewCorrectionFieldChangeRead(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+    previous_value: object | None
+    new_value: object | None
+
+
+class SourceDocumentReviewCorrectionRead(BaseModel):
+    model_config = ConfigDict(
+        alias_generator=to_camel,
+        from_attributes=True,
+        populate_by_name=True,
+    )
+
+    id: UUID
+    source_document_id: UUID
+    correction_version: int
+    corrected_by_user_id: UUID
+    corrected_at: datetime
+    correction_reason: str | None
+    schema_version: str
+    corrected_result: dict[str, object]
+    field_changes: dict[str, SourceDocumentReviewCorrectionFieldChangeRead]
+    base_extraction_reference: dict[str, object] | None
+    audit_event_name: str = SOURCE_DOCUMENT_REVIEW_CORRECTION_APPLIED_AUDIT_EVENT_NAME
+
+
 class SourceDocumentEvidenceObjectRead(BaseModel):
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
 
@@ -479,6 +564,7 @@ class SourceDocumentDetailRead(BaseModel):
     uploaded_by_user_id: UUID
     evidence: SourceDocumentEvidenceRead
     extraction: SourceDocumentExtractionRead
+    review_correction: SourceDocumentReviewCorrectionRead | None
     review: SourceDocumentReviewRead
     warnings: list[object]
     conflicts: list[object]

@@ -76,6 +76,10 @@ class SourceDocument(UuidPrimaryKeyMixin, TimestampMixin, Base):
     )
     deleted_by_user = relationship("User", foreign_keys=[deleted_by_user_id])
     objects = relationship("SourceDocumentObject", back_populates="source_document")
+    review_corrections = relationship(
+        "SourceDocumentReviewCorrection",
+        back_populates="source_document",
+    )
     review_decisions = relationship(
         "SourceDocumentReviewDecision",
         back_populates="source_document",
