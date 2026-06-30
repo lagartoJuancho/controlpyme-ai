@@ -5,6 +5,7 @@ import {
   reviewReasonLabels,
   reviewRecommendationLevelDescriptions,
   reviewRecommendationLevelLabels,
+  reviewRejectionReasonLabels,
 } from "@controlpyme/shared";
 import Link from "next/link";
 import React from "react";
@@ -18,6 +19,7 @@ type SourceDocumentDetailPageViewProps = {
   result: SourceDocumentDetailResult;
   reviewCorrectionElement?: React.ReactNode;
   reviewConfirmationElement?: React.ReactNode;
+  reviewRejectionElement?: React.ReactNode;
   softDeleteElement?: React.ReactNode;
 };
 
@@ -270,6 +272,54 @@ function ReviewEvaluationSection({ detail }: { detail: SourceDocumentDetailResul
   );
 }
 
+function ReviewRejectionSection({ detail }: { detail: SourceDocumentDetailResult["detail"] }) {
+  if (!detail?.reviewRejection) {
+    return null;
+  }
+
+  const reviewRejection = detail.reviewRejection;
+
+  return (
+    <section aria-labelledby="review-rejection-decision-title" style={sectionStyle("#fff7ed")}>
+      <div>
+        <p style={{ color: "#9a3412", margin: 0 }}>Review rejection</p>
+        <h2 id="review-rejection-decision-title" style={{ fontSize: "1.25rem", margin: "8px 0" }}>
+          Document rejected
+        </h2>
+        <p style={{ color: "#9a3412", margin: 0 }}>
+          This terminal review decision prevents future financial movement creation while keeping
+          evidence traceable.
+        </p>
+      </div>
+
+      <dl style={dataListStyle()}>
+        <div>
+          <dt style={{ color: "#9a3412" }}>Rejection reason</dt>
+          <dd style={{ margin: 0 }}>
+            {reviewRejectionReasonLabels[reviewRejection.rejectionReason]}
+          </dd>
+        </div>
+        <div>
+          <dt style={{ color: "#9a3412" }}>Rejected at</dt>
+          <dd style={{ margin: 0 }}>{formatMetadataTimestamp(reviewRejection.rejectedAt)}</dd>
+        </div>
+        <div>
+          <dt style={{ color: "#9a3412" }}>Rejected by user</dt>
+          <dd style={{ margin: 0 }}>{reviewRejection.rejectedByUserId}</dd>
+        </div>
+        <div>
+          <dt style={{ color: "#9a3412" }}>Audit event</dt>
+          <dd style={{ margin: 0 }}>{reviewRejection.auditEventName}</dd>
+        </div>
+      </dl>
+
+      {reviewRejection.rejectionNote ? (
+        <p style={{ color: "#9a3412", margin: 0 }}>{reviewRejection.rejectionNote}</p>
+      ) : null}
+    </section>
+  );
+}
+
 function ReviewSignalsSection({ detail }: { detail: SourceDocumentDetailResult["detail"] }) {
   if (!detail) {
     return null;
@@ -359,6 +409,7 @@ export function SourceDocumentDetailPageView({
   result,
   reviewCorrectionElement,
   reviewConfirmationElement,
+  reviewRejectionElement,
   softDeleteElement,
 }: SourceDocumentDetailPageViewProps) {
   return (
@@ -380,11 +431,13 @@ export function SourceDocumentDetailPageView({
         <>
           <DocumentSummarySection detail={result.detail} />
           <ProcessingStatusSection detail={result.detail} />
+          <ReviewRejectionSection detail={result.detail} />
           <EvidenceMetadataSection apiBaseUrl={apiBaseUrl} detail={result.detail} />
           <ExtractionSummarySection detail={result.detail} />
           <ReviewEvaluationSection detail={result.detail} />
           {reviewCorrectionElement}
           {reviewConfirmationElement}
+          {reviewRejectionElement}
           <ReviewSignalsSection detail={result.detail} />
           {softDeleteElement}
         </>

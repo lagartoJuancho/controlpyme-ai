@@ -47,6 +47,7 @@ function buildDetail(overrides: Partial<SourceDocumentDetail> = {}): SourceDocum
       },
     },
     reviewCorrection: null,
+    reviewRejection: null,
     review: {
       status: "not_evaluated",
       recommendationLevel: null,

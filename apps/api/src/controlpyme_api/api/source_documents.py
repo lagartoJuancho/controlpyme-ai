@@ -31,6 +31,8 @@ from controlpyme_api.schemas.source_documents import (
     SourceDocumentReviewDecisionRead,
     SourceDocumentReviewQueueItem,
     SourceDocumentReviewQueueRead,
+    SourceDocumentReviewRejectionRead,
+    SourceDocumentReviewRejectRequest,
     SourceDocumentSoftDeleteRead,
     SourceDocumentSoftDeleteRequest,
     build_manual_upload_validation_detail,
@@ -50,12 +52,15 @@ from controlpyme_api.services.source_documents import (
     SourceDocumentObjectNotFoundError,
     SourceDocumentReviewConfirmationInvalidStatusError,
     SourceDocumentReviewCorrectionInvalidStatusError,
+    SourceDocumentReviewRejectionAlreadyConfirmedError,
+    SourceDocumentReviewRejectionInvalidStatusError,
     StorageWriteError,
     confirm_source_document_review_decision,
     create_manual_upload_source_document,
     create_manual_upload_source_document_with_evidence,
     create_source_document_evidence_access,
     create_source_document_review_correction,
+    create_source_document_review_rejection,
     get_source_document_detail,
     list_manual_upload_source_documents,
     list_review_queue_source_documents,
@@ -185,6 +190,44 @@ def create_source_document_review_correction_endpoint(
             status_code=status.HTTP_409_CONFLICT,
             detail={
                 "code": "invalid_review_correction_status",
+                "processing_status": exc.processing_status.value,
+                "allowed_values": sorted(item.value for item in REVIEW_QUEUE_PROCESSING_STATUSES),
+            },
+        ) from exc
+
+
+@router.post(
+    "/{source_document_id}/review/reject",
+    response_model=SourceDocumentReviewRejectionRead,
+)
+def reject_source_document_review(
+    source_document_id: UUID,
+    payload: SourceDocumentReviewRejectRequest,
+    session: Annotated[Session, Depends(get_db)],
+) -> SourceDocumentReviewRejectionRead:
+    active_context = resolve_request_active_context(session)
+    try:
+        return create_source_document_review_rejection(
+            session=session,
+            active_context=active_context,
+            source_document_id=source_document_id,
+            payload=payload,
+        )
+    except SourceDocumentNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="source_document_not_found",
+        ) from exc
+    except SourceDocumentReviewRejectionAlreadyConfirmedError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"code": "document_already_confirmed"},
+        ) from exc
+    except SourceDocumentReviewRejectionInvalidStatusError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={
+                "code": "invalid_review_rejection_status",
                 "processing_status": exc.processing_status.value,
                 "allowed_values": sorted(item.value for item in REVIEW_QUEUE_PROCESSING_STATUSES),
             },

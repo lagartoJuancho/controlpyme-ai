@@ -53,6 +53,7 @@ export {
   reviewRecommendationLevelLabels,
   reviewRecommendationLevels,
 } from "./review-policy.ts";
+export { reviewRejectionReasonLabels, reviewRejectionReasons } from "./review-rejections.ts";
 export type { DocumentProcessingStatus, DocumentStorageStatus } from "./document-statuses.ts";
 export type {
   AuditEventActorType,
@@ -90,3 +91,4 @@ export type {
   ReviewReasonSeverity,
   ReviewRecommendationLevel,
 } from "./review-policy.ts";
+export type { ReviewRejectionReason } from "./review-rejections.ts";

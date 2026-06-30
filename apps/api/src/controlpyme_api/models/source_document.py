@@ -84,3 +84,7 @@ class SourceDocument(UuidPrimaryKeyMixin, TimestampMixin, Base):
         "SourceDocumentReviewDecision",
         back_populates="source_document",
     )
+    review_rejections = relationship(
+        "SourceDocumentReviewRejection",
+        back_populates="source_document",
+    )
