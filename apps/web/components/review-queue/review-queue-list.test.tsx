@@ -57,8 +57,15 @@ test("renders review queue rows with labels", () => {
   assert.match(html, /Review required/);
   assert.match(html, /Review recommended/);
   assert.match(html, /Stored/);
+  assert.match(html, /data-status-badge-kind="processing"/);
+  assert.match(html, /data-status-badge-kind="storage"/);
+  assert.match(html, /aria-label="Processing status: Review required"/);
+  assert.match(html, /aria-label="Processing status: Review recommended"/);
+  assert.match(html, /aria-label="Storage status: Stored"/);
   assert.match(html, /120\.6 KB/);
   assert.match(html, /2\.0 KB/);
+  assert.doesNotMatch(html, /<button\b/);
+  assert.doesNotMatch(html, /Corrected|Approve|Restore|Reopen|Financial movement|Dashboard/i);
 });
 
 test("renders filter links and active filter", () => {

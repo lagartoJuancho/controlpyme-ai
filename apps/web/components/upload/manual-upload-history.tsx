@@ -1,10 +1,13 @@
 import {
-  documentProcessingStatusLabels,
-  documentStorageStatusLabels,
   evidenceTypeHintLabels,
 } from "@controlpyme/shared";
 import Link from "next/link";
+import React from "react";
 
+import {
+  DocumentProcessingStatusBadge,
+  DocumentStorageStatusBadge,
+} from "../source-documents/document-status-badge";
 import type { ManualUploadHistoryItem, ManualUploadHistoryResult } from "../../lib/upload/history";
 import { formatFileSize, formatMetadataTimestamp, sourceChannelLabel } from "../../lib/upload/formatters";
 
@@ -112,12 +115,14 @@ export function ManualUploadHistory({ history }: { history: ManualUploadHistoryR
                 <div>
                   <dt style={{ color: "#64748b" }}>Processing status</dt>
                   <dd style={{ margin: 0 }}>
-                    {documentProcessingStatusLabels[item.processing_status]}
+                    <DocumentProcessingStatusBadge status={item.processing_status} />
                   </dd>
                 </div>
                 <div>
                   <dt style={{ color: "#64748b" }}>Storage status</dt>
-                  <dd style={{ margin: 0 }}>{documentStorageStatusLabels[item.storage_status]}</dd>
+                  <dd style={{ margin: 0 }}>
+                    <DocumentStorageStatusBadge status={item.storage_status} />
+                  </dd>
                 </div>
                 <div>
                   <dt style={{ color: "#64748b" }}>Content type</dt>
