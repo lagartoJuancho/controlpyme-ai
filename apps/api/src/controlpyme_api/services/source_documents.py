@@ -9,8 +9,11 @@ from controlpyme_api.database.base import utc_now
 from controlpyme_api.models.enums import ProcessingStatus, SourceChannel, StorageStatus
 from controlpyme_api.models.source_document import SourceDocument
 from controlpyme_api.models.source_document_object import SourceDocumentObject
+from controlpyme_api.models.source_document_review_correction import SourceDocumentReviewCorrection
 from controlpyme_api.models.source_document_review_decision import SourceDocumentReviewDecision
 from controlpyme_api.schemas.source_documents import (
+    SOURCE_DOCUMENT_REVIEW_CORRECTION_APPLIED_AUDIT_EVENT_NAME,
+    SOURCE_DOCUMENT_REVIEW_CORRECTION_SCHEMA_VERSION,
     ManualUploadSourceDocumentCreate,
     SourceDocumentDetailRead,
     SourceDocumentEvidenceAccessRead,
@@ -19,6 +22,8 @@ from controlpyme_api.schemas.source_documents import (
     SourceDocumentEvidenceRead,
     SourceDocumentExtractionRead,
     SourceDocumentExtractionSummaryRead,
+    SourceDocumentReviewCorrectionRead,
+    SourceDocumentReviewCorrectionRequest,
     SourceDocumentReviewDecisionRead,
     SourceDocumentReviewRead,
     SourceDocumentSoftDeleteRead,
@@ -74,6 +79,13 @@ class SourceDocumentReviewConfirmationInvalidStatusError(RuntimeError):
         self.source_document_id = source_document_id
         self.processing_status = processing_status
         super().__init__("invalid_review_confirmation_status")
+
+
+class SourceDocumentReviewCorrectionInvalidStatusError(RuntimeError):
+    def __init__(self, source_document_id: UUID, processing_status: ProcessingStatus) -> None:
+        self.source_document_id = source_document_id
+        self.processing_status = processing_status
+        super().__init__("invalid_review_correction_status")
 
 
 def build_controlled_access_response_url(
@@ -272,7 +284,10 @@ def list_review_queue_source_documents(
     return list(session.scalars(statement))
 
 
-def build_source_document_detail_read(source_document: SourceDocument) -> SourceDocumentDetailRead:
+def build_source_document_detail_read(
+    source_document: SourceDocument,
+    latest_review_correction: SourceDocumentReviewCorrection | None = None,
+) -> SourceDocumentDetailRead:
     evidence_objects = [
         SourceDocumentEvidenceObjectRead(
             id=source_document_object.id,
@@ -320,6 +335,11 @@ def build_source_document_detail_read(source_document: SourceDocument) -> Source
                 field_count=0,
             ),
         ),
+        review_correction=(
+            build_source_document_review_correction_read(latest_review_correction)
+            if latest_review_correction is not None
+            else None
+        ),
         review=SourceDocumentReviewRead(
             recommendation_level=None,
             reasons=[],
@@ -349,7 +369,152 @@ def get_source_document_detail(
     source_document = session.execute(statement).scalar_one_or_none()
     if source_document is None or source_document.deleted_at is not None:
         raise SourceDocumentNotFoundError(source_document_id)
-    return build_source_document_detail_read(source_document)
+    latest_review_correction = get_latest_source_document_review_correction(
+        session=session,
+        active_context=active_context,
+        source_document_id=source_document_id,
+    )
+    return build_source_document_detail_read(source_document, latest_review_correction)
+
+
+def get_source_document_for_review_correction(
+    session: Session,
+    active_context: ActiveContext,
+    source_document_id: UUID,
+) -> SourceDocument | None:
+    statement = (
+        select(SourceDocument)
+        .where(
+            SourceDocument.id == source_document_id,
+            SourceDocument.company_id == active_context.company.id,
+            SourceDocument.deleted_at.is_(None),
+        )
+        .with_for_update()
+    )
+    source_document = session.execute(statement).scalar_one_or_none()
+    if source_document is None or source_document.deleted_at is not None:
+        return None
+    return source_document
+
+
+def get_latest_source_document_review_correction(
+    session: Session,
+    active_context: ActiveContext,
+    source_document_id: UUID,
+) -> SourceDocumentReviewCorrection | None:
+    statement = (
+        select(SourceDocumentReviewCorrection)
+        .where(
+            SourceDocumentReviewCorrection.company_id == active_context.company.id,
+            SourceDocumentReviewCorrection.source_document_id == source_document_id,
+        )
+        .order_by(SourceDocumentReviewCorrection.correction_version.desc())
+        .limit(1)
+    )
+    return session.execute(statement).scalar_one_or_none()
+
+
+def source_document_review_correction_fields_to_result(
+    *,
+    correction_version: int,
+    fields: dict[str, object],
+    source_document_id: UUID,
+) -> dict[str, object]:
+    return {
+        "schemaVersion": SOURCE_DOCUMENT_REVIEW_CORRECTION_SCHEMA_VERSION,
+        "source": "human_review_correction",
+        "sourceDocumentId": str(source_document_id),
+        "correctionVersion": correction_version,
+        "fields": fields,
+    }
+
+
+def calculate_source_document_review_correction_field_changes(
+    *,
+    latest_review_correction: SourceDocumentReviewCorrection | None,
+    new_fields: dict[str, object],
+) -> dict[str, dict[str, object | None]]:
+    previous_fields: dict[str, object] = {}
+    if latest_review_correction is not None:
+        previous_fields_candidate = latest_review_correction.corrected_result.get("fields")
+        if isinstance(previous_fields_candidate, dict):
+            previous_fields = previous_fields_candidate
+
+    field_changes: dict[str, dict[str, object | None]] = {}
+    for field_name, new_value in new_fields.items():
+        previous_value = previous_fields.get(field_name)
+        if previous_value != new_value:
+            field_changes[field_name] = {
+                "previousValue": previous_value,
+                "newValue": new_value,
+            }
+    return field_changes
+
+
+def build_source_document_review_correction_read(
+    review_correction: SourceDocumentReviewCorrection,
+) -> SourceDocumentReviewCorrectionRead:
+    return SourceDocumentReviewCorrectionRead.model_validate(review_correction)
+
+
+def create_source_document_review_correction(
+    session: Session,
+    active_context: ActiveContext,
+    source_document_id: UUID,
+    payload: SourceDocumentReviewCorrectionRequest,
+) -> SourceDocumentReviewCorrectionRead:
+    source_document = get_source_document_for_review_correction(
+        session=session,
+        active_context=active_context,
+        source_document_id=source_document_id,
+    )
+    if source_document is None:
+        raise SourceDocumentNotFoundError(source_document_id)
+
+    if source_document.processing_status not in REVIEW_QUEUE_PROCESSING_STATUSES:
+        raise SourceDocumentReviewCorrectionInvalidStatusError(
+            source_document_id,
+            source_document.processing_status,
+        )
+
+    latest_review_correction = get_latest_source_document_review_correction(
+        session=session,
+        active_context=active_context,
+        source_document_id=source_document_id,
+    )
+    correction_version = (
+        latest_review_correction.correction_version + 1
+        if latest_review_correction is not None
+        else 1
+    )
+    fields = payload.fields.model_dump(by_alias=True)
+    field_changes = calculate_source_document_review_correction_field_changes(
+        latest_review_correction=latest_review_correction,
+        new_fields=fields,
+    )
+    corrected_result = source_document_review_correction_fields_to_result(
+        correction_version=correction_version,
+        fields=fields,
+        source_document_id=source_document_id,
+    )
+
+    review_correction = SourceDocumentReviewCorrection(
+        company_id=active_context.company.id,
+        source_document_id=source_document_id,
+        correction_version=correction_version,
+        corrected_by_user_id=active_context.user.id,
+        corrected_at=utc_now(),
+        correction_reason=payload.correction_reason,
+        schema_version=SOURCE_DOCUMENT_REVIEW_CORRECTION_SCHEMA_VERSION,
+        corrected_result=corrected_result,
+        field_changes=field_changes,
+        base_extraction_reference=None,
+        audit_event_name=SOURCE_DOCUMENT_REVIEW_CORRECTION_APPLIED_AUDIT_EVENT_NAME,
+    )
+    session.add(review_correction)
+    session.commit()
+    session.refresh(review_correction)
+    return build_source_document_review_correction_read(review_correction)
 
 
 def find_confirm_review_decision(

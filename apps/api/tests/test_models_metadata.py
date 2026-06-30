@@ -20,6 +20,7 @@ def test_metadata_contains_initial_tables() -> None:
         "company_memberships",
         "source_documents",
         "source_document_objects",
+        "source_document_review_corrections",
         "source_document_review_decisions",
     }
 
@@ -39,6 +40,7 @@ def test_critical_constraints_exist() -> None:
     memberships = Base.metadata.tables["company_memberships"]
     source_documents = Base.metadata.tables["source_documents"]
     source_document_objects = Base.metadata.tables["source_document_objects"]
+    source_document_review_corrections = Base.metadata.tables["source_document_review_corrections"]
     source_document_review_decisions = Base.metadata.tables["source_document_review_decisions"]
 
     user_unique_constraints = [
@@ -87,6 +89,16 @@ def test_critical_constraints_exist() -> None:
         {"source_document_id", "decision_type"} == {column.name for column in constraint.columns}
         for constraint in review_decision_unique_constraints
     )
+    review_correction_unique_constraints = [
+        constraint
+        for constraint in source_document_review_corrections.constraints
+        if isinstance(constraint, UniqueConstraint)
+    ]
+    assert any(
+        {"source_document_id", "correction_version"}
+        == {column.name for column in constraint.columns}
+        for constraint in review_correction_unique_constraints
+    )
     source_document_object_checks = [
         constraint
         for constraint in source_document_objects.constraints
@@ -111,6 +123,7 @@ def test_critical_indexes_exist() -> None:
     memberships = Base.metadata.tables["company_memberships"]
     source_documents = Base.metadata.tables["source_documents"]
     source_document_objects = Base.metadata.tables["source_document_objects"]
+    source_document_review_corrections = Base.metadata.tables["source_document_review_corrections"]
     source_document_review_decisions = Base.metadata.tables["source_document_review_decisions"]
 
     index_names = {
@@ -119,6 +132,7 @@ def test_critical_indexes_exist() -> None:
             memberships,
             source_documents,
             source_document_objects,
+            source_document_review_corrections,
             source_document_review_decisions,
         )
         for index in table.indexes
@@ -133,6 +147,8 @@ def test_critical_indexes_exist() -> None:
     assert "ix_source_documents_company_deleted_received_at" in index_names
     assert "ix_source_document_objects_company_id" in index_names
     assert "ix_source_document_objects_source_document_id" in index_names
+    assert "ix_source_document_review_corrections_company_id" in index_names
+    assert "ix_source_document_review_corrections_source_document_id" in index_names
     assert "ix_source_document_review_decisions_company_id" in index_names
     assert "ix_source_document_review_decisions_source_document_id" in index_names
 

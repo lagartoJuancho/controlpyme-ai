@@ -49,6 +49,25 @@ export type SourceDocumentReview = {
   blockingReasons: ReviewReason[];
 };
 
+export type SourceDocumentReviewCorrectionFieldChange = {
+  previousValue: unknown;
+  newValue: unknown;
+};
+
+export type SourceDocumentReviewCorrection = {
+  id: string;
+  sourceDocumentId: string;
+  correctionVersion: number;
+  correctedByUserId: string;
+  correctedAt: string;
+  correctionReason: string | null;
+  schemaVersion: string;
+  correctedResult: Record<string, unknown>;
+  fieldChanges: Record<string, SourceDocumentReviewCorrectionFieldChange>;
+  baseExtractionReference: Record<string, unknown> | null;
+  auditEventName: "review_correction_applied";
+};
+
 export type SourceDocumentDetail = {
   id: string;
   sourceChannel: SourceChannel;
@@ -62,6 +81,7 @@ export type SourceDocumentDetail = {
   uploadedByUserId: string;
   evidence: SourceDocumentEvidence;
   extraction: SourceDocumentExtraction;
+  reviewCorrection: SourceDocumentReviewCorrection | null;
   review: SourceDocumentReview;
   warnings: ExtractionWarning[];
   conflicts: ExtractionConflict[];
