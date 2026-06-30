@@ -7,6 +7,7 @@ import type {
   ExtractionWarning,
   ReviewReason,
   ReviewRecommendationLevel,
+  ReviewRejectionReason,
 } from "@controlpyme/shared";
 
 import type { SourceChannel } from "../upload/history";
@@ -68,6 +69,18 @@ export type SourceDocumentReviewCorrection = {
   auditEventName: "review_correction_applied";
 };
 
+export type SourceDocumentReviewRejection = {
+  rejectionId: string;
+  sourceDocumentId: string;
+  previousProcessingStatus: DocumentProcessingStatus;
+  newProcessingStatus: "rejected";
+  rejectedByUserId: string;
+  rejectedAt: string;
+  rejectionReason: ReviewRejectionReason;
+  rejectionNote: string | null;
+  auditEventName: "review_decision_rejected";
+};
+
 export type SourceDocumentDetail = {
   id: string;
   sourceChannel: SourceChannel;
@@ -82,6 +95,7 @@ export type SourceDocumentDetail = {
   evidence: SourceDocumentEvidence;
   extraction: SourceDocumentExtraction;
   reviewCorrection: SourceDocumentReviewCorrection | null;
+  reviewRejection: SourceDocumentReviewRejection | null;
   review: SourceDocumentReview;
   warnings: ExtractionWarning[];
   conflicts: ExtractionConflict[];

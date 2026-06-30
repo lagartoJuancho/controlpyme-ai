@@ -1,4 +1,5 @@
 from pathlib import PurePath
+from typing import cast
 from uuid import UUID, uuid4
 
 from sqlalchemy import select
@@ -11,10 +12,13 @@ from controlpyme_api.models.source_document import SourceDocument
 from controlpyme_api.models.source_document_object import SourceDocumentObject
 from controlpyme_api.models.source_document_review_correction import SourceDocumentReviewCorrection
 from controlpyme_api.models.source_document_review_decision import SourceDocumentReviewDecision
+from controlpyme_api.models.source_document_review_rejection import SourceDocumentReviewRejection
 from controlpyme_api.schemas.source_documents import (
     SOURCE_DOCUMENT_REVIEW_CORRECTION_APPLIED_AUDIT_EVENT_NAME,
     SOURCE_DOCUMENT_REVIEW_CORRECTION_SCHEMA_VERSION,
+    SOURCE_DOCUMENT_REVIEW_DECISION_REJECTED_AUDIT_EVENT_NAME,
     ManualUploadSourceDocumentCreate,
+    ReviewRejectionReason,
     SourceDocumentDetailRead,
     SourceDocumentEvidenceAccessRead,
     SourceDocumentEvidenceAccessRequestRead,
@@ -26,6 +30,8 @@ from controlpyme_api.schemas.source_documents import (
     SourceDocumentReviewCorrectionRequest,
     SourceDocumentReviewDecisionRead,
     SourceDocumentReviewRead,
+    SourceDocumentReviewRejectionRead,
+    SourceDocumentReviewRejectRequest,
     SourceDocumentSoftDeleteRead,
 )
 from controlpyme_api.services.active_context import ActiveContext
@@ -86,6 +92,19 @@ class SourceDocumentReviewCorrectionInvalidStatusError(RuntimeError):
         self.source_document_id = source_document_id
         self.processing_status = processing_status
         super().__init__("invalid_review_correction_status")
+
+
+class SourceDocumentReviewRejectionInvalidStatusError(RuntimeError):
+    def __init__(self, source_document_id: UUID, processing_status: ProcessingStatus) -> None:
+        self.source_document_id = source_document_id
+        self.processing_status = processing_status
+        super().__init__("invalid_review_rejection_status")
+
+
+class SourceDocumentReviewRejectionAlreadyConfirmedError(RuntimeError):
+    def __init__(self, source_document_id: UUID) -> None:
+        self.source_document_id = source_document_id
+        super().__init__("document_already_confirmed")
 
 
 def build_controlled_access_response_url(
@@ -287,6 +306,7 @@ def list_review_queue_source_documents(
 def build_source_document_detail_read(
     source_document: SourceDocument,
     latest_review_correction: SourceDocumentReviewCorrection | None = None,
+    review_rejection: SourceDocumentReviewRejection | None = None,
 ) -> SourceDocumentDetailRead:
     evidence_objects = [
         SourceDocumentEvidenceObjectRead(
@@ -340,6 +360,11 @@ def build_source_document_detail_read(
             if latest_review_correction is not None
             else None
         ),
+        review_rejection=(
+            build_source_document_review_rejection_read(review_rejection)
+            if review_rejection is not None
+            else None
+        ),
         review=SourceDocumentReviewRead(
             recommendation_level=None,
             reasons=[],
@@ -374,7 +399,16 @@ def get_source_document_detail(
         active_context=active_context,
         source_document_id=source_document_id,
     )
-    return build_source_document_detail_read(source_document, latest_review_correction)
+    review_rejection = find_source_document_review_rejection(
+        session=session,
+        active_context=active_context,
+        source_document_id=source_document_id,
+    )
+    return build_source_document_detail_read(
+        source_document,
+        latest_review_correction,
+        review_rejection,
+    )
 
 
 def get_source_document_for_review_correction(
@@ -457,6 +491,34 @@ def build_source_document_review_correction_read(
     return SourceDocumentReviewCorrectionRead.model_validate(review_correction)
 
 
+def find_source_document_review_rejection(
+    session: Session,
+    active_context: ActiveContext,
+    source_document_id: UUID,
+) -> SourceDocumentReviewRejection | None:
+    statement = select(SourceDocumentReviewRejection).where(
+        SourceDocumentReviewRejection.company_id == active_context.company.id,
+        SourceDocumentReviewRejection.source_document_id == source_document_id,
+    )
+    return session.execute(statement).scalar_one_or_none()
+
+
+def build_source_document_review_rejection_read(
+    review_rejection: SourceDocumentReviewRejection,
+) -> SourceDocumentReviewRejectionRead:
+    return SourceDocumentReviewRejectionRead(
+        rejection_id=review_rejection.id,
+        source_document_id=review_rejection.source_document_id,
+        previous_processing_status=review_rejection.previous_processing_status,
+        new_processing_status=review_rejection.new_processing_status,
+        rejected_by_user_id=review_rejection.rejected_by_user_id,
+        rejected_at=review_rejection.rejected_at,
+        rejection_reason=cast(ReviewRejectionReason, review_rejection.rejection_reason),
+        rejection_note=review_rejection.rejection_note,
+        audit_event_name=review_rejection.audit_event_name,
+    )
+
+
 def create_source_document_review_correction(
     session: Session,
     active_context: ActiveContext,
@@ -515,6 +577,97 @@ def create_source_document_review_correction(
     session.commit()
     session.refresh(review_correction)
     return build_source_document_review_correction_read(review_correction)
+
+
+def get_source_document_for_review_rejection(
+    session: Session,
+    active_context: ActiveContext,
+    source_document_id: UUID,
+) -> SourceDocument | None:
+    statement = (
+        select(SourceDocument)
+        .where(
+            SourceDocument.id == source_document_id,
+            SourceDocument.company_id == active_context.company.id,
+            SourceDocument.deleted_at.is_(None),
+        )
+        .with_for_update()
+    )
+    source_document = session.execute(statement).scalar_one_or_none()
+    if source_document is None or source_document.deleted_at is not None:
+        return None
+    return source_document
+
+
+def create_source_document_review_rejection(
+    session: Session,
+    active_context: ActiveContext,
+    source_document_id: UUID,
+    payload: SourceDocumentReviewRejectRequest,
+) -> SourceDocumentReviewRejectionRead:
+    source_document = get_source_document_for_review_rejection(
+        session=session,
+        active_context=active_context,
+        source_document_id=source_document_id,
+    )
+    if source_document is None:
+        raise SourceDocumentNotFoundError(source_document_id)
+
+    existing_rejection = find_source_document_review_rejection(
+        session=session,
+        active_context=active_context,
+        source_document_id=source_document_id,
+    )
+    if source_document.processing_status == ProcessingStatus.REJECTED:
+        if existing_rejection is not None:
+            return build_source_document_review_rejection_read(existing_rejection)
+        raise SourceDocumentReviewRejectionInvalidStatusError(
+            source_document_id,
+            source_document.processing_status,
+        )
+
+    existing_confirm_decision = find_confirm_review_decision(
+        session=session,
+        active_context=active_context,
+        source_document_id=source_document_id,
+    )
+    if existing_confirm_decision is not None:
+        raise SourceDocumentReviewRejectionAlreadyConfirmedError(source_document_id)
+
+    if source_document.processing_status not in REVIEW_QUEUE_PROCESSING_STATUSES:
+        raise SourceDocumentReviewRejectionInvalidStatusError(
+            source_document_id,
+            source_document.processing_status,
+        )
+
+    previous_processing_status = source_document.processing_status
+    review_rejection = SourceDocumentReviewRejection(
+        company_id=active_context.company.id,
+        source_document_id=source_document_id,
+        rejected_by_user_id=active_context.user.id,
+        rejected_at=utc_now(),
+        rejection_reason=payload.rejection_reason,
+        rejection_note=payload.rejection_note,
+        previous_processing_status=previous_processing_status,
+        new_processing_status=ProcessingStatus.REJECTED,
+        audit_event_name=SOURCE_DOCUMENT_REVIEW_DECISION_REJECTED_AUDIT_EVENT_NAME,
+    )
+    session.add(review_rejection)
+    source_document.processing_status = ProcessingStatus.REJECTED
+    try:
+        session.commit()
+    except IntegrityError:
+        session.rollback()
+        existing_rejection = find_source_document_review_rejection(
+            session=session,
+            active_context=active_context,
+            source_document_id=source_document_id,
+        )
+        if existing_rejection is not None:
+            return build_source_document_review_rejection_read(existing_rejection)
+        raise
+    session.refresh(review_rejection)
+    return build_source_document_review_rejection_read(review_rejection)
 
 
 def find_confirm_review_decision(

@@ -1,6 +1,6 @@
 from datetime import datetime
 from pathlib import PurePath
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -36,7 +36,19 @@ ALLOWED_MANUAL_UPLOAD_FILE_EXTENSIONS = frozenset(
 SOURCE_DOCUMENT_SOFT_DELETED_AUDIT_EVENT_NAME = "source_document_soft_deleted"
 SOURCE_DOCUMENT_REVIEW_DECISION_CONFIRMED_AUDIT_EVENT_NAME = "review_decision_confirmed"
 SOURCE_DOCUMENT_REVIEW_CORRECTION_APPLIED_AUDIT_EVENT_NAME = "review_correction_applied"
+SOURCE_DOCUMENT_REVIEW_DECISION_REJECTED_AUDIT_EVENT_NAME = "review_decision_rejected"
 SOURCE_DOCUMENT_REVIEW_CORRECTION_SCHEMA_VERSION = "source_document_review_correction.v1"
+REVIEW_REJECTION_REASONS = frozenset(
+    {
+        "unsupported_document",
+        "unreadable_document",
+        "duplicate_document",
+        "wrong_company",
+        "missing_required_information",
+        "invalid_document",
+        "other",
+    }
+)
 MANUAL_UPLOAD_ALLOWED_METADATA_FIELDS = frozenset(
     {
         "original_filename",
@@ -53,6 +65,15 @@ def to_camel(value: str) -> str:
 
 
 type ManualUploadValidationIssue = dict[str, str]
+type ReviewRejectionReason = Literal[
+    "unsupported_document",
+    "unreadable_document",
+    "duplicate_document",
+    "wrong_company",
+    "missing_required_information",
+    "invalid_document",
+    "other",
+]
 
 
 class ManualUploadValidationError(Exception):
@@ -486,6 +507,39 @@ class SourceDocumentReviewCorrectionRead(BaseModel):
     audit_event_name: str = SOURCE_DOCUMENT_REVIEW_CORRECTION_APPLIED_AUDIT_EVENT_NAME
 
 
+class SourceDocumentReviewRejectRequest(BaseModel):
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
+
+    rejection_reason: ReviewRejectionReason
+    rejection_note: str | None = Field(default=None, max_length=512)
+
+    @field_validator("rejection_note")
+    @classmethod
+    def normalize_rejection_note(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        normalized_value = value.strip()
+        return normalized_value or None
+
+
+class SourceDocumentReviewRejectionRead(BaseModel):
+    model_config = ConfigDict(
+        alias_generator=to_camel,
+        from_attributes=True,
+        populate_by_name=True,
+    )
+
+    rejection_id: UUID
+    source_document_id: UUID
+    previous_processing_status: ProcessingStatus
+    new_processing_status: ProcessingStatus
+    rejected_by_user_id: UUID
+    rejected_at: datetime
+    rejection_reason: ReviewRejectionReason
+    rejection_note: str | None
+    audit_event_name: str = SOURCE_DOCUMENT_REVIEW_DECISION_REJECTED_AUDIT_EVENT_NAME
+
+
 class SourceDocumentEvidenceObjectRead(BaseModel):
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
 
@@ -565,6 +619,7 @@ class SourceDocumentDetailRead(BaseModel):
     evidence: SourceDocumentEvidenceRead
     extraction: SourceDocumentExtractionRead
     review_correction: SourceDocumentReviewCorrectionRead | None
+    review_rejection: SourceDocumentReviewRejectionRead | None
     review: SourceDocumentReviewRead
     warnings: list[object]
     conflicts: list[object]

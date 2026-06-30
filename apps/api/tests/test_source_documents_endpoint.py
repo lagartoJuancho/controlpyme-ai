@@ -24,6 +24,7 @@ from controlpyme_api.models.source_document import SourceDocument
 from controlpyme_api.models.source_document_object import SourceDocumentObject
 from controlpyme_api.models.source_document_review_correction import SourceDocumentReviewCorrection
 from controlpyme_api.models.source_document_review_decision import SourceDocumentReviewDecision
+from controlpyme_api.models.source_document_review_rejection import SourceDocumentReviewRejection
 from controlpyme_api.models.user import User
 from controlpyme_api.services.active_context import ActiveContext, ActiveContextUnavailableError
 from controlpyme_api.services.source_documents import (
@@ -51,6 +52,7 @@ class FakeSession:
         self.source_document_objects: list[SourceDocumentObject] = []
         self.source_document_review_corrections: list[SourceDocumentReviewCorrection] = []
         self.source_document_review_decisions: list[SourceDocumentReviewDecision] = []
+        self.source_document_review_rejections: list[SourceDocumentReviewRejection] = []
         self.active_company_id: UUID | None = None
         self.source_document_for_update_seen = False
 
@@ -62,6 +64,8 @@ class FakeSession:
             self.source_document_review_corrections.append(instance)
         if isinstance(instance, SourceDocumentReviewDecision):
             self.source_document_review_decisions.append(instance)
+        if isinstance(instance, SourceDocumentReviewRejection):
+            self.source_document_review_rejections.append(instance)
 
     def commit(self) -> None:
         self.committed = True
@@ -78,6 +82,8 @@ class FakeSession:
             instance.id = uuid4()
         if isinstance(instance, SourceDocumentReviewDecision) and instance.id is None:
             instance.id = uuid4()
+        if isinstance(instance, SourceDocumentReviewRejection) and instance.id is None:
+            instance.id = uuid4()
 
     def flush(self) -> None:
         for instance in self.added:
@@ -88,6 +94,8 @@ class FakeSession:
             if isinstance(instance, SourceDocumentReviewCorrection) and instance.id is None:
                 instance.id = uuid4()
             if isinstance(instance, SourceDocumentReviewDecision) and instance.id is None:
+                instance.id = uuid4()
+            if isinstance(instance, SourceDocumentReviewRejection) and instance.id is None:
                 instance.id = uuid4()
 
     def scalars(self, statement):
@@ -139,6 +147,17 @@ class FakeSession:
                 None,
             )
             return FakeExecuteResult(matching_review_decision)
+        if statement.column_descriptions[0].get("entity") is SourceDocumentReviewRejection:
+            matching_review_rejection = next(
+                (
+                    review_rejection
+                    for review_rejection in self.source_document_review_rejections
+                    if review_rejection.company_id == self.active_company_id
+                    and review_rejection.source_document_id in statement_params.values()
+                ),
+                None,
+            )
+            return FakeExecuteResult(matching_review_rejection)
         if statement.column_descriptions[0].get("entity") is SourceDocument:
             self.source_document_for_update_seen = (
                 self.source_document_for_update_seen
@@ -191,13 +210,23 @@ class FakeScalarResult:
 class FakeExecuteResult:
     def __init__(
         self,
-        item: SourceDocument | SourceDocumentReviewCorrection | SourceDocumentReviewDecision | None,
+        item: SourceDocument
+        | SourceDocumentReviewCorrection
+        | SourceDocumentReviewDecision
+        | SourceDocumentReviewRejection
+        | None,
     ) -> None:
         self.item = item
 
     def scalar_one_or_none(
         self,
-    ) -> SourceDocument | SourceDocumentReviewCorrection | SourceDocumentReviewDecision | None:
+    ) -> (
+        SourceDocument
+        | SourceDocumentReviewCorrection
+        | SourceDocumentReviewDecision
+        | SourceDocumentReviewRejection
+        | None
+    ):
         return self.item
 
 
@@ -214,6 +243,27 @@ class ConfirmReviewIntegrityErrorSession(FakeSession):
                 source_document.processing_status = ProcessingStatus.PROCESSED
         raise IntegrityError(
             "duplicate source document review decision",
+            params=None,
+            orig=Exception("unique_violation"),
+        )
+
+    def rollback(self) -> None:
+        self.rollback_called = True
+
+
+class RejectReviewIntegrityErrorSession(FakeSession):
+    def __init__(self, existing_review_rejection: SourceDocumentReviewRejection) -> None:
+        super().__init__()
+        self.existing_review_rejection = existing_review_rejection
+        self.rollback_called = False
+
+    def commit(self) -> None:
+        self.source_document_review_rejections = [self.existing_review_rejection]
+        for source_document in self.source_documents:
+            if source_document.id == self.existing_review_rejection.source_document_id:
+                source_document.processing_status = ProcessingStatus.REJECTED
+        raise IntegrityError(
+            "duplicate source document review rejection",
             params=None,
             orig=Exception("unique_violation"),
         )
@@ -1457,6 +1507,27 @@ def build_review_correction(
     return review_correction
 
 
+def build_review_rejection(
+    active_context: ActiveContext,
+    source_document: SourceDocument,
+    *,
+    previous_processing_status: ProcessingStatus = ProcessingStatus.REVIEW_REQUIRED,
+) -> SourceDocumentReviewRejection:
+    review_rejection = SourceDocumentReviewRejection(
+        company_id=active_context.company.id,
+        source_document_id=source_document.id,
+        rejected_by_user_id=active_context.user.id,
+        rejected_at=datetime(2026, 6, 23, 6, 25, tzinfo=UTC),
+        rejection_reason="unsupported_document",
+        rejection_note="Not a supported business document.",
+        previous_processing_status=previous_processing_status,
+        new_processing_status=ProcessingStatus.REJECTED,
+        audit_event_name="review_decision_rejected",
+    )
+    review_rejection.id = uuid4()
+    return review_rejection
+
+
 @pytest.mark.parametrize(
     "processing_status",
     [
@@ -1755,6 +1826,345 @@ def test_source_document_detail_returns_latest_review_correction(monkeypatch) ->
     assert body["reviewCorrection"]["id"] == str(latest_review_correction.id)
     assert body["reviewCorrection"]["correctionVersion"] == 2
     assert body["reviewCorrection"]["auditEventName"] == "review_correction_applied"
+    assert body["extraction"]["status"] == "not_available"
+    assert body["review"]["status"] == "not_evaluated"
+
+
+@pytest.mark.parametrize(
+    "processing_status",
+    [
+        ProcessingStatus.REVIEW_REQUIRED,
+        ProcessingStatus.REVIEW_RECOMMENDED,
+    ],
+)
+def test_reject_review_marks_review_document_rejected(
+    monkeypatch,
+    processing_status: ProcessingStatus,
+) -> None:
+    fake_session = FakeSession()
+    active_context = build_active_context()
+    source_document = build_review_queue_document(
+        active_context,
+        original_filename="review.pdf",
+        processing_status=processing_status,
+        received_at=datetime(2026, 6, 23, 6, 10, tzinfo=UTC),
+    )
+    source_document_object = build_source_document_object(source_document=source_document)
+    source_document.objects = [source_document_object]
+    existing_correction = build_review_correction(active_context, source_document)
+    fake_session.source_documents = [source_document]
+    fake_session.source_document_objects = [source_document_object]
+    fake_session.source_document_review_corrections = [existing_correction]
+    client = build_client(monkeypatch, fake_session, active_context)
+
+    response = client.post(
+        f"/source-documents/{source_document.id}/review/reject",
+        json={
+            "rejectionReason": "unsupported_document",
+            "rejectionNote": "  Not a supported document.  ",
+        },
+    )
+
+    assert response.status_code == 200
+    assert source_document.processing_status == ProcessingStatus.REJECTED
+    assert source_document.storage_status == StorageStatus.STORED
+    assert source_document.objects == [source_document_object]
+    assert fake_session.source_document_review_corrections == [existing_correction]
+    assert fake_session.source_document_review_decisions == []
+    assert fake_session.source_document_for_update_seen is True
+    assert len(fake_session.source_document_review_rejections) == 1
+    review_rejection = fake_session.source_document_review_rejections[0]
+    assert review_rejection.rejected_by_user_id == active_context.user.id
+    assert review_rejection.rejected_at.tzinfo is not None
+    assert review_rejection.rejection_reason == "unsupported_document"
+    assert review_rejection.rejection_note == "Not a supported document."
+    assert review_rejection.previous_processing_status == processing_status
+    assert review_rejection.new_processing_status == ProcessingStatus.REJECTED
+    assert review_rejection.audit_event_name == "review_decision_rejected"
+    assert fake_session.committed is True
+
+    body = response.json()
+    assert UUID(body["rejectionId"]) == review_rejection.id
+    assert body["sourceDocumentId"] == str(source_document.id)
+    assert body["previousProcessingStatus"] == processing_status.value
+    assert body["newProcessingStatus"] == "rejected"
+    assert body["rejectedByUserId"] == str(active_context.user.id)
+    assert body["rejectionReason"] == "unsupported_document"
+    assert body["rejectionNote"] == "Not a supported document."
+    assert body["auditEventName"] == "review_decision_rejected"
+    assert "financialMovement" not in body
+
+
+def test_reject_review_requires_valid_rejection_reason(monkeypatch) -> None:
+    fake_session = FakeSession()
+    active_context = build_active_context()
+    source_document = build_review_queue_document(
+        active_context,
+        original_filename="review.pdf",
+        processing_status=ProcessingStatus.REVIEW_REQUIRED,
+        received_at=datetime(2026, 6, 23, 6, 10, tzinfo=UTC),
+    )
+    fake_session.source_documents = [source_document]
+    client = build_client(monkeypatch, fake_session, active_context)
+
+    response = client.post(
+        f"/source-documents/{source_document.id}/review/reject",
+        json={"rejectionReason": "free_text_reason"},
+    )
+
+    assert response.status_code == 422
+    assert fake_session.source_document_review_rejections == []
+    assert source_document.processing_status == ProcessingStatus.REVIEW_REQUIRED
+
+
+def test_reject_review_normalizes_empty_optional_note(monkeypatch) -> None:
+    fake_session = FakeSession()
+    active_context = build_active_context()
+    source_document = build_review_queue_document(
+        active_context,
+        original_filename="review.pdf",
+        processing_status=ProcessingStatus.REVIEW_REQUIRED,
+        received_at=datetime(2026, 6, 23, 6, 10, tzinfo=UTC),
+    )
+    fake_session.source_documents = [source_document]
+    client = build_client(monkeypatch, fake_session, active_context)
+
+    response = client.post(
+        f"/source-documents/{source_document.id}/review/reject",
+        json={"rejectionReason": "other", "rejectionNote": "   "},
+    )
+
+    assert response.status_code == 200
+    assert fake_session.source_document_review_rejections[0].rejection_note is None
+    assert response.json()["rejectionNote"] is None
+
+
+def test_reject_review_returns_404_for_other_company_document(monkeypatch) -> None:
+    fake_session = FakeSession()
+    active_context = build_active_context()
+    source_document = build_review_queue_document(
+        active_context,
+        original_filename="other-company.pdf",
+        processing_status=ProcessingStatus.REVIEW_REQUIRED,
+        received_at=datetime(2026, 6, 23, 6, 10, tzinfo=UTC),
+        company_id=uuid4(),
+    )
+    fake_session.source_documents = [source_document]
+    client = build_client(monkeypatch, fake_session, active_context)
+
+    response = client.post(
+        f"/source-documents/{source_document.id}/review/reject",
+        json={"rejectionReason": "wrong_company"},
+    )
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "source_document_not_found"}
+    assert fake_session.source_document_review_rejections == []
+
+
+def test_reject_review_returns_404_for_soft_deleted_document(monkeypatch) -> None:
+    fake_session = FakeSession()
+    active_context = build_active_context()
+    source_document = build_review_queue_document(
+        active_context,
+        original_filename="deleted.pdf",
+        processing_status=ProcessingStatus.REVIEW_REQUIRED,
+        received_at=datetime(2026, 6, 23, 6, 10, tzinfo=UTC),
+    )
+    source_document.deleted_at = datetime(2026, 6, 23, 6, 12, tzinfo=UTC)
+    source_document.deleted_by_user_id = active_context.user.id
+    fake_session.source_documents = [source_document]
+    client = build_client(monkeypatch, fake_session, active_context)
+
+    response = client.post(
+        f"/source-documents/{source_document.id}/review/reject",
+        json={"rejectionReason": "invalid_document"},
+    )
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "source_document_not_found"}
+    assert fake_session.source_document_review_rejections == []
+
+
+def test_reject_review_returns_404_for_missing_document(monkeypatch) -> None:
+    fake_session = FakeSession()
+    client = build_client(monkeypatch, fake_session, build_active_context())
+
+    response = client.post(
+        f"/source-documents/{uuid4()}/review/reject",
+        json={"rejectionReason": "invalid_document"},
+    )
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "source_document_not_found"}
+
+
+@pytest.mark.parametrize(
+    "processing_status",
+    [
+        ProcessingStatus.UPLOADED,
+        ProcessingStatus.STORED,
+        ProcessingStatus.PROCESSING,
+        ProcessingStatus.PROCESSED,
+        ProcessingStatus.FAILED,
+    ],
+)
+def test_reject_review_returns_409_for_invalid_statuses(
+    monkeypatch,
+    processing_status: ProcessingStatus,
+) -> None:
+    fake_session = FakeSession()
+    active_context = build_active_context()
+    source_document = build_review_queue_document(
+        active_context,
+        original_filename=f"{processing_status.value}.pdf",
+        processing_status=processing_status,
+        received_at=datetime(2026, 6, 23, 6, 10, tzinfo=UTC),
+    )
+    fake_session.source_documents = [source_document]
+    client = build_client(monkeypatch, fake_session, active_context)
+
+    response = client.post(
+        f"/source-documents/{source_document.id}/review/reject",
+        json={"rejectionReason": "invalid_document"},
+    )
+
+    assert response.status_code == 409
+    assert response.json() == {
+        "detail": {
+            "code": "invalid_review_rejection_status",
+            "processing_status": processing_status.value,
+            "allowed_values": ["review_recommended", "review_required"],
+        }
+    }
+    assert source_document.processing_status == processing_status
+    assert fake_session.source_document_review_rejections == []
+
+
+def test_reject_review_returns_409_for_confirmed_document(monkeypatch) -> None:
+    fake_session = FakeSession()
+    active_context = build_active_context()
+    source_document = build_review_queue_document(
+        active_context,
+        original_filename="confirmed.pdf",
+        processing_status=ProcessingStatus.REVIEW_REQUIRED,
+        received_at=datetime(2026, 6, 23, 6, 10, tzinfo=UTC),
+    )
+    review_decision = build_confirm_review_decision(active_context, source_document)
+    fake_session.source_documents = [source_document]
+    fake_session.source_document_review_decisions = [review_decision]
+    client = build_client(monkeypatch, fake_session, active_context)
+
+    response = client.post(
+        f"/source-documents/{source_document.id}/review/reject",
+        json={"rejectionReason": "invalid_document"},
+    )
+
+    assert response.status_code == 409
+    assert response.json() == {"detail": {"code": "document_already_confirmed"}}
+    assert source_document.processing_status == ProcessingStatus.REVIEW_REQUIRED
+    assert fake_session.source_document_review_rejections == []
+
+
+def test_reject_review_is_idempotent_for_previously_rejected_document(monkeypatch) -> None:
+    fake_session = FakeSession()
+    active_context = build_active_context()
+    source_document = build_review_queue_document(
+        active_context,
+        original_filename="rejected.pdf",
+        processing_status=ProcessingStatus.REJECTED,
+        received_at=datetime(2026, 6, 23, 6, 10, tzinfo=UTC),
+    )
+    review_rejection = build_review_rejection(active_context, source_document)
+    fake_session.source_documents = [source_document]
+    fake_session.source_document_review_rejections = [review_rejection]
+    client = build_client(monkeypatch, fake_session, active_context)
+
+    response = client.post(
+        f"/source-documents/{source_document.id}/review/reject",
+        json={"rejectionReason": "other", "rejectionNote": "different note"},
+    )
+
+    assert response.status_code == 200
+    assert len(fake_session.source_document_review_rejections) == 1
+    assert fake_session.source_document_review_rejections[0] is review_rejection
+    assert response.json()["rejectionId"] == str(review_rejection.id)
+    assert response.json()["rejectionReason"] == "unsupported_document"
+
+
+def test_reject_review_handles_unique_constraint_collision_idempotently(
+    monkeypatch,
+) -> None:
+    active_context = build_active_context()
+    source_document = build_review_queue_document(
+        active_context,
+        original_filename="review.pdf",
+        processing_status=ProcessingStatus.REVIEW_REQUIRED,
+        received_at=datetime(2026, 6, 23, 6, 10, tzinfo=UTC),
+    )
+    existing_review_rejection = build_review_rejection(active_context, source_document)
+    fake_session = RejectReviewIntegrityErrorSession(existing_review_rejection)
+    fake_session.source_documents = [source_document]
+    client = build_client(monkeypatch, fake_session, active_context)
+
+    response = client.post(
+        f"/source-documents/{source_document.id}/review/reject",
+        json={"rejectionReason": "unsupported_document"},
+    )
+
+    assert response.status_code == 200
+    assert fake_session.rollback_called is True
+    assert source_document.processing_status == ProcessingStatus.REJECTED
+    assert len(fake_session.source_document_review_rejections) == 1
+    assert fake_session.source_document_review_rejections[0] is existing_review_rejection
+    assert response.json()["rejectionId"] == str(existing_review_rejection.id)
+    assert response.json()["newProcessingStatus"] == "rejected"
+
+
+def test_reject_review_returns_409_for_rejected_without_rejection_decision(monkeypatch) -> None:
+    fake_session = FakeSession()
+    active_context = build_active_context()
+    source_document = build_review_queue_document(
+        active_context,
+        original_filename="rejected.pdf",
+        processing_status=ProcessingStatus.REJECTED,
+        received_at=datetime(2026, 6, 23, 6, 10, tzinfo=UTC),
+    )
+    fake_session.source_documents = [source_document]
+    client = build_client(monkeypatch, fake_session, active_context)
+
+    response = client.post(
+        f"/source-documents/{source_document.id}/review/reject",
+        json={"rejectionReason": "other"},
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "invalid_review_rejection_status"
+    assert response.json()["detail"]["processing_status"] == "rejected"
+
+
+def test_source_document_detail_returns_review_rejection(monkeypatch) -> None:
+    fake_session = FakeSession()
+    active_context = build_active_context()
+    source_document = build_review_queue_document(
+        active_context,
+        original_filename="rejected.pdf",
+        processing_status=ProcessingStatus.REJECTED,
+        received_at=datetime(2026, 6, 23, 6, 10, tzinfo=UTC),
+    )
+    review_rejection = build_review_rejection(active_context, source_document)
+    fake_session.source_documents = [source_document]
+    fake_session.source_document_review_rejections = [review_rejection]
+    client = build_client(monkeypatch, fake_session, active_context)
+
+    response = client.get(f"/source-documents/{source_document.id}/detail")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["reviewRejection"]["rejectionId"] == str(review_rejection.id)
+    assert body["reviewRejection"]["auditEventName"] == "review_decision_rejected"
+    assert body["reviewRejection"]["newProcessingStatus"] == "rejected"
+    assert body["reviewCorrection"] is None
     assert body["extraction"]["status"] == "not_available"
     assert body["review"]["status"] == "not_evaluated"
 
@@ -2165,6 +2575,7 @@ def test_source_document_detail_without_evidence_returns_safe_placeholders(monke
         },
     }
     assert body["reviewCorrection"] is None
+    assert body["reviewRejection"] is None
     assert body["review"] == {
         "recommendationLevel": None,
         "reasons": [],

@@ -22,6 +22,7 @@ def test_metadata_contains_initial_tables() -> None:
         "source_document_objects",
         "source_document_review_corrections",
         "source_document_review_decisions",
+        "source_document_review_rejections",
     }
 
 
@@ -42,6 +43,7 @@ def test_critical_constraints_exist() -> None:
     source_document_objects = Base.metadata.tables["source_document_objects"]
     source_document_review_corrections = Base.metadata.tables["source_document_review_corrections"]
     source_document_review_decisions = Base.metadata.tables["source_document_review_decisions"]
+    source_document_review_rejections = Base.metadata.tables["source_document_review_rejections"]
 
     user_unique_constraints = [
         constraint for constraint in users.constraints if isinstance(constraint, UniqueConstraint)
@@ -99,6 +101,15 @@ def test_critical_constraints_exist() -> None:
         == {column.name for column in constraint.columns}
         for constraint in review_correction_unique_constraints
     )
+    review_rejection_unique_constraints = [
+        constraint
+        for constraint in source_document_review_rejections.constraints
+        if isinstance(constraint, UniqueConstraint)
+    ]
+    assert any(
+        {"source_document_id"} == {column.name for column in constraint.columns}
+        for constraint in review_rejection_unique_constraints
+    )
     source_document_object_checks = [
         constraint
         for constraint in source_document_objects.constraints
@@ -125,6 +136,7 @@ def test_critical_indexes_exist() -> None:
     source_document_objects = Base.metadata.tables["source_document_objects"]
     source_document_review_corrections = Base.metadata.tables["source_document_review_corrections"]
     source_document_review_decisions = Base.metadata.tables["source_document_review_decisions"]
+    source_document_review_rejections = Base.metadata.tables["source_document_review_rejections"]
 
     index_names = {
         index.name
@@ -134,6 +146,7 @@ def test_critical_indexes_exist() -> None:
             source_document_objects,
             source_document_review_corrections,
             source_document_review_decisions,
+            source_document_review_rejections,
         )
         for index in table.indexes
         if isinstance(index, Index)
@@ -151,6 +164,8 @@ def test_critical_indexes_exist() -> None:
     assert "ix_source_document_review_corrections_source_document_id" in index_names
     assert "ix_source_document_review_decisions_company_id" in index_names
     assert "ix_source_document_review_decisions_source_document_id" in index_names
+    assert "ix_source_document_review_rejections_company_id" in index_names
+    assert "ix_source_document_review_rejections_source_document_id" in index_names
 
 
 def test_enum_values_match_task_scope() -> None:

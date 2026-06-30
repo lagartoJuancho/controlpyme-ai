@@ -49,6 +49,7 @@ function buildDetail(overrides: Partial<SourceDocumentDetail> = {}): SourceDocum
       },
     },
     reviewCorrection: null,
+    reviewRejection: null,
     review: {
       status: "not_evaluated",
       recommendationLevel: null,
@@ -205,6 +206,31 @@ test("does not render premature correction rejection or approval action buttons"
   assert.doesNotMatch(html, />Correct</i);
   assert.doesNotMatch(html, />Approve</i);
   assert.doesNotMatch(html, /Reject document|Correct fields|Approve document/i);
+});
+
+test("renders review rejection details when document is rejected", () => {
+  const html = renderLoadedDetail(
+    buildDetail({
+      processingStatus: "rejected",
+      reviewRejection: {
+        rejectionId: "44444444-4444-4444-8444-444444444444",
+        sourceDocumentId: "11111111-1111-4111-8111-111111111111",
+        previousProcessingStatus: "review_required",
+        newProcessingStatus: "rejected",
+        rejectedByUserId: "55555555-5555-4555-8555-555555555555",
+        rejectedAt: "2026-06-23T06:25:00Z",
+        rejectionReason: "unsupported_document",
+        rejectionNote: "Not supported for processing.",
+        auditEventName: "review_decision_rejected",
+      },
+    }),
+  );
+
+  assert.match(html, /Document rejected/);
+  assert.match(html, /Unsupported document/);
+  assert.match(html, /Not supported for processing\./);
+  assert.match(html, /review_decision_rejected/);
+  assert.doesNotMatch(html, /financial movement UI/i);
 });
 
 test("preserves existing detail status messages", () => {
