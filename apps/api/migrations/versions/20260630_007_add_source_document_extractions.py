@@ -21,7 +21,7 @@ extraction_status_enum = postgresql.ENUM(
     "partial",
     "failed",
     name="extraction_status",
-    create_type=True,
+    create_type=False,
 )
 
 
