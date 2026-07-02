@@ -44,3 +44,22 @@ def test_initial_migration_centralized_postgres_enums_do_not_auto_create_types()
     for enum_name in enum_names:
         enum_type = getattr(initial_migration, enum_name)
         assert enum_type.create_type is False
+
+
+def test_source_document_extractions_migration_enum_does_not_auto_create_type() -> None:
+    migration_path = (
+        Path(__file__).parents[1]
+        / "migrations"
+        / "versions"
+        / "20260630_007_add_source_document_extractions.py"
+    )
+    spec = importlib.util.spec_from_file_location(
+        "add_source_document_extractions",
+        migration_path,
+    )
+    assert spec is not None
+    assert spec.loader is not None
+    extraction_migration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(extraction_migration)
+
+    assert extraction_migration.extraction_status_enum.create_type is False
