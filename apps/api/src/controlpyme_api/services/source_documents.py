@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session, selectinload
 from controlpyme_api.database.base import utc_now
 from controlpyme_api.models.enums import ProcessingStatus, SourceChannel, StorageStatus
 from controlpyme_api.models.source_document import SourceDocument
+from controlpyme_api.models.source_document_extraction import SourceDocumentExtraction
 from controlpyme_api.models.source_document_object import SourceDocumentObject
 from controlpyme_api.models.source_document_review_correction import SourceDocumentReviewCorrection
 from controlpyme_api.models.source_document_review_decision import SourceDocumentReviewDecision
@@ -24,8 +25,6 @@ from controlpyme_api.schemas.source_documents import (
     SourceDocumentEvidenceAccessRequestRead,
     SourceDocumentEvidenceObjectRead,
     SourceDocumentEvidenceRead,
-    SourceDocumentExtractionRead,
-    SourceDocumentExtractionSummaryRead,
     SourceDocumentReviewCorrectionRead,
     SourceDocumentReviewCorrectionRequest,
     SourceDocumentReviewDecisionRead,
@@ -35,6 +34,10 @@ from controlpyme_api.schemas.source_documents import (
     SourceDocumentSoftDeleteRead,
 )
 from controlpyme_api.services.active_context import ActiveContext
+from controlpyme_api.services.source_document_extractions import (
+    derive_detail_extraction_artifacts,
+    get_latest_source_document_extraction,
+)
 from controlpyme_api.storage.provider import (
     ControlledAccessReference,
     PutObjectRequest,
@@ -307,6 +310,7 @@ def build_source_document_detail_read(
     source_document: SourceDocument,
     latest_review_correction: SourceDocumentReviewCorrection | None = None,
     review_rejection: SourceDocumentReviewRejection | None = None,
+    latest_extraction: SourceDocumentExtraction | None = None,
 ) -> SourceDocumentDetailRead:
     evidence_objects = [
         SourceDocumentEvidenceObjectRead(
@@ -325,6 +329,10 @@ def build_source_document_detail_read(
             ),
         )
     ]
+
+    extraction_read, warnings, conflicts, missing_fields = derive_detail_extraction_artifacts(
+        latest_extraction
+    )
 
     return SourceDocumentDetailRead(
         id=source_document.id,
@@ -345,16 +353,7 @@ def build_source_document_detail_read(
                 reason="secure_access_not_implemented",
             ),
         ),
-        extraction=SourceDocumentExtractionRead(
-            status="not_available",
-            result=None,
-            summary=SourceDocumentExtractionSummaryRead(
-                document_type=None,
-                invoice_fiscal_type=None,
-                overall_confidence=None,
-                field_count=0,
-            ),
-        ),
+        extraction=extraction_read,
         review_correction=(
             build_source_document_review_correction_read(latest_review_correction)
             if latest_review_correction is not None
@@ -371,9 +370,9 @@ def build_source_document_detail_read(
             blocking_reasons=[],
             status="not_evaluated",
         ),
-        warnings=[],
-        conflicts=[],
-        missing_fields=[],
+        warnings=warnings,
+        conflicts=conflicts,
+        missing_fields=missing_fields,
     )
 
 
@@ -404,10 +403,16 @@ def get_source_document_detail(
         active_context=active_context,
         source_document_id=source_document_id,
     )
+    latest_extraction = get_latest_source_document_extraction(
+        session=session,
+        active_context=active_context,
+        source_document_id=source_document_id,
+    )
     return build_source_document_detail_read(
         source_document,
         latest_review_correction,
         review_rejection,
+        latest_extraction,
     )
 
 

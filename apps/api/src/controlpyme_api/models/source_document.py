@@ -88,3 +88,7 @@ class SourceDocument(UuidPrimaryKeyMixin, TimestampMixin, Base):
         "SourceDocumentReviewRejection",
         back_populates="source_document",
     )
+    extractions = relationship(
+        "SourceDocumentExtraction",
+        back_populates="source_document",
+    )
