@@ -14,6 +14,7 @@ from controlpyme_api.models.company_membership import CompanyMembership
 from controlpyme_api.models.enums import (
     CompanyStatus,
     EvidenceTypeHint,
+    ExtractionStatus,
     MembershipRole,
     MembershipStatus,
     ProcessingStatus,
@@ -21,6 +22,7 @@ from controlpyme_api.models.enums import (
     StorageStatus,
 )
 from controlpyme_api.models.source_document import SourceDocument
+from controlpyme_api.models.source_document_extraction import SourceDocumentExtraction
 from controlpyme_api.models.source_document_object import SourceDocumentObject
 from controlpyme_api.models.source_document_review_correction import SourceDocumentReviewCorrection
 from controlpyme_api.models.source_document_review_decision import SourceDocumentReviewDecision
@@ -50,6 +52,7 @@ class FakeSession:
         self.committed = False
         self.source_documents: list[SourceDocument] = []
         self.source_document_objects: list[SourceDocumentObject] = []
+        self.source_document_extractions: list[SourceDocumentExtraction] = []
         self.source_document_review_corrections: list[SourceDocumentReviewCorrection] = []
         self.source_document_review_decisions: list[SourceDocumentReviewDecision] = []
         self.source_document_review_rejections: list[SourceDocumentReviewRejection] = []
@@ -60,6 +63,8 @@ class FakeSession:
         self.added.append(instance)
         if isinstance(instance, SourceDocumentObject):
             self.source_document_objects.append(instance)
+        if isinstance(instance, SourceDocumentExtraction):
+            self.source_document_extractions.append(instance)
         if isinstance(instance, SourceDocumentReviewCorrection):
             self.source_document_review_corrections.append(instance)
         if isinstance(instance, SourceDocumentReviewDecision):
@@ -78,6 +83,8 @@ class FakeSession:
             instance.id = uuid4()
         if isinstance(instance, SourceDocumentObject) and instance.id is None:
             instance.id = uuid4()
+        if isinstance(instance, SourceDocumentExtraction) and instance.id is None:
+            instance.id = uuid4()
         if isinstance(instance, SourceDocumentReviewCorrection) and instance.id is None:
             instance.id = uuid4()
         if isinstance(instance, SourceDocumentReviewDecision) and instance.id is None:
@@ -90,6 +97,8 @@ class FakeSession:
             if isinstance(instance, SourceDocument) and instance.id is None:
                 instance.id = uuid4()
             if isinstance(instance, SourceDocumentObject) and instance.id is None:
+                instance.id = uuid4()
+            if isinstance(instance, SourceDocumentExtraction) and instance.id is None:
                 instance.id = uuid4()
             if isinstance(instance, SourceDocumentReviewCorrection) and instance.id is None:
                 instance.id = uuid4()
@@ -158,6 +167,19 @@ class FakeSession:
                 None,
             )
             return FakeExecuteResult(matching_review_rejection)
+        if statement.column_descriptions[0].get("entity") is SourceDocumentExtraction:
+            matching_extractions = [
+                extraction
+                for extraction in self.source_document_extractions
+                if extraction.company_id == self.active_company_id
+                and extraction.source_document_id in statement_params.values()
+            ]
+            latest_extraction = max(
+                matching_extractions,
+                key=lambda extraction: (extraction.extraction_version, str(extraction.id)),
+                default=None,
+            )
+            return FakeExecuteResult(latest_extraction)
         if statement.column_descriptions[0].get("entity") is SourceDocument:
             self.source_document_for_update_seen = (
                 self.source_document_for_update_seen
@@ -211,6 +233,7 @@ class FakeExecuteResult:
     def __init__(
         self,
         item: SourceDocument
+        | SourceDocumentExtraction
         | SourceDocumentReviewCorrection
         | SourceDocumentReviewDecision
         | SourceDocumentReviewRejection
@@ -222,6 +245,7 @@ class FakeExecuteResult:
         self,
     ) -> (
         SourceDocument
+        | SourceDocumentExtraction
         | SourceDocumentReviewCorrection
         | SourceDocumentReviewDecision
         | SourceDocumentReviewRejection
@@ -2585,6 +2609,90 @@ def test_source_document_detail_without_evidence_returns_safe_placeholders(monke
     assert body["warnings"] == []
     assert body["conflicts"] == []
     assert body["missingFields"] == []
+
+
+def test_source_document_detail_returns_latest_extraction(monkeypatch) -> None:
+    fake_session = FakeSession()
+    active_context = build_active_context()
+    source_document = build_source_document(
+        company_id=active_context.company.id,
+        uploaded_by_user_id=active_context.user.id,
+        original_filename="invoice.pdf",
+        received_at=datetime(2026, 6, 23, 6, 10, tzinfo=UTC),
+    )
+    source_document_object = build_source_document_object(source_document=source_document)
+    source_document.objects = [source_document_object]
+    extraction_result = {
+        "schemaVersion": "extraction_result.v1",
+        "sourceDocumentId": str(source_document.id),
+        "sourceEvidence": {
+            "sourceDocumentId": str(source_document.id),
+            "objectId": str(source_document_object.id),
+            "objectRole": "original",
+        },
+        "documentType": "received_invoice",
+        "invoiceFiscalType": "factura_a",
+        "overallConfidence": 0.96,
+        "fields": [
+            {
+                "key": "invoice_number",
+                "value": "0003-00001234",
+                "confidence": 0.98,
+                "status": "extracted",
+            }
+        ],
+        "warnings": [],
+        "conflicts": [],
+        "missingFields": [],
+        "provider": {
+            "providerName": "example_provider",
+            "modelName": "example-model",
+        },
+        "rawOutputReference": None,
+        "extractedAt": "2026-06-23T08:00:05.000Z",
+    }
+    fake_session.source_documents = [source_document]
+    fake_session.source_document_extractions = [
+        SourceDocumentExtraction(
+            id=uuid4(),
+            company_id=active_context.company.id,
+            source_document_id=source_document.id,
+            source_document_object_id=source_document_object.id,
+            extraction_version=2,
+            schema_version="extraction_result.v1",
+            extraction_status=ExtractionStatus.SUCCEEDED,
+            extraction_result=extraction_result,
+            provider_metadata={
+                "provider": "example_provider",
+                "providerType": "structured_extraction",
+                "model": "example-model",
+                "providerVersion": "1.0.0",
+                "schemaVersion": "extraction_result.v1",
+            },
+            document_type="received_invoice",
+            invoice_fiscal_type="factura_a",
+            overall_confidence=0.96,
+            field_count=1,
+            completed_at=datetime(2026, 6, 23, 8, 0, 5, tzinfo=UTC),
+        )
+    ]
+    client = build_client(monkeypatch, fake_session, active_context)
+
+    response = client.get(f"/source-documents/{source_document.id}/detail")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["extraction"]["status"] == "succeeded"
+    assert body["extraction"]["result"] == extraction_result
+    assert body["extraction"]["summary"] == {
+        "documentType": "received_invoice",
+        "invoiceFiscalType": "factura_a",
+        "overallConfidence": 0.96,
+        "fieldCount": 1,
+    }
+    assert body["review"]["status"] == "not_evaluated"
+    assert "providerMetadata" not in body["extraction"]
+    assert "storageKey" not in body
 
 
 def test_source_document_detail_with_evidence_returns_allowed_object_metadata(monkeypatch) -> None:

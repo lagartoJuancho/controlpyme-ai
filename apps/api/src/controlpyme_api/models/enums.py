@@ -49,3 +49,9 @@ class StorageStatus(StrEnum):
     PENDING = "pending"
     STORED = "stored"
     FAILED = "failed"
+
+
+class ExtractionStatus(StrEnum):
+    SUCCEEDED = "succeeded"
+    PARTIAL = "partial"
+    FAILED = "failed"
