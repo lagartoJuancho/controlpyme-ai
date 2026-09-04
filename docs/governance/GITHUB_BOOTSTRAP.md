@@ -1,0 +1,123 @@
+# ControlPyme AI — GitHub Bootstrap
+
+**Authority:** CPY-BASE-14 v0.1, especialmente D-PLAN-034…075 y estrategia posterior Fase A.  
+**Repository:** `lagartoJuancho/controlpyme-ai`  
+**Default branch:** `develop`
+
+Este documento materializa la configuración operativa de GitHub. No redefine producto, finanzas ni arquitectura.
+
+## Milestones
+
+| ID | Name | Outcome |
+|---|---|---|
+| M0 | Engineering Foundation | Paved path seguro, tenant-aware, auditable e idempotente para el primer Command financiero |
+| M1 | Commercial & Cash-In Core | Sale → CxC → Collection → CashMovement → Commission |
+| M2 | Expense & Cash-Out Core | Expense/CxP, Payment, Transfer y PartnerWithdrawal manuales |
+| M3 | Documents, Invoices & Reconciliation | Document/Invoice/Reconciliation sin duplicar hecho económico ni dinero |
+| M4 | Imports, Bank-First & Account Reconciliation | CashMovement puede existir antes de su explicación; conciliación de cuentas |
+| M5 | Financial Corrections & Edge Cases | Correcciones, refunds, reversals y duplicates preservando historia |
+| M6 | Obligations, Planning & Management View | Recurring, Tax, Commission settlement, Forecast, Dashboard, Review y Search |
+| M7 | AI-Assisted Operations | AIProposal asistiva sobre Commands/Queries existentes, sin autoridad financiera |
+| M8 | WhatsApp Channel | WhatsApp como adapter confiable del mismo dominio |
+| M9 | MVP Production Readiness | Design acceptance, seguridad, observabilidad, DR, performance y release gate |
+
+Milestones representan capacidades verificables, no fechas ni sprints.
+
+## GitHub Project fields
+
+| Field | Type / policy | Values |
+|---|---|---|
+| Status | Single select | Draft, Ready, In Progress, In Review, Blocked, Done |
+| Milestone | GitHub milestone field | M0…M9 |
+| Epic | Text, stable semantic ID | `EP-14-NNN`; native parent/sub-issue relation remains authoritative when available |
+| Priority | Single select | P0, P1, P2, P3 |
+| Risk | Single select | Critical, High, Normal, Low |
+| Owner | Assignee/owner field | GitHub identity |
+| Estimate | Number; **not active initially** | Enable only after an explicit estimation policy is adopted |
+
+## Labels
+
+### type
+`type:epic`, `type:feature`, `type:bug`, `type:infra`, `type:test`, `type:refactor`, `type:docs`, `type:design`, `type:adr`
+
+### area
+`area:organization`, `area:access`, `area:parties`, `area:sales`, `area:expenses`, `area:treasury`, `area:documents`, `area:reconciliation`, `area:commissions`, `area:tax`, `area:planning`, `area:review`, `area:ai`, `area:imports`, `area:audit`, `area:whatsapp`, `area:web`, `area:platform`, `area:infra`
+
+### risk
+`risk:financial-integrity`, `risk:tenant-isolation`, `risk:migration`, `risk:concurrency`, `risk:external-provider`, `risk:ai-critical`, `risk:data-loss`
+
+### needs
+`needs:product-decision`, `needs:architecture-decision`, `needs:design`, `needs:financial-qa`, `needs:security-review`, `needs:provider-smoke`, `needs:manual-validation`
+
+### gate
+`gate:rls`, `gate:concurrency`, `gate:ai-eval`, `gate:performance`, `gate:dr`, `gate:multi-browser`
+
+No se crea un label por baseline ID.
+
+## Definition of Ready — implementable issue
+
+Un issue solo puede estar `Ready` cuando cumple los 17 puntos de CPY-BASE-14:
+
+1. identidad: título específico, Epic, Milestone, tipo, prioridad, áreas y dependencias;
+2. objetivo observable;
+3. in scope / out of scope;
+4. baseline IDs concretos;
+5. acceptance criteria observables + happy path;
+6. casos negativos/conflictivos;
+7. ownership/boundaries;
+8. persistencia: source/projection, migration, constraints, índices, RLS, locking;
+9. seguridad: actor, capabilities/scopes/step-up/Evidence access cuando aplique;
+10. impacto financiero explícito: Sale/Expense, CxC, CxP, Cash, Commission, Tax, Forecast, Audit;
+11. idempotencia/concurrencia;
+12. Audit/Evidence;
+13. API Query/Command/Preview/Confirm/errors/OpenAPI;
+14. Web `SCR-*`/`D-UI-*`/`UI-ACT-*` y estados de interacción;
+15. tests por capas;
+16. dependencias resueltas;
+17. ninguna decisión material abierta.
+
+Ante una ambigüedad material, el issue deja de ser Ready y usa `needs:product-decision` o `needs:architecture-decision` según corresponda.
+
+## Definition of Done — implementable issue
+
+`Done` exige aceptación satisfecha, baseline respetada, tests verdes, property tests para invariantes críticas, migrations fresh/upgrade y RLS cuando aplique, cross-tenant tests, Audit correcto, idempotencia/concurrencia, contratos/OpenAPI actualizados, frontend sin optimistic financial truth, E2E crítico, requirements map actualizado, observabilidad y documentación duradera, y PR aprobado con required checks verdes.
+
+## M0 dependency graph
+
+```text
+EP-14-001
+  ↓
+EP-14-002
+  ↓
+EP-14-003
+  ├──────────────┐
+  ▼              ▼
+EP-14-004      EP-14-006
+  └──────┬───────┘
+         ▼
+      EP-14-005
+         ↓
+      EP-14-007
+```
+
+## Repository rebaseline note
+
+El contenido heredado del repositorio puede reflejar decisiones anteriores a CPY-BASE-13. Para la fase de ejecución, CPY-BASE-01…14 v0.1 es autoridad. EP-14-002 deberá alinear el repository/build/runtime con BASE-13; no se acepta conservar una tecnología anterior solo por existir en el repo.
+
+No ejecutar migraciones de stack o código de producto dentro de EP-14-001.
+
+## Bootstrap acceptance checklist
+
+- [ ] Milestones M0–M9 creados en GitHub
+- [ ] Project fields creados/configurados
+- [ ] Labels creados
+- [ ] Epics EP-14-001…007 creadas como issues reales
+- [x] Epic issue template versionado
+- [x] Implementable issue template versionado
+- [x] PR template versionado
+- [x] CODEOWNERS versionado
+- [x] `quality/requirements-map.yml` inicial versionado
+- [x] ADR structure versionada
+- [x] Agent/Cursor rules alineadas a CPY-BASE-14
+
+Los tres primeros ítems requieren configuración de administración de GitHub; este archivo es el manifiesto canónico para aplicarla sin decisiones adicionales.
