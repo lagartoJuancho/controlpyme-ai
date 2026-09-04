@@ -111,7 +111,7 @@ No ejecutar migraciones de stack o código de producto dentro de EP-14-001.
 - [ ] Milestones M0–M9 creados en GitHub
 - [ ] Project fields creados/configurados
 - [ ] Labels creados
-- [ ] Epics EP-14-001…007 creadas como issues reales
+- [x] Epics EP-14-001…007 creadas como issues reales (#1–#7)
 - [x] Epic issue template versionado
 - [x] Implementable issue template versionado
 - [x] PR template versionado
