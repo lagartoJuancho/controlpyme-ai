@@ -1,15 +1,16 @@
 ---
-description: Product rules for MVP scope, acceptance criteria, and owner value
-globs: docs/product/**,apps/**,packages/**
+description: Product execution rules under the closed ControlPyme AI baseline
+globs: docs/**,apps/**,packages/**,backend/**,quality/**
 alwaysApply: false
 ---
 
 # Product Rules
 
-- Use `docs/product/VISION.md`, `docs/product/MVP.md`, and `docs/product/DOMAIN_MODEL.md` as product sources of truth.
-- Prioritize WhatsApp-first intake, evidence-backed extraction, review for uncertainty, and owner-facing dashboards.
-- Every feature must define acceptance criteria covering user behavior, data inputs, data outputs, uncertainty states, and verification.
-- Do not expand MVP scope without documenting the decision.
-- Preserve the distinction between operational dashboards and official accounting or tax declarations.
-- Product decisions that affect money, VAT, commissions, partner withdrawals, or reconciliation must be documented before implementation.
-- If the expected behavior is unclear, ask Juan before coding.
+- CPY-BASE-01…14 v0.1 is the canonical product/planning baseline. Legacy `docs/product/*` may be consulted only when explicitly cited by a Ready issue and never overrides the baseline.
+- Preserve the structural separation: economic event != document != money movement.
+- A confirmed financial fact, an estimate, and a proposal are distinct certainty levels.
+- AI proposes; domain rules validate/calculate; authorized human confirmation is required wherever the baseline requires it.
+- Derived states and balances are not editable independent facts.
+- Do not invent behavior for VAT, commissions, cash, receivables, payables, partner withdrawals, reconciliation, corrections or forecast.
+- Every implementable issue must expose observable acceptance criteria, negative/conflict cases, financial impact and baseline IDs.
+- If issue + cited baseline do not resolve a material behavior, apply the decision-required label and stop that scope.
