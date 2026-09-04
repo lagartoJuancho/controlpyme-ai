@@ -110,7 +110,7 @@ No ejecutar migraciones de stack o código de producto dentro de EP-14-001.
 
 - [ ] Milestones M0–M9 creados en GitHub
 - [ ] Project fields creados/configurados
-- [ ] Labels creados
+- [x] Labels creados
 - [x] Epics EP-14-001…007 creadas como issues reales (#1–#7)
 - [x] Epic issue template versionado
 - [x] Implementable issue template versionado
@@ -120,4 +120,4 @@ No ejecutar migraciones de stack o código de producto dentro de EP-14-001.
 - [x] ADR structure versionada
 - [x] Agent/Cursor rules alineadas a CPY-BASE-14
 
-Los tres primeros ítems requieren configuración de administración de GitHub; este archivo es el manifiesto canónico para aplicarla sin decisiones adicionales.
+Los dos primeros ítems requieren configuración de administración de GitHub; este archivo es el manifiesto canónico para aplicarla sin decisiones adicionales.
