@@ -1,0 +1,439 @@
+version: 1
+baseline:
+  sources:
+    - CPY-BASE-01
+    - CPY-BASE-02
+    - CPY-BASE-03
+    - CPY-BASE-04
+    - CPY-BASE-05
+    - CPY-BASE-06
+    - CPY-BASE-07
+    - CPY-BASE-08
+    - CPY-BASE-09
+    - CPY-BASE-10
+    - CPY-BASE-11
+    - CPY-BASE-12
+    - CPY-BASE-13
+  planning_source: CPY-BASE-14
+status_values:
+  - UNMAPPED
+  - PLANNED
+  - IMPLEMENTED_UNVERIFIED
+  - COVERED
+  - BLOCKED
+  - NOT_APPLICABLE
+criticality_values:
+  - CRITICAL
+  - MATERIAL
+  - SUPPORTING
+
+# Initial M0 anchors. The map is intentionally expanded progressively as each Epic is refined.
+# D-PLAN-065 requires every normative ID in CPY-BASE-01…13 to obtain an implementation owner;
+# D-PLAN-071/072 prevent closing scope while critical/material coverage remains incomplete.
+requirements:
+  - id: D-ARCH-003
+    source: CPY-BASE-13
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-002]
+    vertical_slices: []
+    implementation:
+      modules: [platform]
+    verification:
+      - type: architecture-test
+        ref: planned/modular-monolith-boundaries
+    status: PLANNED
+
+  - id: D-ARCH-004
+    source: CPY-BASE-13
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-002]
+    vertical_slices: []
+    implementation:
+      modules: [platform]
+    verification:
+      - type: architecture-test
+        ref: planned/layer-dependency-rules
+    status: PLANNED
+
+  - id: D-ARCH-005
+    source: CPY-BASE-13
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-002]
+    vertical_slices: []
+    implementation:
+      modules: [shared-kernel, platform]
+    verification:
+      - type: architecture-test
+        ref: planned/shared-kernel-guardrails
+    status: PLANNED
+
+  - id: D-ARCH-036
+    source: CPY-BASE-13
+    criticality: CRITICAL
+    milestone: M0
+    epics: [EP-14-003]
+    vertical_slices: []
+    implementation:
+      modules: [persistence]
+    verification:
+      - type: postgresql-integration
+        ref: planned/postgresql-authority
+    status: PLANNED
+
+  - id: D-ARCH-038
+    source: CPY-BASE-13
+    criticality: CRITICAL
+    milestone: M0
+    epics: [EP-14-003, EP-14-004]
+    vertical_slices: []
+    implementation:
+      modules: [persistence, access]
+    verification:
+      - type: rls-test
+        ref: planned/workspace-id-required
+    status: PLANNED
+
+  - id: D-ARCH-039
+    source: CPY-BASE-13
+    criticality: CRITICAL
+    milestone: M0
+    epics: [EP-14-003, EP-14-004]
+    vertical_slices: []
+    implementation:
+      modules: [persistence, access]
+    verification:
+      - type: postgresql-integration
+        ref: planned/tenant-safe-foreign-keys
+      - type: rls-test
+        ref: planned/cross-workspace-relations-rejected
+    status: PLANNED
+
+  - id: D-ARCH-041
+    source: CPY-BASE-13
+    criticality: CRITICAL
+    milestone: M0
+    epics: [EP-14-003]
+    vertical_slices: []
+    implementation:
+      modules: [shared-kernel, persistence]
+    verification:
+      - type: property-test
+        ref: planned/money-minor-units
+      - type: postgresql-integration
+        ref: planned/money-bigint-roundtrip
+    status: PLANNED
+
+  - id: D-ARCH-049
+    source: CPY-BASE-13
+    criticality: CRITICAL
+    milestone: M0
+    epics: [EP-14-003, EP-14-005]
+    vertical_slices: []
+    implementation:
+      modules: [persistence, command-runtime]
+    verification:
+      - type: concurrency-test
+        ref: planned/optimistic-locking
+    status: PLANNED
+
+  - id: D-ARCH-050
+    source: CPY-BASE-13
+    criticality: CRITICAL
+    milestone: M0
+    epics: [EP-14-003, EP-14-005]
+    vertical_slices: []
+    implementation:
+      modules: [persistence, command-runtime]
+    verification:
+      - type: concurrency-test
+        ref: planned/pessimistic-locking-primitives
+    status: PLANNED
+
+  - id: D-ARCH-057
+    source: CPY-BASE-13
+    criticality: CRITICAL
+    milestone: M0
+    epics: [EP-14-005]
+    vertical_slices: []
+    implementation:
+      modules: [command-runtime]
+    verification:
+      - type: idempotency-test
+        ref: planned/persisted-idempotency-request
+    status: PLANNED
+
+  - id: D-ARCH-058
+    source: CPY-BASE-13
+    criticality: CRITICAL
+    milestone: M0
+    epics: [EP-14-005, EP-14-007]
+    vertical_slices: []
+    implementation:
+      modules: [command-runtime, api, web]
+    verification:
+      - type: contract-test
+        ref: planned/web-idempotency-key
+    status: PLANNED
+
+  - id: D-ARCH-068
+    source: CPY-BASE-13
+    criticality: CRITICAL
+    milestone: M0
+    epics: [EP-14-005]
+    vertical_slices: []
+    implementation:
+      modules: [command-runtime]
+    verification:
+      - type: postgresql-integration
+        ref: planned/transactional-outbox-same-commit
+    status: PLANNED
+
+  - id: D-ARCH-075
+    source: CPY-BASE-13
+    criticality: CRITICAL
+    milestone: M0
+    epics: [EP-14-006]
+    vertical_slices: []
+    implementation:
+      modules: [audit]
+    verification:
+      - type: audit-test
+        ref: planned/audit-event-append-only
+    status: PLANNED
+
+  - id: D-ARCH-078
+    source: CPY-BASE-13
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-006]
+    vertical_slices: []
+    implementation:
+      modules: [audit, command-runtime]
+    verification:
+      - type: audit-test
+        ref: planned/command-correlation-causation-distinct
+    status: PLANNED
+
+  - id: D-ARCH-079
+    source: CPY-BASE-13
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-006]
+    vertical_slices: []
+    implementation:
+      modules: [audit]
+    verification:
+      - type: audit-test
+        ref: planned/event-ordinal-ordering
+    status: PLANNED
+
+  - id: D-ARCH-080
+    source: CPY-BASE-13
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-006]
+    vertical_slices: []
+    implementation:
+      modules: [audit]
+    verification:
+      - type: audit-test
+        ref: planned/semantic-before-after
+    status: PLANNED
+
+  - id: D-ARCH-088
+    source: CPY-BASE-13
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-006]
+    vertical_slices: []
+    implementation:
+      modules: [evidence, audit]
+    verification:
+      - type: integration-test
+        ref: planned/evidence-identity
+    status: PLANNED
+
+  - id: D-ARCH-206
+    source: CPY-BASE-13
+    criticality: CRITICAL
+    milestone: M0
+    epics: [EP-14-007]
+    vertical_slices: []
+    implementation:
+      modules: [api, web]
+    verification:
+      - type: contract-test
+        ref: planned/preview-separated-from-commit
+    status: PLANNED
+
+  - id: D-ARCH-209
+    source: CPY-BASE-13
+    criticality: CRITICAL
+    milestone: M0
+    epics: [EP-14-005, EP-14-007]
+    vertical_slices: []
+    implementation:
+      modules: [api, command-runtime]
+    verification:
+      - type: contract-test
+        ref: planned/material-command-idempotency-header
+    status: PLANNED
+
+  - id: D-ARCH-222
+    source: CPY-BASE-13
+    criticality: CRITICAL
+    milestone: M0
+    epics: [EP-14-007]
+    vertical_slices: []
+    implementation:
+      modules: [web, api]
+    verification:
+      - type: component-test
+        ref: planned/draft-preview-confirm
+    status: PLANNED
+
+  - id: D-ARCH-225
+    source: CPY-BASE-13
+    criticality: CRITICAL
+    milestone: M0
+    epics: [EP-14-007]
+    vertical_slices: []
+    implementation:
+      modules: [web]
+    verification:
+      - type: component-test
+        ref: planned/no-optimistic-financial-truth
+    status: PLANNED
+
+  - id: D-ARCH-324
+    source: CPY-BASE-13
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-002]
+    vertical_slices: []
+    implementation:
+      modules: [platform]
+    verification:
+      - type: ci-gate
+        ref: planned/typescript-end-to-end
+    status: PLANNED
+
+  - id: D-ARCH-326
+    source: CPY-BASE-13
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-002]
+    vertical_slices: []
+    implementation:
+      modules: [platform]
+    verification:
+      - type: ci-gate
+        ref: planned/pnpm-turborepo-monorepo
+    status: PLANNED
+
+  - id: D-ARCH-330
+    source: CPY-BASE-13
+    criticality: CRITICAL
+    milestone: M0
+    epics: [EP-14-003]
+    vertical_slices: []
+    implementation:
+      modules: [persistence]
+    verification:
+      - type: migration-test
+        ref: planned/postgresql-18
+    status: PLANNED
+
+  - id: D-ARCH-336
+    source: CPY-BASE-13
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-007]
+    vertical_slices: []
+    implementation:
+      modules: [web]
+    verification:
+      - type: component-test
+        ref: planned/react-vite-spa
+    status: PLANNED
+
+  - id: D-ARCH-341
+    source: CPY-BASE-13
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-007]
+    vertical_slices: []
+    implementation:
+      modules: [api, contracts]
+    verification:
+      - type: contract-test
+        ref: planned/openapi-generated-client
+    status: PLANNED
+
+  - id: D-ARCH-361
+    source: CPY-BASE-13
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-002]
+    vertical_slices: []
+    implementation:
+      modules: [infra, platform]
+    verification:
+      - type: ci-gate
+        ref: planned/github-actions-oidc
+    status: PLANNED
+
+  - id: D-ARCH-396
+    source: CPY-BASE-13
+    criticality: CRITICAL
+    milestone: M0
+    epics: [EP-14-003]
+    vertical_slices: []
+    implementation:
+      modules: [persistence]
+    verification:
+      - type: migration-test
+        ref: planned/fresh-and-upgrade
+    status: PLANNED
+
+  - id: D-ARCH-400
+    source: CPY-BASE-13
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-002]
+    vertical_slices: []
+    implementation:
+      modules: [platform]
+    verification:
+      - type: architecture-test
+        ref: planned/module-dependency-tests
+    status: PLANNED
+
+  - id: D-ARCH-404
+    source: CPY-BASE-13
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-001]
+    vertical_slices: []
+    implementation:
+      modules: [quality]
+    verification:
+      - type: governance-review
+        ref: quality/requirements-map.yml
+    status: IMPLEMENTED_UNVERIFIED
+
+  - id: D-ARCH-405
+    source: CPY-BASE-13
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-001, EP-14-002]
+    vertical_slices: []
+    implementation:
+      modules: [quality, platform]
+    verification:
+      - type: ci-gate
+        ref: planned/pr-required-checks
+    status: PLANNED
