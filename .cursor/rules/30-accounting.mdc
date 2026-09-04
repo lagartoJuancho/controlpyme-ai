@@ -1,16 +1,17 @@
 ---
-description: Accounting and tax safety rules for Argentine pyme workflows
-globs: docs/accounting/**,apps/**,packages/**
+description: Financial-integrity rules grounded in CPY-BASE-01…07, 11…14
+globs: apps/**,packages/**,backend/**,quality/**
 alwaysApply: false
 ---
 
-# Accounting Rules
+# Financial Integrity Rules
 
-- Use `docs/accounting/ARGENTINA_RULES.md` as the accounting source of truth.
-- Never invent accounting, VAT, tax, commission, or partner withdrawal criteria.
-- If treatment is unclear, stop and ask Juan.
-- If a Trello task is blocked by accounting uncertainty, move it to `Blocked`.
-- Do not classify partner withdrawals as salaries, dividends, loans, expenses, or capital repayments unless documented.
-- Treat VAT dashboards as estimates unless official handling is explicitly documented.
-- Preserve source evidence for every accounting-relevant value.
-- Any business rule change must update documentation in the same task.
+- The closed CPY baseline is authoritative for financial semantics; legacy accounting notes never override a cited baseline rule.
+- Never invent VAT, tax, commission, partner withdrawal, receivable, payable, reconciliation, refund, reversal or cash treatment.
+- Preserve: economic event != document != money movement.
+- Cash changes only through confirmed real money movement; reconciliation/classification of already-recorded money must not move Cash again.
+- Receivable/payable positions and financial statuses are derived; do not make them manually editable sources of truth.
+- Estimates, confirmed obligations and proposals remain visibly and computationally distinct.
+- Corrections preserve history; do not use silent delete/overwrite for confirmed material facts.
+- If a financial rule is unclear after reading issue + baseline, mark `needs:product-decision` and stop the affected scope.
+- Changes to calculations, allocations, reconciliation, corrections/reversals or monetary UX require `needs:financial-qa` when specified by the issue/risk policy.
