@@ -108,8 +108,8 @@ No ejecutar migraciones de stack o código de producto dentro de EP-14-001.
 
 ## Bootstrap acceptance checklist
 
-- [ ] Milestones M0–M9 creados en GitHub
-- [ ] Project fields creados/configurados
+- [x] Milestones M0–M9 creados en GitHub
+- [x] Project fields creados/configurados
 - [x] Labels creados
 - [x] Epics EP-14-001…007 creadas como issues reales (#1–#7)
 - [x] Epic issue template versionado
@@ -121,3 +121,15 @@ No ejecutar migraciones de stack o código de producto dentro de EP-14-001.
 - [x] Agent/Cursor rules alineadas a CPY-BASE-14
 
 Los dos primeros ítems requieren configuración de administración de GitHub; este archivo es el manifiesto canónico para aplicarla sin decisiones adicionales.
+
+## Evidencia administrativa — EP-14-001
+
+Materialización aplicada contra `docs/governance/CURSOR_GITHUB_BOOTSTRAP_EXECUTION.md`. Sin secretos.
+
+- Project: [ControlPyme AI — MVP Delivery](https://github.com/users/lagartoJuancho/projects/3) (PRIVATE, vinculado a `lagartoJuancho/controlpyme-ai`)
+- Milestones nativos: **10/10** (`M0`…`M9`, títulos exactos, sin `due_on`)
+- Epics M0 en Project: **7/7** (#1…#7, una vez cada una, milestone nativo `M0 — Engineering Foundation`)
+- Status canónico: Draft, Ready, In Progress, In Review, Blocked, Done
+- Fields: Epic (TEXT), Priority (P0–P3), Risk (Critical/High/Normal/Low); Estimate ausente
+- #1 Status = In Progress; #2…#7 Status = Draft
+- Priority, Risk y Owner de Project no inferidos en este bootstrap
