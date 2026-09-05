@@ -10,21 +10,41 @@ jobs:
   javascript:
     name: JavaScript checks
     runs-on: ubuntu-latest
+    env:
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Node
+      - name: Setup Node.js 24 LTS
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "24"
 
-      - name: Install dependencies
-        run: npm install
+      - name: Enable Corepack
+        run: corepack enable
 
-      - name: Check shared package
-        run: npm run shared:check
+      - name: Install JS/TS dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Format
+        run: pnpm format
+
+      - name: Lint
+        run: pnpm lint:js
+
+      - name: Typecheck
+        run: pnpm typecheck:js
+
+      - name: Test
+        run: pnpm test:js
+
+      - name: Build canonical workspaces
+        run: pnpm build
+
+      - name: Reject Node major other than 24
+        run: node -e "const major = Number(process.versions.node.split('.')[0]); if (major !== 24) { console.error('Expected Node 24, received', process.versions.node); process.exit(1); }"
 
   api:
     name: API checks

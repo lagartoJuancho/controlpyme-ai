@@ -2,69 +2,101 @@
 
 ControlPyme AI is a web system for Argentine pyme owners to send business evidence through WhatsApp or manual upload and get daily financial visibility without relying on Excel.
 
-## Repository Layout
+The closed baseline **CPY-BASE-01…14 v0.1** is architecture and execution authority. Inherited bootstrap code (Next.js, FastAPI, Python worker, Clerk, Redis, npm) is current-state evidence, not the target stack.
 
-- `apps/web`: Next.js web app.
-- `apps/api`: FastAPI backend.
-- `apps/worker`: Python background worker.
-- `packages/shared`: shared frontend/domain package placeholder.
-- `docs/product`: product scope, decisions, backlog, and implementation plan.
-- `docs/architecture`: architecture and tech stack decisions.
-- `docs/accounting`: Argentina accounting guardrails.
-- `.cursor`: Cursor rules and workflow skills.
+## Canonical toolchain
 
-Deployment placeholders are documented in `docs/architecture/DEPLOYMENT.md`.
+Issue `#12` / `EP-14-002` establishes the root toolchain:
+
+- Node.js 24 LTS
+- Corepack
+- pnpm workspaces (single `pnpm-lock.yaml`)
+- Turborepo
+- TypeScript `strict` via `tsconfig.base.json`
+
+npm is not a second package-manager authority. `package-lock.json` is retired.
+
+From a clean checkout:
+
+```bash
+# Node 24 (nvm, fnm, or any version manager that honors .nvmrc)
+corepack enable
+pnpm install --frozen-lockfile
+pnpm format
+pnpm lint
+pnpm typecheck
+pnpm test
+pnpm build
+```
+
+Root scripts compose Turbo JS/TS tasks with transitional Python checks. Use `pnpm lint:js`, `pnpm typecheck:js`, and `pnpm test:js` when you only need the canonical JS/TS graph.
+
+A Node major other than 24 is rejected by `engines`, `.npmrc` `engine-strict`, and CI.
+
+## Canonical layout
+
+- `apps/web`: LEGACY/TRANSITIONAL Next.js app until `#17`.
+- `apps/api`: LEGACY/TRANSITIONAL FastAPI app until `#15`.
+- `apps/worker`: LEGACY/TRANSITIONAL Python worker until `#16`.
+- `apps/scheduler`: TypeScript scheduler shell; runtime belongs to `#16`.
+- `packages/contracts`, `packages/shared-kernel`: layout shells; real boundaries belong to `#13`.
+- `packages/config`, `packages/observability`: layout shells; runtime belongs to `#14`.
+- `packages/shared`: LEGACY/TRANSITIONAL shared package until `#13`.
+- `backend`, `tests`, `evals`, `performance`, `infra`: canonical top-level areas. Empty of product logic in `#12`.
 
 ## Development Commands
 
-These commands reflect the current bootstrap manifests. Do not add provider credentials or production secrets for local setup.
+These commands reflect the current manifests. Do not add provider credentials or production secrets for local setup.
 
-### JavaScript Workspaces
-
-Install root workspace dependencies:
+### JavaScript / TypeScript workspaces
 
 ```bash
-npm install
+corepack enable
+pnpm install --frozen-lockfile
 ```
 
-Run the Next.js web workspace:
+Run the legacy Next.js web workspace:
 
 ```bash
-npm run web:dev
-npm run web:build
-npm run web:lint
-npm run web:typecheck
+pnpm web:dev
+pnpm web:build
+pnpm web:lint
+pnpm web:typecheck
 ```
 
-Check the shared package manifest:
+Check the legacy shared package:
 
 ```bash
-npm run shared:check
+pnpm shared:check
 ```
 
-Run aggregate baseline checks:
+Run aggregate checks:
 
 ```bash
-npm run lint
-npm run typecheck
-npm run test
-npm run check
+pnpm format
+pnpm lint
+pnpm typecheck
+pnpm test
+pnpm build
+pnpm check
 ```
 
-Run Python runtime checks from the root:
+`pnpm build` builds canonical TypeScript workspaces. It excludes `@controlpyme/web` because the Next.js app remains a transitional runtime until `#17`. Use `pnpm web:build` for that legacy build.
+
+Python runtime checks from the root:
 
 ```bash
-npm run python:lint
-npm run python:format:check
-npm run python:typecheck
-npm run python:test
+pnpm python:lint
+pnpm python:format:check
+pnpm python:typecheck
+pnpm python:test
 ```
 
-These baseline checks do not require Docker, database, Redis, or external provider credentials. Prettier configuration is present for editor consistency; a JavaScript formatting command should be added when Prettier is explicitly introduced as a project dependency.
+These baseline checks do not require Docker, database, Redis, or external provider credentials.
 
 ### Local Services
 
-PostgreSQL and Redis run locally through Docker Compose for development only. These services are not production infrastructure.
+PostgreSQL and Redis run locally through Docker Compose for development only. Redis is a leftover of the previous bootstrap and is not an MVP architecture dependency. These services are not production infrastructure.
 
 Start local services:
 
@@ -115,7 +147,7 @@ ruff format --check .
 mypy .
 ```
 
-The API runtime command is intentionally not documented yet because no FastAPI application entrypoint exists in the repository. Add the `uvicorn ...` command in the same task that creates the API app module.
+This FastAPI runtime is transitional until `#15`.
 
 ### Worker
 
@@ -137,10 +169,12 @@ ruff format --check .
 mypy .
 ```
 
-The worker runtime command is intentionally not documented yet because no worker entrypoint or queue bootstrap exists in the repository. Add the worker run command in the task that creates the first worker process.
+This Python worker is transitional until `#16`.
 
 ### Provider Credentials
 
 Current bootstrap commands do not require Clerk, Railway, Vercel, R2, Mistral, Gemini, WhatsApp, database, or Redis credentials.
 
 When provider integrations are introduced, missing credentials should fail locally with explicit setup instructions or use documented mock/sandbox behavior. Do not silently call production services from local development commands.
+
+Deployment placeholders are documented in `docs/architecture/DEPLOYMENT.md`.

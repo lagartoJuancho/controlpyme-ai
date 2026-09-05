@@ -5,6 +5,24 @@ build/
 coverage/
 .turbo/
 .vercel/
+pnpm-lock.yaml
+package-lock.json
+**/.clerk/
+
+# Pre-existing surfaces not reformatted by #12. Canonical toolchain files remain checked.
+.cursor/
+.github/ISSUE_TEMPLATE/
+.github/pull_request_template.md
+.github/CODEOWNERS
+apps/web/
+apps/api/
+apps/worker/
+packages/shared/
+docs/product/
+docs/accounting/
+docs/architecture/
+docs/cursor/
+docs/governance/
 
 __pycache__/
 .pytest_cache/
