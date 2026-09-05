@@ -1,1 +1,0 @@
-"""ControlPyme AI worker package."""

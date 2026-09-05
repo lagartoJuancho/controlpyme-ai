@@ -2,7 +2,7 @@
 
 ControlPyme AI is a web system for Argentine pyme owners to send business evidence through WhatsApp or manual upload and get daily financial visibility without relying on Excel.
 
-The closed baseline **CPY-BASE-01…14 v0.1** is architecture and execution authority. Inherited bootstrap code (Next.js, Python worker, Clerk, Redis, npm) is current-state evidence, not the target stack. FastAPI is not the API runtime.
+The closed baseline **CPY-BASE-01…14 v0.1** is architecture and execution authority. Inherited bootstrap code (Next.js, Clerk, Redis, npm) is current-state evidence, not the target stack. FastAPI and the Python worker are not active runtimes.
 
 ## Canonical toolchain
 
@@ -29,7 +29,7 @@ pnpm test
 pnpm build
 ```
 
-Root scripts compose Turbo JS/TS tasks with transitional Python checks. Use `pnpm lint:js`, `pnpm typecheck:js`, and `pnpm test:js` when you only need the canonical JS/TS graph. `pnpm architecture` runs the D-ARCH-400 dependency-cruiser gate on production packages.
+Root scripts compose Turbo JS/TS tasks. `pnpm architecture` runs the D-ARCH-400 dependency-cruiser gate on production packages.
 
 A Node major other than 24 is rejected by `engines`, `.npmrc` `engine-strict`, and CI.
 
@@ -37,9 +37,9 @@ A Node major other than 24 is rejected by `engines`, `.npmrc` `engine-strict`, a
 
 - `apps/web`: LEGACY/TRANSITIONAL Next.js app until `#17`.
 - `apps/api`: canonical NestJS 12 + Fastify API shell (`cpy-api`). Technical `/health` and `/ready` only; no product `/api/v1` yet.
-- `apps/worker`: LEGACY/TRANSITIONAL Python worker until `#16`.
-- `apps/scheduler`: TypeScript scheduler shell; runtime belongs to `#16`.
-- `packages/contracts`, `packages/shared-kernel`, `packages/config`, `packages/observability`: canonical packages. Import only through public `exports`. Config is Zod-validated runtime env; observability is OpenTelemetry. The API shell consumes config and observability; worker/web runtimes belong to later issues.
+- `apps/worker`: canonical NestJS 12 application context (`cpy-worker`). No HTTP, SQS, or jobs yet.
+- `apps/scheduler`: canonical NestJS 12 application context (`cpy-scheduler`). No cron, due-work, or leases yet.
+- `packages/contracts`, `packages/shared-kernel`, `packages/config`, `packages/observability`: canonical packages. Import only through public `exports`. Config is Zod-validated runtime env; observability is OpenTelemetry. API, worker and scheduler consume config and observability; the web runtime belongs to `#17`.
 - `packages/shared`: LEGACY/TRANSITIONAL. Temporary consumer: `apps/web` until `#17`. Not architecture authority.
 - `backend`: modular-monolith module root (`backend/<module>/{domain,application,infrastructure,interfaces}`). Empty of product modules in `#13`; architecture fixtures live under `tests/architecture/fixtures/`.
 - `tests`, `evals`, `performance`, `infra`: canonical top-level areas.
@@ -83,16 +83,7 @@ pnpm check
 
 `pnpm build` builds canonical TypeScript workspaces. It excludes `@controlpyme/web` because the Next.js app remains a transitional runtime until `#17`. Use `pnpm web:build` for that legacy build.
 
-Python runtime checks from the root:
-
-```bash
-pnpm python:lint
-pnpm python:format:check
-pnpm python:typecheck
-pnpm python:test
-```
-
-These baseline checks do not require Docker, database, or external provider credentials. Redis is not part of the MVP.
+These baseline checks do not require Docker, database, or external provider credentials. Redis is not part of the MVP. There is no remaining Python worker runtime.
 
 ### Local Services
 
@@ -149,29 +140,29 @@ pnpm --filter @controlpyme/api start
 
 Startup parses `@controlpyme/config` before listening and uses `@controlpyme/observability` in disabled/no-op mode by default. Invalid config fails before the process accepts traffic. Local/test does not require PostgreSQL, AWS, WorkOS, OpenAI, Meta, or Sentry credentials.
 
-FastAPI is no longer the API runtime. The Python worker remains until `#16`.
+FastAPI is no longer the API runtime.
 
 ### Worker
 
-Install the worker app dependencies from `apps/worker`:
+The worker is a TypeScript NestJS 12 application context. It does not open an HTTP port and does not consume SQS or run jobs yet.
 
 ```bash
-cd apps/worker
-python -m venv .venv
-source .venv/bin/activate
-pip install -e ".[dev]"
+pnpm --filter @controlpyme/worker test
+pnpm --filter @controlpyme/worker smoke
+pnpm --filter @controlpyme/worker start
 ```
 
-Run worker quality checks from `apps/worker` after dependencies are installed:
+`smoke` starts the process, reaches technical ready, shuts down, and exits 0. `start` stays alive until SIGTERM/SIGINT.
+
+### Scheduler
+
+The scheduler is the same NestJS 12 application-context pattern. It does not implement cron, due-work queries, leases, or financial dates.
 
 ```bash
-pytest
-ruff check .
-ruff format --check .
-mypy .
+pnpm --filter @controlpyme/scheduler test
+pnpm --filter @controlpyme/scheduler smoke
+pnpm --filter @controlpyme/scheduler start
 ```
-
-This Python worker is transitional until `#16`.
 
 ### Provider Credentials
 

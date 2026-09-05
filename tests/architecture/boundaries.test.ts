@@ -14,7 +14,7 @@ const fixtures = join(repoRoot, "tests/architecture/fixtures");
 const productionGraph = [...productionTypeScriptRoots];
 
 describe("canonical dependency graph", () => {
-  it("allows production packages, the scheduler shell, and the API shell", () => {
+  it("allows production packages and the API, worker, and scheduler shells", () => {
     const result = cruisePaths(productionGraph);
     expect(expandTypeScriptFiles(productionGraph).length).toBeGreaterThan(0);
     expect(result.violations, result.output).toEqual([]);

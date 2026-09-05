@@ -13,6 +13,7 @@ const productionRoots = [
   "packages/observability",
   "apps/scheduler",
   "apps/api",
+  "apps/worker",
 ];
 
 const files = [
