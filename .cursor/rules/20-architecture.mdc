@@ -8,6 +8,9 @@ alwaysApply: false
 
 - CPY-BASE-13 v0.1 (`D-ARCH-001…417`) is the architecture authority. Existing repository structure is not authority when it conflicts with BASE-13.
 - Target MVP is a modular monolith with Interfaces -> Application -> Domain and Infrastructure implementing ports.
+- Canonical packages are `@controlpyme/contracts`, `@controlpyme/shared-kernel`, `@controlpyme/config`, and `@controlpyme/observability`. Import them only through public `exports`.
+- `packages/shared` is LEGACY/TRANSITIONAL for `apps/web` until `#17`. Do not add new canonical dependencies on `@controlpyme/shared`.
+- Architecture dependency rules live in `dependency-cruiser.cjs` (D-ARCH-400). Do not bypass them by moving code into `shared-kernel`.
 - Module ownership follows semantic authority, not screens. Do not import another module's private repositories/internals to complete a slice.
 - PostgreSQL is the transactional authority; projections/caches/search are reconstructible and never validate financial Commands as sole authority.
 - `workspace_id`, tenant-safe relations, `TenantDbContext` and RLS are mandatory for tenant-owned data.

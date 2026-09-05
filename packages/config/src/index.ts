@@ -1,6 +1,9 @@
 /**
- * Layout shell created by EP-14-002 / #12.
- * Config package shell. Runtime config implementation belongs to #14.
- * No product, financial, persistence, or provider behavior.
+ * Public entrypoint for @controlpyme/config.
+ * Ownership: platform. Runtime validation and env contracts belong to #14.
  */
-export {};
+export const configPackage = {
+  name: "@controlpyme/config",
+  ownership: "platform",
+  runtime: "deferred-to-issue-14",
+} as const;

@@ -39,10 +39,15 @@ requirements:
     vertical_slices: []
     implementation:
       modules: [platform]
+      issue: "#13"
     verification:
       - type: architecture-test
-        ref: planned/modular-monolith-boundaries
-    status: PLANNED
+        ref: backend/README.md
+      - type: architecture-test
+        ref: dependency-cruiser.cjs
+      - type: architecture-test
+        ref: tests/architecture/boundaries.test.ts
+    status: COVERED
 
   - id: D-ARCH-004
     source: CPY-BASE-13
@@ -52,10 +57,21 @@ requirements:
     vertical_slices: []
     implementation:
       modules: [platform]
+      issue: "#13"
     verification:
       - type: architecture-test
-        ref: planned/layer-dependency-rules
-    status: PLANNED
+        ref: dependency-cruiser.cjs
+      - type: architecture-test
+        ref: tests/architecture/fixtures/valid-module
+      - type: architecture-test
+        ref: tests/architecture/fixtures/invalid-domain-infrastructure
+      - type: architecture-test
+        ref: tests/architecture/fixtures/invalid-domain-framework
+      - type: architecture-test
+        ref: tests/architecture/fixtures/invalid-domain-provider
+      - type: architecture-test
+        ref: tests/architecture/boundaries.test.ts
+    status: COVERED
 
   - id: D-ARCH-005
     source: CPY-BASE-13
@@ -65,10 +81,13 @@ requirements:
     vertical_slices: []
     implementation:
       modules: [shared-kernel, platform]
+      issue: "#13"
     verification:
       - type: architecture-test
-        ref: planned/shared-kernel-guardrails
-    status: PLANNED
+        ref: packages/shared-kernel/src/index.ts
+      - type: architecture-test
+        ref: tests/architecture/boundaries.test.ts
+    status: COVERED
 
   - id: D-ARCH-036
     source: CPY-BASE-13
@@ -439,10 +458,17 @@ requirements:
     vertical_slices: []
     implementation:
       modules: [platform]
+      issue: "#13"
     verification:
       - type: architecture-test
-        ref: planned/module-dependency-tests
-    status: PLANNED
+        ref: dependency-cruiser.cjs
+      - type: architecture-test
+        ref: tests/architecture/boundaries.test.ts
+      - type: architecture-test
+        ref: tests/architecture/fixtures/invalid-cross-module
+      - type: ci-gate
+        ref: package.json#architecture
+    status: COVERED
 
   - id: D-ARCH-404
     source: CPY-BASE-13

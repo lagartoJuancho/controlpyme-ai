@@ -29,7 +29,7 @@ pnpm test
 pnpm build
 ```
 
-Root scripts compose Turbo JS/TS tasks with transitional Python checks. Use `pnpm lint:js`, `pnpm typecheck:js`, and `pnpm test:js` when you only need the canonical JS/TS graph.
+Root scripts compose Turbo JS/TS tasks with transitional Python checks. Use `pnpm lint:js`, `pnpm typecheck:js`, and `pnpm test:js` when you only need the canonical JS/TS graph. `pnpm architecture` runs the D-ARCH-400 dependency-cruiser gate on production packages.
 
 A Node major other than 24 is rejected by `engines`, `.npmrc` `engine-strict`, and CI.
 
@@ -39,10 +39,10 @@ A Node major other than 24 is rejected by `engines`, `.npmrc` `engine-strict`, a
 - `apps/api`: LEGACY/TRANSITIONAL FastAPI app until `#15`.
 - `apps/worker`: LEGACY/TRANSITIONAL Python worker until `#16`.
 - `apps/scheduler`: TypeScript scheduler shell; runtime belongs to `#16`.
-- `packages/contracts`, `packages/shared-kernel`: layout shells; real boundaries belong to `#13`.
-- `packages/config`, `packages/observability`: layout shells; runtime belongs to `#14`.
-- `packages/shared`: LEGACY/TRANSITIONAL shared package until `#13`.
-- `backend`, `tests`, `evals`, `performance`, `infra`: canonical top-level areas. Empty of product logic in `#12`.
+- `packages/contracts`, `packages/shared-kernel`, `packages/config`, `packages/observability`: canonical package boundaries from `#13`. Import only through public `exports`. Config/observability runtime belongs to `#14`.
+- `packages/shared`: LEGACY/TRANSITIONAL. Temporary consumer: `apps/web` until `#17`. Not architecture authority.
+- `backend`: modular-monolith module root (`backend/<module>/{domain,application,infrastructure,interfaces}`). Empty of product modules in `#13`; architecture fixtures live under `tests/architecture/fixtures/`.
+- `tests`, `evals`, `performance`, `infra`: canonical top-level areas.
 
 ## Development Commands
 

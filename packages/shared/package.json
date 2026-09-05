@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "LEGACY/TRANSITIONAL shared package. Canonical packages are contracts/shared-kernel/config/observability; replacement ownership is #13/#14. Not architecture authority.",
+  "description": "LEGACY/TRANSITIONAL. Not architecture authority. Temporary consumer: apps/web only until #17. Do not add canonical dependencies.",
   "exports": {
     ".": "./src/index.ts"
   },

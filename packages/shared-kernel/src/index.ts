@@ -1,6 +1,11 @@
 /**
- * Layout shell created by EP-14-002 / #12.
- * Shared kernel package shell. Neutral primitives belong to #13; do not dump unrelated code here.
- * No product, financial, persistence, or provider behavior.
+ * Public entrypoint for @controlpyme/shared-kernel.
+ * Ownership: platform. Shared Kernel stays minimum (D-ARCH-005).
+ * Money, WorkspaceContext, IVA, Commission, Allocation, Cash, Forecast,
+ * documents, review policy, AI extraction and business Audit are not implemented here.
  */
-export {};
+export const sharedKernelPackage = {
+  name: "@controlpyme/shared-kernel",
+  ownership: "platform",
+  policy: "minimum",
+} as const;

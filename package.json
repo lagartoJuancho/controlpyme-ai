@@ -15,8 +15,9 @@
     "lint:js": "turbo run lint",
     "typecheck": "turbo run typecheck && pnpm python:typecheck",
     "typecheck:js": "turbo run typecheck",
-    "test": "vitest run && turbo run test && pnpm python:test",
-    "test:js": "vitest run && turbo run test",
+    "test": "vitest run && turbo run test && pnpm python:test && pnpm architecture",
+    "test:js": "vitest run && turbo run test && pnpm architecture",
+    "architecture": "node ./scripts/architecture.mjs",
     "build": "turbo run build --filter=!@controlpyme/web",
     "check": "pnpm format && pnpm lint && pnpm typecheck && pnpm test && pnpm build",
     "web:dev": "pnpm --filter @controlpyme/web dev",
@@ -38,6 +39,11 @@
     "python:test": "pnpm api:test && pnpm worker:test"
   },
   "devDependencies": {
+    "@controlpyme/config": "workspace:*",
+    "@controlpyme/contracts": "workspace:*",
+    "@controlpyme/observability": "workspace:*",
+    "@controlpyme/shared-kernel": "workspace:*",
+    "dependency-cruiser": "17.3.5",
     "prettier": "catalog:",
     "turbo": "2.10.12",
     "typescript": "catalog:",
