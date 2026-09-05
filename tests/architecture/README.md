@@ -13,3 +13,4 @@ Negative fixtures are not product modules. A negative case PASSES when dependenc
 | `fixtures/invalid-domain-provider`       | `no-domain-to-external-provider` |
 | `fixtures/invalid-deep-import`           | `no-package-deep-imports`        |
 | `fixtures/invalid-legacy-shared`         | `no-canonical-legacy-shared`     |
+| `fixtures/invalid-domain-observability`  | `no-domain-to-observability`     |

@@ -39,7 +39,7 @@ A Node major other than 24 is rejected by `engines`, `.npmrc` `engine-strict`, a
 - `apps/api`: LEGACY/TRANSITIONAL FastAPI app until `#15`.
 - `apps/worker`: LEGACY/TRANSITIONAL Python worker until `#16`.
 - `apps/scheduler`: TypeScript scheduler shell; runtime belongs to `#16`.
-- `packages/contracts`, `packages/shared-kernel`, `packages/config`, `packages/observability`: canonical package boundaries from `#13`. Import only through public `exports`. Config/observability runtime belongs to `#14`.
+- `packages/contracts`, `packages/shared-kernel`, `packages/config`, `packages/observability`: canonical packages. Import only through public `exports`. Config is Zod-validated runtime env; observability is OpenTelemetry. Runtime of API/worker/web belongs to later issues.
 - `packages/shared`: LEGACY/TRANSITIONAL. Temporary consumer: `apps/web` until `#17`. Not architecture authority.
 - `backend`: modular-monolith module root (`backend/<module>/{domain,application,infrastructure,interfaces}`). Empty of product modules in `#13`; architecture fixtures live under `tests/architecture/fixtures/`.
 - `tests`, `evals`, `performance`, `infra`: canonical top-level areas.
@@ -92,16 +92,20 @@ pnpm python:typecheck
 pnpm python:test
 ```
 
-These baseline checks do not require Docker, database, Redis, or external provider credentials.
+These baseline checks do not require Docker, database, or external provider credentials. Redis is not part of the MVP.
 
 ### Local Services
 
-PostgreSQL and Redis run locally through Docker Compose for development only. Redis is a leftover of the previous bootstrap and is not an MVP architecture dependency. These services are not production infrastructure.
+Local development uses PostgreSQL 18 through Docker Compose. Redis is not an MVP dependency (D-ARCH-347) and is not started.
 
-Start local services:
+Copy `.env.example` if you need a local env file. It contains no production secrets. `packages/config` validates `local` / `test` / `staging` / `production` and treats secret ids as `SecretReference` values, not credentials. Financial configuration is a separate surface and is not loaded from this file.
+
+Technical telemetry (OpenTelemetry logs/metrics/traces/errors) is not Financial Audit.
+
+Start local PostgreSQL 18:
 
 ```bash
-docker compose up -d postgres redis
+docker compose up -d postgres
 ```
 
 Inspect service status:
@@ -113,7 +117,7 @@ docker compose ps
 Follow service logs:
 
 ```bash
-docker compose logs -f postgres redis
+docker compose logs -f postgres
 ```
 
 Stop local services:
@@ -122,10 +126,17 @@ Stop local services:
 docker compose down
 ```
 
+Isolated smoke (does not reuse a developer stack):
+
+```bash
+node ./scripts/postgres-smoke.mjs
+```
+
 Local ports:
 
 - PostgreSQL: `localhost:5432`
-- Redis: `localhost:6379`
+
+Local credentials in Compose (`controlpyme` / `controlpyme`) are dummy development values only. Production secrets are not stored in the repo.
 
 ### API
 
@@ -173,7 +184,7 @@ This Python worker is transitional until `#16`.
 
 ### Provider Credentials
 
-Current bootstrap commands do not require Clerk, Railway, Vercel, R2, Mistral, Gemini, WhatsApp, database, or Redis credentials.
+Current bootstrap commands do not require Clerk, Railway, Vercel, R2, Mistral, Gemini, WhatsApp, or production database credentials. Local/test config is valid without productive secrets.
 
 When provider integrations are introduced, missing credentials should fail locally with explicit setup instructions or use documented mock/sandbox behavior. Do not silently call production services from local development commands.
 

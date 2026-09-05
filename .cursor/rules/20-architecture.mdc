@@ -18,6 +18,9 @@ alwaysApply: false
 - Money uses minor integer units; rates use exact decimal; no floating-point financial values.
 - Material Commands require authorization, transaction, locking/concurrency, idempotency, required Audit and Outbox in the committed unit where applicable.
 - Financial Audit is not technical logging. Audit material is append-oriented and causal.
+- `@controlpyme/observability` is OpenTelemetry/logs/metrics/traces/errors only. Do not model AuditEvent there.
+- `@controlpyme/config` validates non-secret env with Zod and stores secret ids as references. Do not put production secrets in `.env.example`.
+- Redis is not part of the MVP. Do not add redis/ioredis/bullmq/RQ as a canonical runtime dependency.
 - AI, WhatsApp and imports are adapters/peripheral capabilities; they do not gain financial write authority.
 - Do not retain legacy frameworks/providers merely because they already exist when EP-14-002 explicitly rebaselines them to BASE-13.
 - A durable architecture choice not fixed by baseline may require ADR; a structural baseline change must stop and be escalated.
