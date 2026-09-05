@@ -45,6 +45,7 @@ describe("runtime config", () => {
     expect(config.errorTracking.mode).toBe("disabled");
     expect(config.financial.loaded).toBe(false);
     expect(config.postgres).toBeUndefined();
+    expect(config.http).toEqual({ host: "127.0.0.1", port: 3001 });
   });
 
   it.each(appEnvironments)("accepts environment %s", (environment) => {
@@ -135,5 +136,23 @@ describe("runtime config", () => {
         REDIS_URL: "redis://localhost:6379/0",
       }),
     ).toThrow(/REDIS_URL is not accepted/);
+  });
+
+  it("accepts HTTP_PORT 0 for ephemeral test listeners", () => {
+    const config = parseRuntimeConfig({
+      ...validLocal,
+      HTTP_HOST: "127.0.0.1",
+      HTTP_PORT: "0",
+    });
+    expect(config.http).toEqual({ host: "127.0.0.1", port: 0 });
+  });
+
+  it("fails closed for an invalid HTTP port", () => {
+    expect(() =>
+      parseRuntimeConfig({
+        ...validLocal,
+        HTTP_PORT: "not-a-port",
+      }),
+    ).toThrow(/HTTP_PORT/);
   });
 });

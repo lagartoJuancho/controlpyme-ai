@@ -71,6 +71,7 @@ describe("TypeScript strict base", () => {
 
   it("is consumed by canonical TypeScript shells", () => {
     for (const relativePath of [
+      "apps/api/tsconfig.json",
       "apps/scheduler/tsconfig.json",
       "packages/contracts/tsconfig.json",
       "packages/shared-kernel/tsconfig.json",
@@ -88,5 +89,20 @@ describe("Turborepo tasks", () => {
     const turbo = readJson("turbo.json");
     const tasks = turbo.tasks as Record<string, unknown>;
     expect(Object.keys(tasks).sort()).toEqual(["build", "format", "lint", "test", "typecheck"]);
+  });
+});
+
+describe("API TypeScript shell", () => {
+  it("replaces FastAPI with a NestJS workspace and leaves the worker Python runtime", () => {
+    expect(existsSync(join(repoRoot, "apps/api/package.json"))).toBe(true);
+    expect(existsSync(join(repoRoot, "apps/api/pyproject.toml"))).toBe(false);
+    expect(existsSync(join(repoRoot, "apps/worker/pyproject.toml"))).toBe(true);
+    const pkg = readJson("apps/api/package.json");
+    const dependencies = pkg.dependencies as Record<string, string>;
+    expect(pkg.name).toBe("@controlpyme/api");
+    expect(dependencies["@nestjs/core"]).toBe("catalog:");
+    expect(dependencies["@nestjs/platform-fastify"]).toBe("catalog:");
+    expect(dependencies["@nestjs/platform-express"]).toBeUndefined();
+    expect(readFileSync(join(repoRoot, "pnpm-workspace.yaml"), "utf8")).toContain('"apps/api"');
   });
 });

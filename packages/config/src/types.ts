@@ -20,6 +20,11 @@ export type PostgresRuntimeConfig = {
   readonly password: import("./secret-reference.js").SecretReference;
 };
 
+export type HttpRuntimeConfig = {
+  readonly host: string;
+  readonly port: number;
+};
+
 export type RuntimeConfig = {
   readonly environment: AppEnvironment;
   readonly serviceName: string;
@@ -31,6 +36,7 @@ export type RuntimeConfig = {
   readonly errorTracking: {
     readonly mode: ErrorTrackingMode;
   };
+  readonly http: HttpRuntimeConfig;
   readonly postgres?: PostgresRuntimeConfig;
   readonly financial: import("./financial-config.js").FinancialRuntimeConfig;
 };

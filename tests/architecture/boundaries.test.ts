@@ -14,7 +14,7 @@ const fixtures = join(repoRoot, "tests/architecture/fixtures");
 const productionGraph = [...productionTypeScriptRoots];
 
 describe("canonical dependency graph", () => {
-  it("allows production packages and the scheduler shell", () => {
+  it("allows production packages, the scheduler shell, and the API shell", () => {
     const result = cruisePaths(productionGraph);
     expect(expandTypeScriptFiles(productionGraph).length).toBeGreaterThan(0);
     expect(result.violations, result.output).toEqual([]);
@@ -64,6 +64,12 @@ describe("negative architecture fixtures", () => {
     const result = cruisePaths([join(fixtures, "invalid-domain-observability")]);
     expect(result.ok).toBe(false);
     expect(violationNames(result)).toContain("no-domain-to-observability");
+  });
+
+  it("rejects Domain importing runtime config", () => {
+    const result = cruisePaths([join(fixtures, "invalid-domain-config")]);
+    expect(result.ok).toBe(false);
+    expect(violationNames(result)).toContain("no-domain-to-config");
   });
 
   it("rejects new canonical use of the legacy shared package", () => {

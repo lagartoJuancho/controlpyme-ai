@@ -2,7 +2,7 @@
 
 ControlPyme AI is a web system for Argentine pyme owners to send business evidence through WhatsApp or manual upload and get daily financial visibility without relying on Excel.
 
-The closed baseline **CPY-BASE-01…14 v0.1** is architecture and execution authority. Inherited bootstrap code (Next.js, FastAPI, Python worker, Clerk, Redis, npm) is current-state evidence, not the target stack.
+The closed baseline **CPY-BASE-01…14 v0.1** is architecture and execution authority. Inherited bootstrap code (Next.js, Python worker, Clerk, Redis, npm) is current-state evidence, not the target stack. FastAPI is not the API runtime.
 
 ## Canonical toolchain
 
@@ -36,10 +36,10 @@ A Node major other than 24 is rejected by `engines`, `.npmrc` `engine-strict`, a
 ## Canonical layout
 
 - `apps/web`: LEGACY/TRANSITIONAL Next.js app until `#17`.
-- `apps/api`: LEGACY/TRANSITIONAL FastAPI app until `#15`.
+- `apps/api`: canonical NestJS 12 + Fastify API shell (`cpy-api`). Technical `/health` and `/ready` only; no product `/api/v1` yet.
 - `apps/worker`: LEGACY/TRANSITIONAL Python worker until `#16`.
 - `apps/scheduler`: TypeScript scheduler shell; runtime belongs to `#16`.
-- `packages/contracts`, `packages/shared-kernel`, `packages/config`, `packages/observability`: canonical packages. Import only through public `exports`. Config is Zod-validated runtime env; observability is OpenTelemetry. Runtime of API/worker/web belongs to later issues.
+- `packages/contracts`, `packages/shared-kernel`, `packages/config`, `packages/observability`: canonical packages. Import only through public `exports`. Config is Zod-validated runtime env; observability is OpenTelemetry. The API shell consumes config and observability; worker/web runtimes belong to later issues.
 - `packages/shared`: LEGACY/TRANSITIONAL. Temporary consumer: `apps/web` until `#17`. Not architecture authority.
 - `backend`: modular-monolith module root (`backend/<module>/{domain,application,infrastructure,interfaces}`). Empty of product modules in `#13`; architecture fixtures live under `tests/architecture/fixtures/`.
 - `tests`, `evals`, `performance`, `infra`: canonical top-level areas.
@@ -140,25 +140,16 @@ Local credentials in Compose (`controlpyme` / `controlpyme`) are dummy developme
 
 ### API
 
-Install the API app dependencies from `apps/api`:
+The API is a TypeScript workspace: Node 24, NestJS 12, Fastify. Express is not the HTTP adapter.
 
 ```bash
-cd apps/api
-python -m venv .venv
-source .venv/bin/activate
-pip install -e ".[dev]"
+pnpm --filter @controlpyme/api test
+pnpm --filter @controlpyme/api start
 ```
 
-Run API quality checks from `apps/api` after dependencies are installed:
+Startup parses `@controlpyme/config` before listening and uses `@controlpyme/observability` in disabled/no-op mode by default. Invalid config fails before the process accepts traffic. Local/test does not require PostgreSQL, AWS, WorkOS, OpenAI, Meta, or Sentry credentials.
 
-```bash
-pytest
-ruff check .
-ruff format --check .
-mypy .
-```
-
-This FastAPI runtime is transitional until `#15`.
+FastAPI is no longer the API runtime. The Python worker remains until `#16`.
 
 ### Worker
 

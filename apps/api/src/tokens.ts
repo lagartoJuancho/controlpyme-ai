@@ -1,0 +1,2 @@
+export const RUNTIME_CONFIG = Symbol("RUNTIME_CONFIG");
+export const OBSERVABILITY_RUNTIME = Symbol("OBSERVABILITY_RUNTIME");

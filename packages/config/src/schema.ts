@@ -12,6 +12,8 @@ export const envInputSchema = z.object({
   TELEMETRY_MODE: z.enum(telemetryModes).optional(),
   ERROR_TRACKING_MODE: z.enum(errorTrackingModes).optional(),
   OTEL_EXPORTER_OTLP_ENDPOINT: z.string().url().optional(),
+  HTTP_HOST: z.string().min(1).optional(),
+  HTTP_PORT: z.string().optional(),
   POSTGRES_HOST: z.string().min(1).optional(),
   POSTGRES_PORT: z.string().optional(),
   POSTGRES_DB: z.string().min(1).optional(),
