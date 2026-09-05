@@ -19,6 +19,12 @@ export {
   type ReadinessResult,
 } from "./health.js";
 export {
+  createProcessLifecycle,
+  processPhases,
+  type ProcessLifecycle,
+  type ProcessPhase,
+} from "./process-lifecycle.js";
+export {
   observabilityModes,
   platformHealthChecks,
   platformReadiness,

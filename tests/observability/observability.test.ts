@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
   createDisabledErrorTracker,
+  createProcessLifecycle,
   evaluateReadiness,
   observabilityPackage,
   startObservability,
@@ -79,5 +80,20 @@ describe("observability foundation", () => {
     ]);
     expect(readiness.ready).toBe(true);
     expect(JSON.stringify(readiness)).not.toMatch(/Cash|Sale|AuditEvent|Receivable/i);
+  });
+
+  it("tracks technical process readiness without job or financial semantics", () => {
+    const lifecycle = createProcessLifecycle();
+    expect(lifecycle.phase).toBe("starting");
+    expect(lifecycle.ready).toBe(false);
+    lifecycle.markReady();
+    expect(lifecycle.ready).toBe(true);
+    lifecycle.beginShutdown();
+    expect(lifecycle.ready).toBe(false);
+    expect(lifecycle.phase).toBe("stopping");
+    lifecycle.markStopped();
+    expect(lifecycle.phase).toBe("stopped");
+    lifecycle.markReady();
+    expect(lifecycle.ready).toBe(false);
   });
 });

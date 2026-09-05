@@ -72,6 +72,7 @@ describe("TypeScript strict base", () => {
   it("is consumed by canonical TypeScript shells", () => {
     for (const relativePath of [
       "apps/api/tsconfig.json",
+      "apps/worker/tsconfig.json",
       "apps/scheduler/tsconfig.json",
       "packages/contracts/tsconfig.json",
       "packages/shared-kernel/tsconfig.json",
@@ -93,10 +94,9 @@ describe("Turborepo tasks", () => {
 });
 
 describe("API TypeScript shell", () => {
-  it("replaces FastAPI with a NestJS workspace and leaves the worker Python runtime", () => {
+  it("is a NestJS Fastify workspace without FastAPI", () => {
     expect(existsSync(join(repoRoot, "apps/api/package.json"))).toBe(true);
     expect(existsSync(join(repoRoot, "apps/api/pyproject.toml"))).toBe(false);
-    expect(existsSync(join(repoRoot, "apps/worker/pyproject.toml"))).toBe(true);
     const pkg = readJson("apps/api/package.json");
     const dependencies = pkg.dependencies as Record<string, string>;
     expect(pkg.name).toBe("@controlpyme/api");
@@ -104,5 +104,39 @@ describe("API TypeScript shell", () => {
     expect(dependencies["@nestjs/platform-fastify"]).toBe("catalog:");
     expect(dependencies["@nestjs/platform-express"]).toBeUndefined();
     expect(readFileSync(join(repoRoot, "pnpm-workspace.yaml"), "utf8")).toContain('"apps/api"');
+  });
+});
+
+describe("worker and scheduler TypeScript shells", () => {
+  it("replaces the Python worker and uses Nest application contexts without HTTP", () => {
+    expect(existsSync(join(repoRoot, "apps/worker/package.json"))).toBe(true);
+    expect(existsSync(join(repoRoot, "apps/worker/pyproject.toml"))).toBe(false);
+    expect(existsSync(join(repoRoot, "apps/scheduler/package.json"))).toBe(true);
+    const workspace = readFileSync(join(repoRoot, "pnpm-workspace.yaml"), "utf8");
+    expect(workspace).toContain('"apps/worker"');
+    expect(workspace).toContain('"apps/scheduler"');
+
+    for (const relativePath of ["apps/worker/package.json", "apps/scheduler/package.json"]) {
+      const pkg = readJson(relativePath);
+      const dependencies = pkg.dependencies as Record<string, string>;
+      expect(dependencies["@nestjs/core"]).toBe("catalog:");
+      expect(dependencies["@nestjs/common"]).toBe("catalog:");
+      expect(dependencies["@nestjs/platform-fastify"]).toBeUndefined();
+      expect(dependencies["@nestjs/platform-express"]).toBeUndefined();
+      expect(dependencies.fastify).toBeUndefined();
+      expect(dependencies.express).toBeUndefined();
+    }
+  });
+
+  it("does not introduce queues, Redis, or scheduler agenda semantics", () => {
+    const sources = [
+      "apps/worker/src/runtime.ts",
+      "apps/worker/src/worker.module.ts",
+      "apps/scheduler/src/runtime.ts",
+      "apps/scheduler/src/scheduler.module.ts",
+    ].map((path) => readFileSync(join(repoRoot, path), "utf8"));
+    for (const source of sources) {
+      expect(source).not.toMatch(/setInterval|SQS|BullMQ|Celery|ioredis|advisory.?lock|due-work/i);
+    }
   });
 });

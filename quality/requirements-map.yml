@@ -463,9 +463,13 @@ requirements:
         ref: .github/workflows/ci.yml
       - type: unit-test
         ref: apps/api/src/server.test.ts
+      - type: unit-test
+        ref: apps/worker/src/runtime.test.ts
+      - type: unit-test
+        ref: apps/scheduler/src/runtime.test.ts
     status: IMPLEMENTED_UNVERIFIED
     notes: >
-      API shell is TypeScript. Worker remains Python until #16; web remains Next.js until #17.
+      API, worker and scheduler shells are TypeScript. Web remains Next.js until #17.
       End-to-end TypeScript coverage is therefore still incomplete.
 
   - id: D-ARCH-327
@@ -475,17 +479,25 @@ requirements:
     epics: [EP-14-002]
     vertical_slices: []
     implementation:
-      modules: [api]
-      issue: "#15"
+      modules: [api, worker, scheduler]
+      issue: "#16"
     verification:
       - type: unit-test
         ref: apps/api/src/server.test.ts
+      - type: unit-test
+        ref: apps/worker/src/runtime.test.ts
+      - type: unit-test
+        ref: apps/scheduler/src/runtime.test.ts
       - type: ci-gate
         ref: apps/api/package.json
-    status: IMPLEMENTED_UNVERIFIED
+      - type: ci-gate
+        ref: apps/worker/package.json
+      - type: ci-gate
+        ref: apps/scheduler/package.json
+    status: COVERED
     notes: >
-      NestJS 12 organizes the API shell. Worker/scheduler Nest runtime remains #16.
-      Do not treat this ID as globally COVERED until those deployables exist.
+      NestJS 12 organizes API, worker and scheduler entrypoints. Domain remains
+      framework-independent. Web is React and is out of this ID.
 
   - id: D-ARCH-328
     source: CPY-BASE-13
@@ -515,17 +527,60 @@ requirements:
     epics: [EP-14-002]
     vertical_slices: []
     implementation:
-      modules: [api, infra]
-      issue: "#15"
+      modules: [api, worker, scheduler, infra]
+      issue: "#16"
     verification:
       - type: unit-test
         ref: apps/api/src/server.test.ts
+      - type: unit-test
+        ref: apps/worker/src/runtime.test.ts
+      - type: unit-test
+        ref: apps/scheduler/src/runtime.test.ts
       - type: ci-gate
         ref: planned/ecs-fargate
     status: IMPLEMENTED_UNVERIFIED
     notes: >
-      cpy-api exists as a Nest/Fastify process shell. ECS Fargate, cpy-worker and cpy-scheduler
-      deployables are not implemented.
+      cpy-api, cpy-worker and cpy-scheduler exist as process shells. ECS Fargate is not implemented.
+
+  - id: D-ARCH-303
+    source: CPY-BASE-13
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-002]
+    vertical_slices: []
+    implementation:
+      modules: [api, worker, scheduler]
+      issue: "#16"
+    verification:
+      - type: unit-test
+        ref: apps/worker/src/runtime.test.ts
+      - type: unit-test
+        ref: apps/scheduler/src/runtime.test.ts
+      - type: ci-gate
+        ref: planned/container-images
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      API/worker/scheduler are buildable and startable TypeScript processes. Container images
+      and deploy packaging are not implemented.
+
+  - id: D-ARCH-346
+    source: CPY-BASE-13
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-002]
+    vertical_slices: []
+    implementation:
+      modules: [scheduler]
+      issue: "#16"
+    verification:
+      - type: unit-test
+        ref: apps/scheduler/src/runtime.test.ts
+      - type: architecture-test
+        ref: apps/scheduler/README.md
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      Scheduler deployable shell exists. Due-work queries, advisory locks/leases and job
+      publication are not implemented.
 
   - id: D-ARCH-325
     source: CPY-BASE-13

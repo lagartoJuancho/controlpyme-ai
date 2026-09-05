@@ -29,7 +29,7 @@ module.exports = {
         "packages/shared is LEGACY/TRANSITIONAL for apps/web until #17. Canonical packages and backend must not depend on it. This is not a general allow-list for @controlpyme/shared.",
       severity: "error",
       from: {
-        path: "^(packages/(contracts|shared-kernel|config|observability)|apps/(scheduler|api)|backend|tests/architecture/fixtures/invalid-legacy-shared)/",
+        path: "^(packages/(contracts|shared-kernel|config|observability)|apps/(scheduler|api|worker)|backend|tests/architecture/fixtures/invalid-legacy-shared)/",
       },
       to: {
         path: "(^packages/shared/|node_modules/@controlpyme/shared|^@controlpyme/shared)",

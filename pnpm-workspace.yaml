@@ -1,6 +1,7 @@
 packages:
   - "apps/web"
   - "apps/api"
+  - "apps/worker"
   - "apps/scheduler"
   - "packages/*"
 
