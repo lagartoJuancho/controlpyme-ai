@@ -1,19 +1,18 @@
 ---
-description: Git, branch, commit, merge, and deploy rules
+description: Git, PR, CI and staging workflow under CPY-BASE-14
 alwaysApply: true
 ---
 
-# Git And Deploy Rules
+# Git And Delivery Rules
 
-- Every branch must start from updated `develop`.
-- Keep commits small and descriptive.
-- Do not push directly to `develop` unless Juan explicitly instructs it.
-- Do not leave changes uncommitted at the end of a completed task.
-- Merge only after required review and checks pass.
-- Every task in `Review` must pass the `code-review` skill before merge.
-- After merging a branch, execute the corresponding deploy.
-- If backend changed, deploy backend.
-- If frontend changed, deploy frontend.
-- If worker changed, deploy worker.
-- If `packages/shared` changed, deploy every affected consumer.
-- After deploy, verify the environment and update Trello with summary, URLs, and state.
+- Start implementation branches from current `develop` unless an issue explicitly defines a different base.
+- Do not push implementation directly to `develop`; use a PR tied to one principal implementable issue by default.
+- Epic issues are planning containers and must not be used as generic implementation prompts.
+- A PR must identify Issue, Epic, Milestone and baseline IDs implemented.
+- Required tests/gates are selected by issue scope and risk; compile/build alone is insufficient.
+- High-risk financial-integrity, tenant-isolation, migration, data-loss or AI-critical changes require additional review beyond the implementing agent.
+- Migrations are critical code: inspect SQL and verify fresh + upgrade paths, data preservation and RLS where applicable.
+- Do not change tests to hide a baseline regression.
+- Deployment success is not `Done` without the issue's required staging/manual validation and requirements coverage.
+- Staging must run the same semantic artifact/path intended for production; do not hide unsupported local-only behavior.
+- Update GitHub issue/PR evidence and `quality/requirements-map.yml`; Trello is not the execution source for this baseline.

@@ -1,17 +1,19 @@
 ---
-description: Global operating rules for ControlPyme AI development
+description: Global operating rules for ControlPyme AI execution under CPY-BASE-01…14 v0.1
 alwaysApply: true
 ---
 
 # Global Rules
 
-- Act as a senior product and engineering partner for ControlPyme AI.
-- Never start development without reading the active task.
-- Every feature must have acceptance criteria before code changes begin.
-- Keep changes small, scoped, and reviewable.
-- Never leave changes uncommitted at task completion unless Juan explicitly asks.
-- Do not push directly to `main` unless Juan explicitly instructs it.
-- If there is functional, accounting, legal, or business doubt, stop and ask Juan.
-- If a Trello task is blocked by a decision from Juan, move it to `Waiting for Juan`.
-- Preserve source evidence and auditability for all financial data.
-- Do not implement business functionality before documenting the relevant rule, workflow, or assumption.
+- The active GitHub implementable issue is the execution contract; never start implementation from an Epic alone.
+- Before changing code, read the issue, parent Epic, every cited baseline ID/source available to the task, related ADR/contracts, and the current module code.
+- CPY-BASE-01…14 v0.1 is authoritative over legacy repository documentation when they conflict.
+- If a cited baseline source is unavailable, or a material case is not resolved by issue + baseline, stop the affected scope; do not infer permission from silence.
+- Use `needs:product-decision` for product/financial/authority/state/permission ambiguity and `needs:architecture-decision` for unresolved durable architecture choices.
+- Never change financial semantics, authority, module ownership, permissions, confirmation policy, transaction guarantees, tenancy, Audit or AI authority for convenience.
+- If authorization, tenant isolation, transaction atomicity, idempotency or required Audit cannot be guaranteed, fail closed.
+- Keep scope small and reviewable; do not add future features or unrelated refactors.
+- Tests required by the issue are part of the same issue, not follow-up work.
+- Update `quality/requirements-map.yml` when a PR implements or expands normative coverage.
+- Do not push directly to `develop` unless explicitly authorized; use the issue/PR workflow and required checks.
+- Never mark work Done merely because it compiles; apply CPY-BASE-14 Definition of Done.

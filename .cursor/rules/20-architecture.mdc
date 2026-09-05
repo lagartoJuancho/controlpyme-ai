@@ -1,17 +1,20 @@
 ---
-description: Architecture boundaries for web, API, worker, and shared package
-globs: apps/**,packages/**,docs/architecture/**
+description: Architecture boundaries fixed by CPY-BASE-13 v0.1
+globs: apps/**,packages/**,backend/**,infra/**,docs/architecture/**
 alwaysApply: false
 ---
 
 # Architecture Rules
 
-- Follow `docs/architecture/ARCHITECTURE.md`.
-- `apps/web` owns user experience, dashboards, review queues, and configuration screens.
-- `apps/api` owns authenticated writes, validation, persistence, webhooks, and dashboard query endpoints.
-- `apps/worker` owns asynchronous extraction, classification, reconciliation proposals, and scheduled jobs.
-- `packages/shared` owns shared domain types, schemas, enums, and pure utilities.
-- Source items are immutable evidence; derived records must be traceable and auditable.
-- Background processing must be idempotent.
-- Avoid hidden business rules in prompts, UI copy, or one-off scripts.
-- Do not introduce new infrastructure or frameworks without a documented technical decision.
+- CPY-BASE-13 v0.1 (`D-ARCH-001…417`) is the architecture authority. Existing repository structure is not authority when it conflicts with BASE-13.
+- Target MVP is a modular monolith with Interfaces -> Application -> Domain and Infrastructure implementing ports.
+- Module ownership follows semantic authority, not screens. Do not import another module's private repositories/internals to complete a slice.
+- PostgreSQL is the transactional authority; projections/caches/search are reconstructible and never validate financial Commands as sole authority.
+- `workspace_id`, tenant-safe relations, `TenantDbContext` and RLS are mandatory for tenant-owned data.
+- Only Treasury creates `CashMovement`.
+- Money uses minor integer units; rates use exact decimal; no floating-point financial values.
+- Material Commands require authorization, transaction, locking/concurrency, idempotency, required Audit and Outbox in the committed unit where applicable.
+- Financial Audit is not technical logging. Audit material is append-oriented and causal.
+- AI, WhatsApp and imports are adapters/peripheral capabilities; they do not gain financial write authority.
+- Do not retain legacy frameworks/providers merely because they already exist when EP-14-002 explicitly rebaselines them to BASE-13.
+- A durable architecture choice not fixed by baseline may require ADR; a structural baseline change must stop and be escalated.

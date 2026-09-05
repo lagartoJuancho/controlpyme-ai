@@ -1,0 +1,10 @@
+# ControlPyme AI — initial ownership for M0 bootstrap
+# Refine to teams/areas when additional maintainers are introduced.
+
+* @lagartoJuancho
+
+# High-risk governance and financial traceability
+/.github/ @lagartoJuancho
+/quality/ @lagartoJuancho
+/docs/governance/ @lagartoJuancho
+/.cursor/ @lagartoJuancho

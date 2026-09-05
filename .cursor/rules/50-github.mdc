@@ -1,0 +1,16 @@
+---
+description: GitHub backlog and status rules for CPY-BASE-14 execution
+alwaysApply: true
+---
+
+# GitHub Backlog Rules
+
+- GitHub hierarchy is MVP -> Milestone -> Epic issue -> implementable issue -> PR.
+- Only implementable issues that satisfy CPY-BASE-14 Definition of Ready may be handed to an implementation agent.
+- Workflow status is Draft -> Ready -> In Progress -> In Review -> Done, with Blocked/decision-required states when applicable.
+- Do not create or implement speculative child issues far ahead of the active milestone; refine approximately one milestone ahead.
+- Use stable baseline IDs in issues and PRs; never create one label per baseline ID.
+- Keep dependencies explicit (`Blocked by` / `Blocks`) and do not mark an issue Ready while a hard dependency is unresolved.
+- If implementation discovers a product/financial ambiguity, use `needs:product-decision`; for unresolved durable architecture use `needs:architecture-decision`.
+- Do not silently continue after an escalation label is required.
+- An issue reaches Done only after its DoD evidence is present on the issue/PR and required checks pass.
