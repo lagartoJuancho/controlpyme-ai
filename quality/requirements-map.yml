@@ -89,6 +89,119 @@ requirements:
         ref: tests/architecture/boundaries.test.ts
     status: COVERED
 
+  - id: D-ARCH-300
+    source: CPY-BASE-13
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-002]
+    vertical_slices: []
+    implementation:
+      modules: [platform]
+      issue: "#14"
+    verification:
+      - type: unit-test
+        ref: tests/config/runtime-config.test.ts
+      - type: architecture-test
+        ref: packages/config/src/types.ts
+    status: COVERED
+
+  - id: D-ARCH-301
+    source: CPY-BASE-13
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-002]
+    vertical_slices: []
+    implementation:
+      modules: [platform]
+    verification:
+      - type: staging-smoke
+        ref: planned/staging-semantic-replica
+    status: PLANNED
+
+  - id: D-ARCH-314
+    source: CPY-BASE-13
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-002]
+    vertical_slices: []
+    implementation:
+      modules: [platform]
+      issue: "#14"
+    verification:
+      - type: unit-test
+        ref: tests/config/runtime-config.test.ts
+      - type: architecture-test
+        ref: packages/config/src/financial-config.ts
+      - type: architecture-test
+        ref: packages/config/src/secret-reference.ts
+    status: IMPLEMENTED_UNVERIFIED
+
+  - id: D-ARCH-329
+    source: CPY-BASE-13
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-002]
+    vertical_slices: []
+    implementation:
+      modules: [platform]
+      issue: "#14"
+    verification:
+      - type: unit-test
+        ref: tests/config/runtime-config.test.ts
+      - type: architecture-test
+        ref: packages/config/src/schema.ts
+    status: IMPLEMENTED_UNVERIFIED
+
+  - id: D-ARCH-347
+    source: CPY-BASE-13
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-002]
+    vertical_slices: []
+    implementation:
+      modules: [platform]
+      issue: "#14"
+    verification:
+      - type: unit-test
+        ref: tests/environment/redis-guard.test.ts
+      - type: ci-gate
+        ref: compose.yaml
+    status: COVERED
+
+  - id: D-ARCH-358
+    source: CPY-BASE-13
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-002]
+    vertical_slices: []
+    implementation:
+      modules: [platform]
+      issue: "#14"
+    verification:
+      - type: unit-test
+        ref: tests/config/runtime-config.test.ts
+      - type: architecture-test
+        ref: packages/config/src/secret-reference.ts
+    status: IMPLEMENTED_UNVERIFIED
+
+  - id: D-ARCH-359
+    source: CPY-BASE-13
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-002]
+    vertical_slices: []
+    implementation:
+      modules: [platform]
+      issue: "#14"
+    verification:
+      - type: unit-test
+        ref: tests/observability/observability.test.ts
+      - type: architecture-test
+        ref: packages/observability/src/start.ts
+      - type: architecture-test
+        ref: tests/architecture/fixtures/invalid-domain-observability
+    status: IMPLEMENTED_UNVERIFIED
+
   - id: D-ARCH-036
     source: CPY-BASE-13
     criticality: CRITICAL
@@ -396,6 +509,10 @@ requirements:
     verification:
       - type: migration-test
         ref: planned/postgresql-18
+      - type: compose-smoke
+        ref: compose.yaml
+      - type: compose-smoke
+        ref: scripts/postgres-smoke.mjs
     status: PLANNED
 
   - id: D-ARCH-336

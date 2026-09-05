@@ -93,6 +93,18 @@ module.exports = {
       },
     },
     {
+      name: "no-domain-to-observability",
+      comment:
+        "D-ARCH-004 / D-ARCH-359: Domain must not import technical observability. Telemetry is not Financial Audit.",
+      severity: "error",
+      from: {
+        path: "(?:^backend/|tests/architecture/fixtures/[^/]+/backend/)[^/]+/domain/",
+      },
+      to: {
+        path: "(^packages/observability/|node_modules/@controlpyme/observability|^@controlpyme/observability)",
+      },
+    },
+    {
       name: "no-domain-to-external-provider",
       comment:
         "D-ARCH-004: Domain must not import AWS, DB/ORM, queues, storage, or external providers.",

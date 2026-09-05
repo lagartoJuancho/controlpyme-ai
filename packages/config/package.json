@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Config package boundary. Runtime Zod/env implementation belongs to #14.",
+  "description": "Runtime configuration. Zod validates non-secret env and secret references. Ownership: platform.",
   "exports": {
     ".": {
       "types": "./src/index.ts",
@@ -21,5 +21,8 @@
   "devDependencies": {
     "prettier": "catalog:",
     "typescript": "catalog:"
+  },
+  "dependencies": {
+    "zod": "catalog:"
   }
 }

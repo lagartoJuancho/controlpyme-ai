@@ -1,9 +1,32 @@
 /**
  * Public entrypoint for @controlpyme/config.
- * Ownership: platform. Runtime validation and env contracts belong to #14.
+ * Ownership: platform. Runtime Zod validation for local/test/staging/production.
+ * Parse/load is explicit; importing this module does not read process.env.
  */
 export const configPackage = {
   name: "@controlpyme/config",
   ownership: "platform",
-  runtime: "deferred-to-issue-14",
+  runtime: "zod",
 } as const;
+
+export { financialRuntimeConfig, type FinancialRuntimeConfig } from "./financial-config.js";
+export { loadRuntimeConfig, parseRuntimeConfig } from "./parse.js";
+export {
+  createSecretReference,
+  isSecretReference,
+  type SecretReference,
+} from "./secret-reference.js";
+export {
+  appEnvironments,
+  ConfigValidationError,
+  errorTrackingModes,
+  logLevels,
+  telemetryModes,
+  type AppEnvironment,
+  type EnvSource,
+  type ErrorTrackingMode,
+  type LogLevel,
+  type PostgresRuntimeConfig,
+  type RuntimeConfig,
+  type TelemetryMode,
+} from "./types.js";

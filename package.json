@@ -18,6 +18,7 @@
     "test": "vitest run && turbo run test && pnpm python:test && pnpm architecture",
     "test:js": "vitest run && turbo run test && pnpm architecture",
     "architecture": "node ./scripts/architecture.mjs",
+    "postgres:smoke": "node ./scripts/postgres-smoke.mjs",
     "build": "turbo run build --filter=!@controlpyme/web",
     "check": "pnpm format && pnpm lint && pnpm typecheck && pnpm test && pnpm build",
     "web:dev": "pnpm --filter @controlpyme/web dev",

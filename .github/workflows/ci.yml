@@ -46,6 +46,20 @@ jobs:
       - name: Reject Node major other than 24
         run: node -e "const major = Number(process.versions.node.split('.')[0]); if (major !== 24) { console.error('Expected Node 24, received', process.versions.node); process.exit(1); }"
 
+  compose:
+    name: Local PostgreSQL 18
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Compose config
+        run: docker compose config
+
+      - name: PostgreSQL 18 smoke
+        run: node ./scripts/postgres-smoke.mjs
+
   api:
     name: API checks
     runs-on: ubuntu-latest

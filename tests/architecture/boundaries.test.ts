@@ -60,6 +60,12 @@ describe("negative architecture fixtures", () => {
     expect(violationNames(result)).toContain("no-package-deep-imports");
   });
 
+  it("rejects Domain importing observability", () => {
+    const result = cruisePaths([join(fixtures, "invalid-domain-observability")]);
+    expect(result.ok).toBe(false);
+    expect(violationNames(result)).toContain("no-domain-to-observability");
+  });
+
   it("rejects new canonical use of the legacy shared package", () => {
     const result = cruisePaths([join(fixtures, "invalid-legacy-shared")]);
     expect(result.ok).toBe(false);

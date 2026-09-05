@@ -4,9 +4,7 @@ version = "0.1.0"
 description = "ControlPyme AI background worker"
 requires-python = ">=3.12"
 dependencies = [
-  "pydantic-settings",
-  "redis",
-  "rq"
+  "pydantic-settings"
 ]
 
 [project.optional-dependencies]
