@@ -422,8 +422,12 @@ requirements:
       modules: [quality]
     verification:
       - type: governance-review
-        ref: quality/requirements-map.yml
-    status: IMPLEMENTED_UNVERIFIED
+        ref: docs/governance/GITHUB_BOOTSTRAP.md
+      - type: pull-request
+        ref: "#8"
+      - type: closeout-issue
+        ref: "#9"
+    status: COVERED
 
   - id: D-ARCH-405
     source: CPY-BASE-13

@@ -133,3 +133,17 @@ Materialización aplicada contra `docs/governance/CURSOR_GITHUB_BOOTSTRAP_EXECUT
 - Fields: Epic (TEXT), Priority (P0–P3), Risk (Critical/High/Normal/Low); Estimate ausente
 - #1 Status = In Progress; #2…#7 Status = Draft
 - Priority, Risk y Owner de Project no inferidos en este bootstrap
+
+## Bootstrap closeout — excepción de una sola vez
+
+EP-14-001 creó la propia superficie de gobernanza que después exige la jerarquía normal `Epic → implementable Issue → PR`. Por ese bootstrap paradox, PR #8 materializó parte del scope antes de existir el child issue de closeout #9.
+
+Esta excepción queda cerrada y **no puede reutilizarse** desde EP-14-002 en adelante. Todo trabajo posterior debe respetar DoR, estado `Ready`, issue implementable previo, tests/gates aplicables y PR antes de considerarse `Done`.
+
+Evidencia de cierre:
+
+- PR #8 merged en `develop` con commit `61a009f1622ca9b57842636ed7b5b6f671c9b2d6`.
+- Materialización administrativa registrada por commit `8b56234bdf84241a30563978079e95075b0dccf1`.
+- GitHub no permite self-approval nativo del PR por su autor; la revisión de conformidad se registra como evidencia sin falsificar estado `APPROVED`.
+- `D-ARCH-404` puede considerarse `COVERED` por el requirements map y su revisión de gobernanza.
+- `D-ARCH-405` permanece `PLANNED` porque su gate efectivo de CI/PR tiene ownership compartido y debe completarse dentro de EP-14-002.
