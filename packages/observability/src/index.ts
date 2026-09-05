@@ -1,6 +1,10 @@
 /**
- * Layout shell created by EP-14-002 / #12.
- * Observability package shell. Runtime telemetry implementation belongs to #14.
- * No product, financial, persistence, or provider behavior.
+ * Public entrypoint for @controlpyme/observability.
+ * Ownership: platform. OpenTelemetry/runtime telemetry belongs to #14.
+ * Technical telemetry is not Financial Audit.
  */
-export {};
+export const observabilityPackage = {
+  name: "@controlpyme/observability",
+  ownership: "platform",
+  runtime: "deferred-to-issue-14",
+} as const;

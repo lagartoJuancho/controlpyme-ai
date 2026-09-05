@@ -3,9 +3,13 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Layout shell for EP-14-002 / #12. Public contracts package shell. Real entrypoints and ownership rules belong to #13.",
+  "description": "Canonical public contracts package. Ownership: platform. No product/financial schemas in #13.",
   "exports": {
-    ".": "./src/index.ts"
+    ".": {
+      "types": "./src/index.ts",
+      "import": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
   },
   "types": "./src/index.ts",
   "scripts": {

@@ -1,0 +1,128 @@
+/**
+ * D-ARCH-400 / D-PLAN-054: single architecture-dependency gate.
+ * dependency-cruiser is named by BASE-13. Do not add a second boundaries ESLint plugin.
+ *
+ * @type {import("dependency-cruiser").IConfiguration}
+ */
+module.exports = {
+  forbidden: [
+    {
+      name: "no-circular",
+      comment: "Canonical packages and backend modules must not form import cycles.",
+      severity: "error",
+      from: {},
+      to: { circular: true },
+    },
+    {
+      name: "no-package-deep-imports",
+      comment:
+        "Consumers must import @controlpyme/* through the public exports map, not src/internal paths.",
+      severity: "error",
+      from: { pathNot: "^packages/contracts/" },
+      to: {
+        path: "(^packages/contracts/src/internal/|@controlpyme/contracts/src/)",
+      },
+    },
+    {
+      name: "no-canonical-legacy-shared",
+      comment:
+        "packages/shared is LEGACY/TRANSITIONAL for apps/web until #17. Canonical packages and backend must not depend on it. This is not a general allow-list for @controlpyme/shared.",
+      severity: "error",
+      from: {
+        path: "^(packages/(contracts|shared-kernel|config|observability)|apps/scheduler|backend|tests/architecture/fixtures/invalid-legacy-shared)/",
+      },
+      to: {
+        path: "(^packages/shared/|node_modules/@controlpyme/shared|^@controlpyme/shared)",
+      },
+    },
+    {
+      name: "no-cross-module-internals",
+      comment: "D-ARCH-400: a module may not import another module's internals or repositories.",
+      severity: "error",
+      from: {
+        path: "(?:^backend/|tests/architecture/fixtures/[^/]+/backend/)([^/]+)/",
+      },
+      to: {
+        path: "(?:^backend/|tests/architecture/fixtures/[^/]+/backend/)([^/]+)/(internal|infrastructure/repositories)(/|$)",
+        pathNot: "(?:^backend/|tests/architecture/fixtures/[^/]+/backend/)$1/",
+      },
+    },
+    {
+      name: "no-domain-to-application",
+      comment: "D-ARCH-004: Domain must not import Application.",
+      severity: "error",
+      from: {
+        path: "(?:^backend/|tests/architecture/fixtures/[^/]+/backend/)[^/]+/domain/",
+      },
+      to: {
+        path: "(?:^backend/|tests/architecture/fixtures/[^/]+/backend/)[^/]+/application/",
+      },
+    },
+    {
+      name: "no-domain-to-infrastructure",
+      comment: "D-ARCH-004: Domain must not import Infrastructure.",
+      severity: "error",
+      from: {
+        path: "(?:^backend/|tests/architecture/fixtures/[^/]+/backend/)[^/]+/domain/",
+      },
+      to: {
+        path: "(?:^backend/|tests/architecture/fixtures/[^/]+/backend/)[^/]+/infrastructure/",
+      },
+    },
+    {
+      name: "no-domain-to-interfaces",
+      comment: "D-ARCH-004: Domain must not import Interfaces.",
+      severity: "error",
+      from: {
+        path: "(?:^backend/|tests/architecture/fixtures/[^/]+/backend/)[^/]+/domain/",
+      },
+      to: {
+        path: "(?:^backend/|tests/architecture/fixtures/[^/]+/backend/)[^/]+/interfaces/",
+      },
+    },
+    {
+      name: "no-domain-to-framework",
+      comment:
+        "D-ARCH-004: Domain must not know HTTP/NestJS/Fastify/React or other application frameworks.",
+      severity: "error",
+      from: {
+        path: "(?:^backend/|tests/architecture/fixtures/[^/]+/backend/)[^/]+/domain/",
+      },
+      to: {
+        path: "(^|/)(node_modules/)?(@nestjs|fastify|react|react-dom|next|express)(/|$)",
+      },
+    },
+    {
+      name: "no-domain-to-external-provider",
+      comment:
+        "D-ARCH-004: Domain must not import AWS, DB/ORM, queues, storage, or external providers.",
+      severity: "error",
+      from: {
+        path: "(?:^backend/|tests/architecture/fixtures/[^/]+/backend/)[^/]+/domain/",
+      },
+      to: {
+        path: "(^|/)(node_modules/)?(@aws-sdk|aws-sdk|drizzle-orm|pg|postgres|ioredis|bullmq|openai|@anthropic-ai|whatsapp)(/|$)",
+      },
+    },
+  ],
+  options: {
+    doNotFollow: {
+      path: "(^|/)node_modules/",
+    },
+    exclude: {
+      path: "(^|/)(node_modules|dist|\\.turbo|coverage)/",
+    },
+    tsPreCompilationDeps: true,
+    combinedDependencies: true,
+    enhancedResolveOptions: {
+      exportsFields: ["exports"],
+      conditionNames: ["import", "require", "node", "default"],
+      extensions: [".ts", ".tsx", ".js", ".mjs", ".cjs"],
+    },
+    reporterOptions: {
+      text: {
+        highlightFocused: true,
+      },
+    },
+  },
+};

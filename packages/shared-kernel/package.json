@@ -3,9 +3,13 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Layout shell for EP-14-002 / #12. Shared kernel package shell. Neutral primitives belong to #13; do not dump unrelated code here.",
+  "description": "Minimal Shared Kernel. Ownership: platform. No business rules; runtime primitives added only when an owning issue needs them.",
   "exports": {
-    ".": "./src/index.ts"
+    ".": {
+      "types": "./src/index.ts",
+      "import": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
   },
   "types": "./src/index.ts",
   "scripts": {
