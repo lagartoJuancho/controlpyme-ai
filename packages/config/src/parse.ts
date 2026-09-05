@@ -4,6 +4,7 @@ import { createSecretReference } from "./secret-reference.js";
 import {
   ConfigValidationError,
   type EnvSource,
+  type HttpRuntimeConfig,
   type PostgresRuntimeConfig,
   type RuntimeConfig,
 } from "./types.js";
@@ -84,6 +85,27 @@ function postgresFromInput(
   }
 }
 
+function httpFromInput(
+  input: {
+    HTTP_HOST?: string;
+    HTTP_PORT?: string;
+  },
+  issues: string[],
+): HttpRuntimeConfig {
+  const host = input.HTTP_HOST ?? "127.0.0.1";
+  if (input.HTTP_PORT === undefined || input.HTTP_PORT === "") {
+    return { host, port: 3001 };
+  }
+
+  const port = Number(input.HTTP_PORT);
+  if (!Number.isInteger(port) || port < 0 || port > 65535) {
+    issues.push("HTTP_PORT must be an integer between 0 and 65535");
+    return { host, port: 3001 };
+  }
+
+  return { host, port };
+}
+
 export function parseRuntimeConfig(source: EnvSource): RuntimeConfig {
   const rejected = collectRejectedSecretValues(source);
   const parsed = envInputSchema.safeParse(source);
@@ -97,6 +119,9 @@ export function parseRuntimeConfig(source: EnvSource): RuntimeConfig {
   }
 
   const postgres = parsed.success ? postgresFromInput(parsed.data, issues) : undefined;
+  const http = parsed.success
+    ? httpFromInput(parsed.data, issues)
+    : { host: "127.0.0.1", port: 3001 };
 
   if (issues.length > 0) {
     throw new ConfigValidationError(issues);
@@ -120,6 +145,7 @@ export function parseRuntimeConfig(source: EnvSource): RuntimeConfig {
     errorTracking: {
       mode: data.ERROR_TRACKING_MODE ?? "disabled",
     },
+    http,
     ...(postgres === undefined ? {} : { postgres }),
     financial: financialRuntimeConfig,
   };

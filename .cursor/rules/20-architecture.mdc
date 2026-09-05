@@ -20,6 +20,7 @@ alwaysApply: false
 - Financial Audit is not technical logging. Audit material is append-oriented and causal.
 - `@controlpyme/observability` is OpenTelemetry/logs/metrics/traces/errors only. Do not model AuditEvent there.
 - `@controlpyme/config` validates non-secret env with Zod and stores secret ids as references. Do not put production secrets in `.env.example`.
+- `apps/api` is the NestJS 12 + Fastify deployable shell. Bootstrap lives in Interfaces/entrypoint. Domain must not import NestJS, Fastify, HTTP, observability, or config adapters. Express must not be the HTTP adapter.
 - Redis is not part of the MVP. Do not add redis/ioredis/bullmq/RQ as a canonical runtime dependency.
 - AI, WhatsApp and imports are adapters/peripheral capabilities; they do not gain financial write authority.
 - Do not retain legacy frameworks/providers merely because they already exist when EP-14-002 explicitly rebaselines them to BASE-13.

@@ -12,6 +12,7 @@ export const productionTypeScriptRoots = [
   "packages/config",
   "packages/observability",
   "apps/scheduler",
+  "apps/api",
 ] as const;
 
 export type CruiseViolation = {
@@ -35,7 +36,7 @@ export function expandTypeScriptFiles(paths: readonly string[]): string[] {
     }
     return globSync(`${path}/**/*.{ts,tsx,js,mjs,cjs}`, { cwd: repoRoot });
   });
-  return [...new Set(files)].sort();
+  return [...new Set(files)].filter((file) => !/\.test\.(c|m)?[jt]sx?$/.test(file)).sort();
 }
 
 function parseViolations(stdout: string): CruiseViolation[] {

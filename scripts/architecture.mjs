@@ -12,6 +12,7 @@ const productionRoots = [
   "packages/config",
   "packages/observability",
   "apps/scheduler",
+  "apps/api",
 ];
 
 const files = [
@@ -20,7 +21,9 @@ const files = [
       globSync(`${path}/**/*.{ts,tsx,js,mjs,cjs}`, { cwd: repoRoot }),
     ),
   ),
-].sort();
+]
+  .filter((file) => !/\.test\.(c|m)?[jt]sx?$/.test(file))
+  .sort();
 
 if (files.length === 0) {
   console.error("architecture: no production TypeScript files to cruise");

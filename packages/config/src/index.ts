@@ -25,6 +25,7 @@ export {
   type AppEnvironment,
   type EnvSource,
   type ErrorTrackingMode,
+  type HttpRuntimeConfig,
   type LogLevel,
   type PostgresRuntimeConfig,
   type RuntimeConfig,

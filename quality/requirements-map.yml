@@ -70,6 +70,8 @@ requirements:
       - type: architecture-test
         ref: tests/architecture/fixtures/invalid-domain-provider
       - type: architecture-test
+        ref: tests/architecture/fixtures/invalid-domain-config
+      - type: architecture-test
         ref: tests/architecture/boundaries.test.ts
     status: COVERED
 
@@ -151,6 +153,9 @@ requirements:
       - type: architecture-test
         ref: packages/config/src/schema.ts
     status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      Zod validates runtime env including the API HTTP listen settings added in #15.
+      Request/response and AI structured-output schemas remain later work.
 
   - id: D-ARCH-347
     source: CPY-BASE-13
@@ -456,7 +461,71 @@ requirements:
         ref: tests/toolchain/layout.test.ts
       - type: ci-gate
         ref: .github/workflows/ci.yml
+      - type: unit-test
+        ref: apps/api/src/server.test.ts
     status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      API shell is TypeScript. Worker remains Python until #16; web remains Next.js until #17.
+      End-to-end TypeScript coverage is therefore still incomplete.
+
+  - id: D-ARCH-327
+    source: CPY-BASE-13
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-002]
+    vertical_slices: []
+    implementation:
+      modules: [api]
+      issue: "#15"
+    verification:
+      - type: unit-test
+        ref: apps/api/src/server.test.ts
+      - type: ci-gate
+        ref: apps/api/package.json
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      NestJS 12 organizes the API shell. Worker/scheduler Nest runtime remains #16.
+      Do not treat this ID as globally COVERED until those deployables exist.
+
+  - id: D-ARCH-328
+    source: CPY-BASE-13
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-002]
+    vertical_slices: []
+    implementation:
+      modules: [api]
+      issue: "#15"
+    verification:
+      - type: unit-test
+        ref: apps/api/src/server.test.ts
+      - type: architecture-test
+        ref: apps/api/package.json
+      - type: architecture-test
+        ref: apps/api/README.md
+    status: COVERED
+    notes: >
+      FastifyAdapter is the active HTTP adapter. Express may appear as a transitive Nest peer
+      and is not runtime authority.
+
+  - id: D-ARCH-343
+    source: CPY-BASE-13
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-002]
+    vertical_slices: []
+    implementation:
+      modules: [api, infra]
+      issue: "#15"
+    verification:
+      - type: unit-test
+        ref: apps/api/src/server.test.ts
+      - type: ci-gate
+        ref: planned/ecs-fargate
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      cpy-api exists as a Nest/Fastify process shell. ECS Fargate, cpy-worker and cpy-scheduler
+      deployables are not implemented.
 
   - id: D-ARCH-325
     source: CPY-BASE-13
@@ -585,6 +654,8 @@ requirements:
         ref: tests/architecture/fixtures/invalid-cross-module
       - type: ci-gate
         ref: package.json#architecture
+      - type: architecture-test
+        ref: apps/api/src/server.ts
     status: COVERED
 
   - id: D-ARCH-404
