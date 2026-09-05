@@ -19,9 +19,20 @@ Canonical source filenames:
 13. `13_requisitos_no_funcionales_arquitectura_tecnica_v0.1.md`
 14. `14_roadmap_github_backlog_plan_implementacion_v0.1.md`
 
+## Local availability
+
+Only **CPY-BASE-13** and **CPY-BASE-14** v0.1 are vendored in this repository:
+
+- `docs/baseline/sources/13_requisitos_no_funcionales_arquitectura_tecnica_v0.1.md`
+- `docs/baseline/sources/14_roadmap_github_backlog_plan_implementacion_v0.1.md`
+
+Canonical SHA-256 checksums are recorded in `docs/baseline/sources/SHA256SUMS` and must be verified before treating those files as authority. Do not reformat, rewrite, or normalize those sources.
+
+**CPY-BASE-01 through CPY-BASE-12 are not vendored here.** An issue that cites any of those sources remains **Blocked** for the affected scope until the implementing agent has the cited file available in its working context.
+
 ## Execution rule
 
-A Ready issue must cite exact stable IDs and the implementing agent must have the cited source available in its working context. If the cited source is not available, the affected scope is **Blocked**; legacy repository documents are not an implicit substitute.
+A Ready issue must cite exact stable IDs and the implementing agent must have the cited source available in its working context. If the cited source is not available, the affected scope is **Blocked**; legacy repository documents are never a substitute for an absent baseline source.
 
 ## Conflict precedence
 

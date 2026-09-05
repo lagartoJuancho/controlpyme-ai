@@ -23,6 +23,7 @@ docs/accounting/
 docs/architecture/
 docs/cursor/
 docs/governance/
+docs/baseline/sources/
 
 __pycache__/
 .pytest_cache/
