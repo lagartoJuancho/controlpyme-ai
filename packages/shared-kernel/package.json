@@ -1,0 +1,21 @@
+{
+  "name": "@controlpyme/shared-kernel",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Layout shell for EP-14-002 / #12. Shared kernel package shell. Neutral primitives belong to #13; do not dump unrelated code here.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "types": "./src/index.ts",
+  "scripts": {
+    "format": "prettier --check .",
+    "lint": "tsc -p tsconfig.json --noEmit",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "build": "tsc -p tsconfig.json --noEmit"
+  },
+  "devDependencies": {
+    "prettier": "catalog:",
+    "typescript": "catalog:"
+  }
+}

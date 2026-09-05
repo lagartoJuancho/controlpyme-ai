@@ -3,28 +3,31 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "description": "LEGACY/TRANSITIONAL Next.js web app. Canonical React+Vite replacement is #17. Not architecture authority.",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
     "test": "tsx --test \"**/*.test.ts\" \"**/*.test.tsx\"",
     "lint": "eslint .",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "format": "prettier --check ."
   },
   "dependencies": {
-    "@clerk/nextjs": "^7.5.7",
-    "@controlpyme/shared": "file:../../packages/shared",
-    "next": "latest",
-    "react": "latest",
-    "react-dom": "latest"
+    "@clerk/nextjs": "7.5.7",
+    "@controlpyme/shared": "workspace:*",
+    "next": "16.2.9",
+    "react": "19.2.7",
+    "react-dom": "19.2.7"
   },
   "devDependencies": {
-    "@types/node": "latest",
-    "@types/react": "latest",
-    "@types/react-dom": "latest",
-    "eslint": "^9.39.4",
-    "eslint-config-next": "^16.2.9",
-    "tsx": "^4.22.4",
-    "typescript": "latest"
+    "@types/node": "26.0.0",
+    "@types/react": "19.2.17",
+    "@types/react-dom": "19.2.3",
+    "eslint": "9.39.4",
+    "eslint-config-next": "16.2.9",
+    "prettier": "catalog:",
+    "tsx": "4.22.4",
+    "typescript": "catalog:"
   }
 }

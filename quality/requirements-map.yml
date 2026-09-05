@@ -316,10 +316,35 @@ requirements:
     vertical_slices: []
     implementation:
       modules: [platform]
+      issue: "#12"
     verification:
       - type: ci-gate
-        ref: planned/typescript-end-to-end
-    status: PLANNED
+        ref: tsconfig.base.json
+      - type: unit-test
+        ref: tests/toolchain/layout.test.ts
+      - type: ci-gate
+        ref: .github/workflows/ci.yml
+    status: IMPLEMENTED_UNVERIFIED
+
+  - id: D-ARCH-325
+    source: CPY-BASE-13
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-002]
+    vertical_slices: []
+    implementation:
+      modules: [platform]
+      issue: "#12"
+    verification:
+      - type: ci-gate
+        ref: .nvmrc
+      - type: ci-gate
+        ref: package.json
+      - type: ci-gate
+        ref: .github/workflows/ci.yml
+      - type: unit-test
+        ref: tests/toolchain/layout.test.ts
+    status: COVERED
 
   - id: D-ARCH-326
     source: CPY-BASE-13
@@ -329,10 +354,17 @@ requirements:
     vertical_slices: []
     implementation:
       modules: [platform]
+      issue: "#12"
     verification:
       - type: ci-gate
-        ref: planned/pnpm-turborepo-monorepo
-    status: PLANNED
+        ref: pnpm-workspace.yaml
+      - type: ci-gate
+        ref: pnpm-lock.yaml
+      - type: ci-gate
+        ref: turbo.json
+      - type: unit-test
+        ref: tests/toolchain/layout.test.ts
+    status: COVERED
 
   - id: D-ARCH-330
     source: CPY-BASE-13

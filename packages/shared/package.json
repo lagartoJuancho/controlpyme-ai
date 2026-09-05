@@ -3,14 +3,20 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "description": "LEGACY/TRANSITIONAL shared package. Canonical packages are contracts/shared-kernel/config/observability; replacement ownership is #13/#14. Not architecture authority.",
   "exports": {
     ".": "./src/index.ts"
   },
   "types": "./src/index.ts",
   "scripts": {
-    "check": "tsc --noEmit"
+    "check": "tsc --noEmit",
+    "typecheck": "tsc --noEmit",
+    "lint": "tsc --noEmit",
+    "build": "tsc --noEmit",
+    "format": "prettier --check ."
   },
   "devDependencies": {
-    "typescript": "^6.0.3"
+    "prettier": "catalog:",
+    "typescript": "catalog:"
   }
 }

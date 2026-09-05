@@ -23,6 +23,7 @@ coverage/
 *.tsbuildinfo
 
 # Python
+*.egg-info/
 __pycache__/
 *.py[cod]
 *$py.class
@@ -53,6 +54,9 @@ gunicorn*.log
 # Logs
 logs/
 *.log
+
+# Clerk local keyless/dev state (can include secrets)
+**/.clerk/
 
 # Caches
 .cache/
