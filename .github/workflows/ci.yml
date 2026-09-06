@@ -40,7 +40,7 @@ jobs:
       - name: Test
         run: pnpm test:js
 
-      - name: Build canonical workspaces
+      - name: Build
         run: pnpm build
 
       - name: Reject Node major other than 24

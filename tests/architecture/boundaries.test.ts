@@ -14,7 +14,7 @@ const fixtures = join(repoRoot, "tests/architecture/fixtures");
 const productionGraph = [...productionTypeScriptRoots];
 
 describe("canonical dependency graph", () => {
-  it("allows production packages and the API, worker, and scheduler shells", () => {
+  it("allows production packages and the API, worker, scheduler, and web shells", () => {
     const result = cruisePaths(productionGraph);
     expect(expandTypeScriptFiles(productionGraph).length).toBeGreaterThan(0);
     expect(result.violations, result.output).toEqual([]);
@@ -77,6 +77,30 @@ describe("negative architecture fixtures", () => {
     expect(result.ok).toBe(false);
     expect(violationNames(result)).toContain("no-canonical-legacy-shared");
   });
+
+  it("rejects web importing the retired legacy shared package", () => {
+    const result = cruisePaths([join(fixtures, "invalid-web-legacy-shared")]);
+    expect(result.ok).toBe(false);
+    expect(violationNames(result)).toContain("no-canonical-legacy-shared");
+  });
+
+  it("rejects web importing Next.js or Clerk", () => {
+    const result = cruisePaths([join(fixtures, "invalid-web-next")]);
+    expect(result.ok).toBe(false);
+    expect(violationNames(result)).toContain("no-web-next-or-clerk");
+  });
+
+  it("rejects web deep-importing package src trees", () => {
+    const result = cruisePaths([join(fixtures, "invalid-web-deep-import")]);
+    expect(result.ok).toBe(false);
+    expect(violationNames(result)).toContain("no-web-package-src-imports");
+  });
+
+  it("rejects web importing backend internals", () => {
+    const result = cruisePaths([join(fixtures, "invalid-web-backend-internals")]);
+    expect(result.ok).toBe(false);
+    expect(violationNames(result)).toContain("no-web-backend-internals");
+  });
 });
 
 describe("shared-kernel minimality", () => {
@@ -88,6 +112,6 @@ describe("shared-kernel minimality", () => {
     expect(existsSync(join(repoRoot, "packages/shared-kernel/src/workspace-context.ts"))).toBe(
       false,
     );
-    expect(existsSync(join(repoRoot, "packages/shared/src/review-policy.ts"))).toBe(true);
+    expect(existsSync(join(repoRoot, "packages/shared"))).toBe(false);
   });
 });

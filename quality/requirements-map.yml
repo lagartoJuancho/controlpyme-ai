@@ -452,8 +452,8 @@ requirements:
     epics: [EP-14-002]
     vertical_slices: []
     implementation:
-      modules: [platform]
-      issue: "#12"
+      modules: [platform, web]
+      issue: "#17"
     verification:
       - type: ci-gate
         ref: tsconfig.base.json
@@ -467,10 +467,13 @@ requirements:
         ref: apps/worker/src/runtime.test.ts
       - type: unit-test
         ref: apps/scheduler/src/runtime.test.ts
-    status: IMPLEMENTED_UNVERIFIED
+      - type: unit-test
+        ref: apps/web/src/App.test.tsx
+    status: COVERED
     notes: >
-      API, worker and scheduler shells are TypeScript. Web remains Next.js until #17.
-      End-to-end TypeScript coverage is therefore still incomplete.
+      API, worker, scheduler and web shells are TypeScript strict via tsconfig.base.json.
+      Web is React + Vite. There is no remaining canonical Python or Next.js runtime.
+      Financial contract `any` remains forbidden; this shell introduces no financial contracts.
 
   - id: D-ARCH-327
     source: CPY-BASE-13
@@ -643,14 +646,62 @@ requirements:
     source: CPY-BASE-13
     criticality: MATERIAL
     milestone: M0
-    epics: [EP-14-007]
+    epics: [EP-14-002, EP-14-007]
     vertical_slices: []
     implementation:
       modules: [web]
+      issue: "#17"
     verification:
       - type: component-test
-        ref: planned/react-vite-spa
+        ref: apps/web/src/App.test.tsx
+      - type: unit-test
+        ref: apps/web/src/static-artifact.test.ts
+      - type: ci-gate
+        ref: apps/web/vite.config.ts
+      - type: unit-test
+        ref: tests/toolchain/web-runtime-guard.test.ts
+    status: COVERED
+    notes: >
+      React + Vite static SPA is the canonical web runtime. No SSR or Server Actions.
+      Authenticated product UI, /api/v1 consumption, Router and Query remain later work.
+      Temporary absence of auth is intentional until EP-14-004 / D-ARCH-348.
+
+  - id: D-ARCH-344
+    source: CPY-BASE-13
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-002]
+    vertical_slices: []
+    implementation:
+      modules: [web, infra]
+      issue: "#17"
+    verification:
+      - type: unit-test
+        ref: apps/web/src/static-artifact.test.ts
+      - type: staging-smoke
+        ref: planned/s3-cloudfront-alb
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      #17 produces a static SPA artifact that can be served without a Node frontend server.
+      Private S3, CloudFront and ALB same-origin routing are not implemented here.
+
+  - id: D-ARCH-348
+    source: CPY-BASE-13
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-004]
+    vertical_slices: []
+    implementation:
+      modules: [web, identity]
+    verification:
+      - type: unit-test
+        ref: tests/toolchain/web-runtime-guard.test.ts
+      - type: staging-smoke
+        ref: planned/workos-authkit
     status: PLANNED
+    notes: >
+      Clerk was removed in #17. Web auth runtime is NONE by design until EP-14-004.
+      WorkOS AuthKit is not installed and must not be mocked here.
 
   - id: D-ARCH-341
     source: CPY-BASE-13
@@ -711,7 +762,15 @@ requirements:
         ref: package.json#architecture
       - type: architecture-test
         ref: apps/api/src/server.ts
+      - type: architecture-test
+        ref: apps/web/src/App.tsx
+      - type: architecture-test
+        ref: tests/architecture/fixtures/invalid-web-legacy-shared
+      - type: architecture-test
+        ref: tests/toolchain/web-runtime-guard.test.ts
     status: COVERED
+    notes: >
+      Web is included in the production cruise. The apps/web → @controlpyme/shared exception is gone.
 
   - id: D-ARCH-404
     source: CPY-BASE-13

@@ -26,13 +26,48 @@ module.exports = {
     {
       name: "no-canonical-legacy-shared",
       comment:
-        "packages/shared is LEGACY/TRANSITIONAL for apps/web until #17. Canonical packages and backend must not depend on it. This is not a general allow-list for @controlpyme/shared.",
+        "Legacy @controlpyme/shared is retired. Canonical packages, backend, and the web SPA must not depend on it.",
       severity: "error",
       from: {
-        path: "^(packages/(contracts|shared-kernel|config|observability)|apps/(scheduler|api|worker)|backend|tests/architecture/fixtures/invalid-legacy-shared)/",
+        path: "^(packages/(contracts|shared-kernel|config|observability)|apps/(scheduler|api|worker|web)|backend|tests/architecture/fixtures)/",
       },
       to: {
         path: "(^packages/shared/|node_modules/@controlpyme/shared|^@controlpyme/shared)",
+      },
+    },
+    {
+      name: "no-web-next-or-clerk",
+      comment:
+        "Canonical web is a React + Vite SPA. Next.js and Clerk must not return as runtime authority.",
+      severity: "error",
+      from: {
+        path: "(?:^apps/web/|tests/architecture/fixtures/[^/]+/apps/web/)",
+      },
+      to: {
+        path: "(^|/)(node_modules/)?(next|@clerk)(/|$)",
+      },
+    },
+    {
+      name: "no-web-package-src-imports",
+      comment:
+        "Canonical web must import @controlpyme/* through public exports, not package src trees.",
+      severity: "error",
+      from: {
+        path: "(?:^apps/web/|tests/architecture/fixtures/[^/]+/apps/web/)",
+      },
+      to: {
+        path: "(^packages/[^/]+/src/|@controlpyme/[^/]+/src/)",
+      },
+    },
+    {
+      name: "no-web-backend-internals",
+      comment: "Canonical web must not import backend module internals or repositories.",
+      severity: "error",
+      from: {
+        path: "(?:^apps/web/|tests/architecture/fixtures/[^/]+/apps/web/)",
+      },
+      to: {
+        path: "(?:^backend/|tests/architecture/fixtures/[^/]+/backend/)[^/]+/(internal|infrastructure/repositories)(/|$)",
       },
     },
     {
@@ -134,7 +169,7 @@ module.exports = {
       path: "(^|/)node_modules/",
     },
     exclude: {
-      path: "(^|/)(node_modules|dist|\\.turbo|coverage)/",
+      path: "(^|/)(dist|\\.turbo|coverage)/",
     },
     tsPreCompilationDeps: true,
     combinedDependencies: true,

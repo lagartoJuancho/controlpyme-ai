@@ -14,6 +14,7 @@ export const productionTypeScriptRoots = [
   "apps/scheduler",
   "apps/api",
   "apps/worker",
+  "apps/web",
 ] as const;
 
 export type CruiseViolation = {

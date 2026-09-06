@@ -9,7 +9,8 @@ alwaysApply: false
 - CPY-BASE-13 v0.1 (`D-ARCH-001…417`) is the architecture authority. Existing repository structure is not authority when it conflicts with BASE-13.
 - Target MVP is a modular monolith with Interfaces -> Application -> Domain and Infrastructure implementing ports.
 - Canonical packages are `@controlpyme/contracts`, `@controlpyme/shared-kernel`, `@controlpyme/config`, and `@controlpyme/observability`. Import them only through public `exports`.
-- `packages/shared` is LEGACY/TRANSITIONAL for `apps/web` until `#17`. Do not add new canonical dependencies on `@controlpyme/shared`.
+- `apps/web` is a React + Vite static SPA. Do not reintroduce Next.js, Clerk, or `@controlpyme/shared`. Do not deep-import package `src/` trees or backend internals from web.
+- `@controlpyme/shared` / `packages/shared` is retired. Do not copy its legacy contents into `shared-kernel`, `contracts`, or the web shell.
 - Architecture dependency rules live in `dependency-cruiser.cjs` (D-ARCH-400). Do not bypass them by moving code into `shared-kernel`.
 - Module ownership follows semantic authority, not screens. Do not import another module's private repositories/internals to complete a slice.
 - PostgreSQL is the transactional authority; projections/caches/search are reconstructible and never validate financial Commands as sole authority.
@@ -21,6 +22,7 @@ alwaysApply: false
 - `@controlpyme/observability` is OpenTelemetry/logs/metrics/traces/errors only. Do not model AuditEvent there.
 - `@controlpyme/config` validates non-secret env with Zod and stores secret ids as references. Do not put production secrets in `.env.example`.
 - `apps/api` is the NestJS 12 + Fastify deployable shell. Bootstrap lives in Interfaces/entrypoint. Domain must not import NestJS, Fastify, HTTP, observability, or config adapters. Express must not be the HTTP adapter.
+- `apps/web` is the React 19 + Vite 7 static SPA shell. No SSR, Server Actions, API routes, or productive Node frontend server. Auth (WorkOS) belongs to EP-14-004; product router/query/UI belongs to later epics.
 - `apps/worker` and `apps/scheduler` are NestJS 12 application contexts. They must not open HTTP servers or introduce SQS, Redis, cron, or due-work semantics in the foundation shell.
 - Redis is not part of the MVP. Do not add redis/ioredis/bullmq/RQ as a canonical runtime dependency.
 - AI, WhatsApp and imports are adapters/peripheral capabilities; they do not gain financial write authority.
