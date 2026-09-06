@@ -14,6 +14,7 @@ const productionRoots = [
   "apps/scheduler",
   "apps/api",
   "apps/worker",
+  "apps/web",
 ];
 
 const files = [

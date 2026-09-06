@@ -1,0 +1,12 @@
+{
+  "name": "@controlpyme/web",
+  "private": true,
+  "dependencies": {
+    "next": "16.2.9",
+    "@clerk/nextjs": "7.5.7",
+    "@controlpyme/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "eslint-config-next": "16.2.9"
+  }
+}

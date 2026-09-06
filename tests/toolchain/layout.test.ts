@@ -74,6 +74,7 @@ describe("TypeScript strict base", () => {
       "apps/api/tsconfig.json",
       "apps/worker/tsconfig.json",
       "apps/scheduler/tsconfig.json",
+      "apps/web/tsconfig.json",
       "packages/contracts/tsconfig.json",
       "packages/shared-kernel/tsconfig.json",
       "packages/config/tsconfig.json",
@@ -138,5 +139,32 @@ describe("worker and scheduler TypeScript shells", () => {
     for (const source of sources) {
       expect(source).not.toMatch(/setInterval|SQS|BullMQ|Celery|ioredis|advisory.?lock|due-work/i);
     }
+  });
+});
+
+describe("Web React Vite SPA shell", () => {
+  it("is a TypeScript Vite workspace without Next.js or Clerk", () => {
+    const pkg = readJson("apps/web/package.json");
+    const dependencies = pkg.dependencies as Record<string, string>;
+    const devDependencies = pkg.devDependencies as Record<string, string>;
+    expect(pkg.name).toBe("@controlpyme/web");
+    expect(dependencies.react).toBe("catalog:");
+    expect(dependencies["react-dom"]).toBe("catalog:");
+    expect(devDependencies.vite).toBe("catalog:");
+    expect(devDependencies["@vitejs/plugin-react"]).toBe("catalog:");
+    expect(dependencies.next).toBeUndefined();
+    expect(devDependencies.next).toBeUndefined();
+    expect(dependencies["@clerk/nextjs"]).toBeUndefined();
+    expect(dependencies["@controlpyme/shared"]).toBeUndefined();
+    expect(existsSync(join(repoRoot, "apps/web/index.html"))).toBe(true);
+    expect(existsSync(join(repoRoot, "apps/web/src/main.tsx"))).toBe(true);
+    expect(existsSync(join(repoRoot, "apps/web/src/App.tsx"))).toBe(true);
+    expect(existsSync(join(repoRoot, "apps/web/next.config.mjs"))).toBe(false);
+    expect(existsSync(join(repoRoot, "apps/web/middleware.ts"))).toBe(false);
+    expect(existsSync(join(repoRoot, "packages/shared"))).toBe(false);
+    const tsconfig = readJson("apps/web/tsconfig.json");
+    expect(tsconfig.extends).toBe("../../tsconfig.base.json");
+    const compilerOptions = tsconfig.compilerOptions as Record<string, unknown>;
+    expect(compilerOptions.jsx).toBe("react-jsx");
   });
 });

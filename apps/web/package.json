@@ -3,31 +3,29 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "LEGACY/TRANSITIONAL Next.js web app. Canonical React+Vite replacement is #17. Not architecture authority.",
+  "description": "Canonical web SPA shell. React + Vite. Ownership: interfaces/entrypoint. No auth, router, or product UI in #17.",
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
-    "test": "tsx --test \"**/*.test.ts\" \"**/*.test.tsx\"",
-    "lint": "eslint .",
-    "typecheck": "tsc --noEmit",
-    "format": "prettier --check ."
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview --host 127.0.0.1",
+    "format": "prettier --check .",
+    "lint": "tsc -p tsconfig.json --noEmit",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
   },
   "dependencies": {
-    "@clerk/nextjs": "7.5.7",
-    "@controlpyme/shared": "workspace:*",
-    "next": "16.2.9",
-    "react": "19.2.7",
-    "react-dom": "19.2.7"
+    "react": "catalog:",
+    "react-dom": "catalog:"
   },
   "devDependencies": {
-    "@types/node": "26.0.0",
-    "@types/react": "19.2.17",
-    "@types/react-dom": "19.2.3",
-    "eslint": "9.39.4",
-    "eslint-config-next": "16.2.9",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@vitejs/plugin-react": "catalog:",
+    "happy-dom": "catalog:",
     "prettier": "catalog:",
-    "tsx": "4.22.4",
-    "typescript": "catalog:"
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
   }
 }

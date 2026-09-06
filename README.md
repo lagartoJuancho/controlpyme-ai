@@ -2,7 +2,16 @@
 
 ControlPyme AI is a web system for Argentine pyme owners to send business evidence through WhatsApp or manual upload and get daily financial visibility without relying on Excel.
 
-The closed baseline **CPY-BASE-01…14 v0.1** is architecture and execution authority. Inherited bootstrap code (Next.js, Clerk, Redis, npm) is current-state evidence, not the target stack. FastAPI and the Python worker are not active runtimes.
+The closed baseline **CPY-BASE-01…14 v0.1** is architecture and execution authority.
+
+Canonical runtimes:
+
+- Web: React + Vite SPA
+- API: NestJS + Fastify
+- Worker: NestJS application context
+- Scheduler: NestJS application context
+
+Next.js and Clerk are not current stack. Auth arrives with WorkOS in EP-14-004. Router, Query, and product UI arrive later. FastAPI and the Python worker are not active runtimes.
 
 ## Canonical toolchain
 
@@ -35,12 +44,11 @@ A Node major other than 24 is rejected by `engines`, `.npmrc` `engine-strict`, a
 
 ## Canonical layout
 
-- `apps/web`: LEGACY/TRANSITIONAL Next.js app until `#17`.
+- `apps/web`: canonical React 19 + Vite 7 static SPA shell. No auth, router, or product UI yet. Browser runtime config and observability wiring are deferred; `@controlpyme/config` and `@controlpyme/observability` are Node-oriented and are not imported by the SPA.
 - `apps/api`: canonical NestJS 12 + Fastify API shell (`cpy-api`). Technical `/health` and `/ready` only; no product `/api/v1` yet.
 - `apps/worker`: canonical NestJS 12 application context (`cpy-worker`). No HTTP, SQS, or jobs yet.
 - `apps/scheduler`: canonical NestJS 12 application context (`cpy-scheduler`). No cron, due-work, or leases yet.
-- `packages/contracts`, `packages/shared-kernel`, `packages/config`, `packages/observability`: canonical packages. Import only through public `exports`. Config is Zod-validated runtime env; observability is OpenTelemetry. API, worker and scheduler consume config and observability; the web runtime belongs to `#17`.
-- `packages/shared`: LEGACY/TRANSITIONAL. Temporary consumer: `apps/web` until `#17`. Not architecture authority.
+- `packages/contracts`, `packages/shared-kernel`, `packages/config`, `packages/observability`: canonical packages. Import only through public `exports`. Config is Zod-validated runtime env; observability is OpenTelemetry. API, worker and scheduler consume config and observability.
 - `backend`: modular-monolith module root (`backend/<module>/{domain,application,infrastructure,interfaces}`). Empty of product modules in `#13`; architecture fixtures live under `tests/architecture/fixtures/`.
 - `tests`, `evals`, `performance`, `infra`: canonical top-level areas.
 
@@ -55,19 +63,14 @@ corepack enable
 pnpm install --frozen-lockfile
 ```
 
-Run the legacy Next.js web workspace:
+Run the React + Vite web workspace. The shell does not need a `.env` file:
 
 ```bash
 pnpm web:dev
 pnpm web:build
+pnpm web:preview
 pnpm web:lint
 pnpm web:typecheck
-```
-
-Check the legacy shared package:
-
-```bash
-pnpm shared:check
 ```
 
 Run aggregate checks:
@@ -81,7 +84,7 @@ pnpm build
 pnpm check
 ```
 
-`pnpm build` builds canonical TypeScript workspaces. It excludes `@controlpyme/web` because the Next.js app remains a transitional runtime until `#17`. Use `pnpm web:build` for that legacy build.
+`pnpm build` builds every canonical workspace, including the Vite static SPA.
 
 These baseline checks do not require Docker, database, or external provider credentials. Redis is not part of the MVP. There is no remaining Python worker runtime.
 
@@ -166,7 +169,7 @@ pnpm --filter @controlpyme/scheduler start
 
 ### Provider Credentials
 
-Current bootstrap commands do not require Clerk, Railway, Vercel, R2, Mistral, Gemini, WhatsApp, or production database credentials. Local/test config is valid without productive secrets.
+Current bootstrap commands do not require WorkOS, Railway, Vercel, R2, Mistral, Gemini, WhatsApp, or production database credentials. Local/test config is valid without productive secrets. The web shell has no auth runtime.
 
 When provider integrations are introduced, missing credentials should fail locally with explicit setup instructions or use documented mock/sandbox behavior. Do not silently call production services from local development commands.
 

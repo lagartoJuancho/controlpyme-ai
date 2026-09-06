@@ -14,8 +14,6 @@ package-lock.json
 .github/ISSUE_TEMPLATE/
 .github/pull_request_template.md
 .github/CODEOWNERS
-apps/web/
-packages/shared/
 docs/product/
 docs/accounting/
 docs/architecture/
