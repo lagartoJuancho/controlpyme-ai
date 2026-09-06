@@ -9,6 +9,10 @@ catalog:
   prettier: 3.9.6
   typescript: 6.0.3
   vitest: 5.0.0
+  "@vitest/coverage-v8": 5.0.0
+  secretlint: 13.0.5
+  "@secretlint/secretlint-rule-preset-recommend": 13.0.5
+  "@secretlint/secretlint-rule-pattern": 13.0.5
   zod: 4.1.12
   tsx: 4.22.4
   "@types/node": 24.13.3
@@ -31,6 +35,9 @@ catalog:
 
 engineStrict: true
 packageManagerStrict: true
+
+overrides:
+  picomatch: 4.0.7
 
 allowBuilds:
   esbuild: true

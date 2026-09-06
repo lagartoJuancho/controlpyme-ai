@@ -772,6 +772,189 @@ requirements:
     notes: >
       Web is included in the production cruise. The apps/web → @controlpyme/shared exception is gone.
 
+  - id: D-ARCH-275
+    source: CPY-BASE-13
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-002]
+    vertical_slices: []
+    implementation:
+      modules: [platform]
+      issue: "#18"
+    verification:
+      - type: ci-gate
+        ref: pnpm-lock.yaml
+      - type: ci-gate
+        ref: scripts/dependency-audit.mjs
+      - type: ci-gate
+        ref: scripts/secret-scan.mjs
+      - type: ci-gate
+        ref: .github/workflows/codeql.yml
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      Lockfile, pnpm audit, secretlint and CodeQL are active. Versioned OCI images belong to #19
+      and are not claimed here.
+
+  - id: D-ARCH-312
+    source: CPY-BASE-13
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-002]
+    vertical_slices: []
+    implementation:
+      modules: [platform]
+      issue: "#18"
+    verification:
+      - type: ci-gate
+        ref: .github/workflows/ci.yml
+      - type: staging-smoke
+        ref: planned/staging-semantic-replica
+      - type: ci-gate
+        ref: planned/immutable-build-artifacts
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      #18 covers format/lint/typecheck/unit/architecture/coverage/security scans applicable now.
+      Domain tests, migration validation, immutable build, staging, smoke and production remain later.
+
+  - id: D-ARCH-362
+    source: CPY-BASE-13
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-002]
+    vertical_slices: []
+    implementation:
+      modules: [quality]
+      issue: "#18"
+    verification:
+      - type: ci-gate
+        ref: quality/requirements-map.yml
+      - type: unit-test
+        ref: tests/toolchain/ci-gates.test.ts
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      Issues reference baseline IDs and CI enforces current engineering invariants.
+      Critical financial invariantes still lack Domain tests.
+
+  - id: D-ARCH-363
+    source: CPY-BASE-13
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-002]
+    vertical_slices: []
+    implementation:
+      modules: [quality]
+    verification:
+      - type: unit-test
+        ref: tests/architecture/boundaries.test.ts
+      - type: ci-gate
+        ref: quality/pr-gates.yml
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      Architecture and unit layers exist. Persistence, contract, UI/E2E and operational layers
+      are not all materialized.
+
+  - id: D-ARCH-364
+    source: CPY-BASE-13
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-002]
+    vertical_slices: []
+    implementation:
+      modules: [platform]
+      issue: "#18"
+    verification:
+      - type: unit-test
+        ref: vitest.config.ts
+      - type: unit-test
+        ref: apps/api/vitest.config.ts
+      - type: unit-test
+        ref: apps/web/vite.config.ts
+      - type: ci-gate
+        ref: package.json#test
+    status: COVERED
+    notes: >
+      Vitest 5 is the principal TypeScript runner for root toolchain tests and every app workspace.
+
+  - id: D-ARCH-365
+    source: CPY-BASE-13
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-002]
+    vertical_slices: []
+    implementation:
+      modules: [platform]
+    verification:
+      - type: unit-test
+        ref: planned/pure-domain-without-nest
+    status: PLANNED
+    notes: >
+      No financial Domain module exists yet. #18 does not invent Money/IVA/Commission tests.
+
+  - id: D-ARCH-395
+    source: CPY-BASE-13
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-002]
+    vertical_slices: []
+    implementation:
+      modules: [platform]
+      issue: "#18"
+    verification:
+      - type: ci-gate
+        ref: .github/workflows/codeql.yml
+      - type: ci-gate
+        ref: scripts/dependency-audit.mjs
+      - type: ci-gate
+        ref: scripts/secret-scan.mjs
+      - type: unit-test
+        ref: tests/toolchain/ci-gates.test.ts
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      CodeQL, dependency audit and secretlint are active. Trivy, IaC, ZAP, auth and RLS suites
+      remain deferred until those paths exist. Not COVERED.
+
+  - id: D-ARCH-401
+    source: CPY-BASE-13
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-002]
+    vertical_slices: []
+    implementation:
+      modules: [quality]
+      issue: "#18"
+    verification:
+      - type: unit-test
+        ref: quality/coverage-policy.json
+      - type: unit-test
+        ref: tests/coverage/coverage-policy.test.ts
+      - type: unit-test
+        ref: tests/coverage/coverage-gate.test.ts
+      - type: ci-gate
+        ref: package.json#coverage
+    status: COVERED
+    notes: >
+      Global 80/75 is a failing gate on real executable sources. Financial Domain 90/85 is a durable
+      path policy for backend/<module>/domain and is not applied to empty/fake code.
+
+  - id: D-ARCH-403
+    source: CPY-BASE-13
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-002]
+    vertical_slices: []
+    implementation:
+      modules: [quality]
+      issue: "#18"
+    verification:
+      - type: unit-test
+        ref: tests/toolchain/ci-gates.test.ts
+      - type: ci-gate
+        ref: .github/workflows/ci.yml
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      CI workflows do not use continue-on-error, allow-failure or retry-until-green on material gates.
+      Domain/DB/API flaky policy will apply when those suites exist.
+
   - id: D-ARCH-404
     source: CPY-BASE-13
     criticality: MATERIAL
@@ -787,7 +970,14 @@ requirements:
         ref: "#8"
       - type: closeout-issue
         ref: "#9"
+      - type: ci-gate
+        ref: quality/requirements-map.yml
+      - type: pull-request
+        ref: "#18"
     status: COVERED
+    notes: >
+      The versioned map remains the coverage authority. #18 adds CI/security ID evidence without
+      claiming unimplemented future gates.
 
   - id: D-ARCH-405
     source: CPY-BASE-13
@@ -797,7 +987,19 @@ requirements:
     vertical_slices: []
     implementation:
       modules: [quality, platform]
+      issue: "#18"
     verification:
       - type: ci-gate
-        ref: planned/pr-required-checks
-    status: PLANNED
+        ref: .github/workflows/ci.yml
+      - type: ci-gate
+        ref: .github/workflows/codeql.yml
+      - type: ci-gate
+        ref: quality/pr-gates.yml
+      - type: unit-test
+        ref: tests/toolchain/ci-gates.test.ts
+    status: COVERED
+    notes: >
+      Currently applicable PR paths are enforced: frozen install, format, lint, architecture,
+      typecheck, unit tests, coverage, build, CodeQL, secrets, dependency audit, PostgreSQL 18 smoke.
+      Future path-dependent gates (RLS, migrations, OpenAPI, E2E, Trivy, IaC, ZAP) are classified
+      as deferred, not simulated as success.

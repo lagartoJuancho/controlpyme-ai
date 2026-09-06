@@ -33,12 +33,18 @@ corepack enable
 pnpm install --frozen-lockfile
 pnpm format
 pnpm lint
+pnpm architecture
 pnpm typecheck
 pnpm test
+pnpm coverage
 pnpm build
+pnpm security:secrets
+pnpm security:dependencies
 ```
 
-Root scripts compose Turbo JS/TS tasks. `pnpm architecture` runs the D-ARCH-400 dependency-cruiser gate on production packages.
+Root scripts compose Turbo JS/TS tasks. `pnpm architecture` is an explicit D-ARCH-400 gate. `pnpm coverage` enforces global 80% lines / 75% branches. Financial Domain 90/85 is configured for `backend/<module>/domain` and applies when that code exists.
+
+`pnpm check` runs the local reproducible gates above except GitHub-hosted CodeQL. See `quality/security-gates.md`.
 
 A Node major other than 24 is rejected by `engines`, `.npmrc` `engine-strict`, and CI.
 
@@ -78,13 +84,19 @@ Run aggregate checks:
 ```bash
 pnpm format
 pnpm lint
+pnpm architecture
 pnpm typecheck
 pnpm test
+pnpm coverage
 pnpm build
+pnpm security:secrets
+pnpm security:dependencies
 pnpm check
 ```
 
 `pnpm build` builds every canonical workspace, including the Vite static SPA.
+
+PR CI against `develop` runs the same scripts plus GitHub CodeQL (JavaScript/TypeScript only) and PostgreSQL 18 smoke. GitHub-native dependency review is unavailable on this private repository; `pnpm audit --audit-level=high` is the fail-closed dependency gate. Trivy, IaC validation and ZAP are deferred until artifacts, IaC and staging exist.
 
 These baseline checks do not require Docker, database, or external provider credentials. Redis is not part of the MVP. There is no remaining Python worker runtime.
 

@@ -1,0 +1,36 @@
+#!/usr/bin/env node
+import { existsSync, globSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
+
+const dockerfiles = globSync("{Dockerfile,**/Dockerfile,**/Dockerfile.*}", {
+  cwd: repoRoot,
+}).filter((path) => !path.startsWith("node_modules/") && !path.startsWith("docs/"));
+const ociHint = globSync("{**/*.tar,**/oci-layout}", { cwd: repoRoot }).filter(
+  (path) => !path.startsWith("node_modules/") && !path.startsWith("docs/"),
+);
+const iacFiles = globSync("infra/**/*.{tf,tofu}", { cwd: repoRoot });
+const infraEntries = existsSync(join(repoRoot, "infra"))
+  ? globSync("infra/**/*", { cwd: repoRoot })
+  : [];
+const infraIsPlaceholder =
+  infraEntries.length === 0 || infraEntries.every((path) => path === "infra/README.md");
+
+const report = {
+  trivy: dockerfiles.length === 0 && ociHint.length === 0 ? "DEFERRED_NO_ARTIFACT" : "ACTIVE",
+  iac: infraIsPlaceholder && iacFiles.length === 0 ? "DEFERRED_NO_IAC" : "ACTIVE",
+  zap: "DEFERRED_NO_STAGING",
+  dockerfiles,
+  iacFiles,
+};
+
+process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+
+if (process.argv.includes("--require-deferred")) {
+  if (report.trivy !== "DEFERRED_NO_ARTIFACT" || report.iac !== "DEFERRED_NO_IAC") {
+    console.error("expected Trivy and IaC to remain deferred in #18");
+    process.exit(1);
+  }
+}

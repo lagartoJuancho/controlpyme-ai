@@ -1,0 +1,24 @@
+{
+  "global": {
+    "lines": 80,
+    "branches": 75
+  },
+  "financialDomain": {
+    "include": ["backend/*/domain/**/*.{ts,tsx}"],
+    "lines": 90,
+    "branches": 85,
+    "layout": "backend/<module>/domain as defined by D-ARCH-004 / #13",
+    "status": "prepared; no financial Domain source exists yet"
+  },
+  "include": ["apps/*/src/**/*.{ts,tsx}", "packages/*/src/**/*.ts", "backend/**/*.ts"],
+  "exclude": [
+    "**/*.test.ts",
+    "**/*.test.tsx",
+    "**/test-setup.ts",
+    "**/fixtures/**",
+    "packages/contracts/src/internal/**",
+    "apps/*/src/main.ts",
+    "apps/web/src/main.tsx",
+    "apps/*/src/smoke.ts"
+  ]
+}
