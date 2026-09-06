@@ -62,9 +62,11 @@ describe("CI PR gates", () => {
     expect(workflows).not.toMatch(/\bzap\b/i);
   });
 
-  it("limits CodeQL to JavaScript/TypeScript", () => {
+  it("limits CodeQL to JavaScript/TypeScript and gates SARIF without GitHub code scanning upload", () => {
     const codeql = read(".github/workflows/codeql.yml");
     expect(codeql).toMatch(/javascript-typescript/);
+    expect(codeql).toMatch(/upload:\s*never/);
+    expect(codeql).toContain("scripts/codeql-sarif-gate.mjs");
     expect(codeql).not.toMatch(/languages:[\s\S]*python/);
     expect(codeql).not.toMatch(/matrix:[\s\S]*python/);
   });

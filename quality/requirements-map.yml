@@ -910,8 +910,9 @@ requirements:
         ref: tests/toolchain/ci-gates.test.ts
     status: IMPLEMENTED_UNVERIFIED
     notes: >
-      CodeQL, dependency audit and secretlint are active. Trivy, IaC, ZAP, auth and RLS suites
-      remain deferred until those paths exist. Not COVERED.
+      CodeQL analysis runs in CI for JavaScript/TypeScript. GitHub code scanning upload is not
+      enabled on this private repository, so SARIF is fail-closed in-job. Dependency audit and
+      secretlint are active. Trivy, IaC, ZAP, auth and RLS suites remain deferred. Not COVERED.
 
   - id: D-ARCH-401
     source: CPY-BASE-13

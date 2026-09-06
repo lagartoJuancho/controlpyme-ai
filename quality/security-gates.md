@@ -20,14 +20,14 @@ pnpm check
 
 ## Tools added in #18
 
-| Gate         | Tool                                                    | Why                                                                                                                                   |
-| ------------ | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| Coverage     | `@vitest/coverage-v8` 5.0.0                             | Standard V8 provider matching Vitest 5.0.0                                                                                            |
-| Secrets      | `secretlint` 13.0.5 + recommended preset + pattern rule | Maintained, lockfile-versioned, runs locally and in CI without a private-repo Gitleaks Action license                                 |
-| Dependencies | `pnpm audit --audit-level=high`                         | GitHub dependency review / vulnerability alerts are unavailable on this private repository; pnpm audit is the fail-closed alternative |
+| Gate         | Tool                                                                   | Why                                                                                                                                                                         |
+| ------------ | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Coverage     | `@vitest/coverage-v8` 5.0.0                                            | Standard V8 provider matching Vitest 5.0.0                                                                                                                                  |
+| Secrets      | `secretlint` 13.0.5 + recommended preset + pattern rule                | Maintained, lockfile-versioned, runs locally and in CI without a private-repo Gitleaks Action license                                                                       |
+| Dependencies | `pnpm audit --audit-level=high`                                        | GitHub dependency review / vulnerability alerts are unavailable on this private repository; pnpm audit is the fail-closed alternative                                       |
+| SAST         | GitHub CodeQL `javascript-typescript` (`github/codeql-action` v3.37.9) | Analysis runs in CI. GitHub code scanning upload is not enabled on this private repo, so SARIF is fail-closed via `scripts/codeql-sarif-gate.mjs` instead of a silent skip. |
 
 `picomatch` is overridden to `4.0.7` to patch GHSA-c2c7-rcm5-vvqj from `dependency-cruiser`. High-or-worse findings fail CI. Moderate findings are reported by `pnpm audit` but do not fail this gate.
-| SAST | GitHub CodeQL `javascript-typescript` (`github/codeql-action` v3.37.9) | D-ARCH-275 / D-ARCH-395; GitHub-hosted only |
 
 ## Not applicable yet
 

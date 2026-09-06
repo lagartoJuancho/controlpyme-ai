@@ -33,3 +33,8 @@ jobs:
         uses: github/codeql-action/analyze@6f5948dfacef28e207b48d0905cf90c03365536d # v3.37.9
         with:
           category: "/language:javascript-typescript"
+          output: ${{ runner.temp }}/codeql-sarif
+          upload: never
+
+      - name: Fail on CodeQL SARIF findings
+        run: node ./scripts/codeql-sarif-gate.mjs "${{ runner.temp }}/codeql-sarif"
