@@ -33,18 +33,23 @@ pnpm check
 
 ## CodeQL Action permissions (v4, local SARIF)
 
-GitHub Code Scanning is disabled and `analyze` uses `upload: never`. The CodeQL job therefore does **not** keep the template permissions `security-events: write`, `actions: read`, or `packages: read`.
+GitHub Code Scanning is disabled and `analyze` uses `upload: never`. The job does **not** keep the template permission `security-events: write` or `packages: read`.
 
-Job permissions after the v4 migration:
+Tried first with only `contents: read`. Run https://github.com/lagartoJuancho/controlpyme-ai/actions/runs/34097715940 initialized CodeQL v4, then `analyze` failed with:
+
+```text
+Resource not accessible by integration - https://docs.github.com/rest/actions/workflow-runs#get-a-workflow-run
+```
+
+That REST endpoint requires `actions: read`. The job therefore uses:
 
 ```yaml
 permissions:
   contents: read
+  actions: read
 ```
 
 `analyze` also sets `upload-database: false` because that input defaults to `true` and would attempt a GitHub Code Scanning database upload that this private repo cannot use.
-
-Required permission evidence: the real `Security / CodeQL` GitHub Actions run on PR #29 after this change must complete init, JS/TS extract, analyze, local SARIF, and the SARIF gate with only `contents: read`. If that run fails for a documented permission error, only the failing permission may be restored here with the exact GitHub error.
 
 ## Not applicable yet
 

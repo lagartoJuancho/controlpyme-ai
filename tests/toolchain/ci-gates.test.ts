@@ -98,8 +98,8 @@ describe("CI PR gates", () => {
     expect(codeql).toMatch(/upload-database:\s*false/);
     expect(codeql).toContain("scripts/codeql-sarif-gate.mjs");
     expect(codeql).not.toMatch(/continue-on-error:/);
-    expect(codeql).not.toMatch(/security-events:\s*write/);
-    expect(codeql).not.toMatch(/actions:\s*read/);
+    expect(codeql).not.toMatch(/security-events:\s*(?:read|write)/);
+    expect(codeql).toMatch(/actions:\s*read/);
     expect(codeql).not.toMatch(/packages:\s*read/);
   });
 });
