@@ -51,6 +51,10 @@ permissions:
 
 `analyze` also sets `upload-database: false` because that input defaults to `true` and would attempt a GitHub Code Scanning database upload that this private repo cannot use.
 
+Confirmed on https://github.com/lagartoJuancho/controlpyme-ai/actions/runs/34098085108: CodeQL Action v4.37.9 (`cdf488f595d80d6e07e03d4674febd5ab45fa938`) initialized, extracted JS/TS, analyzed, wrote local SARIF, and `scripts/codeql-sarif-gate.mjs` reported `1 file(s), 0 blocking findings`. The job completed successfully without `security-events: write` or `packages: read`.
+
+The same run still emits a **warning** that `security-events: read` would allow CodeQL Action API/experimental feature flags, with detail `Code scanning is not enabled for this repository`. That warning did not fail init, analyze, SARIF generation, or the local gate, so `security-events: read` is not added.
+
 ## Not applicable yet
 
 - **Trivy:** no canonical OCI/image artifact until #19. No fake image.
