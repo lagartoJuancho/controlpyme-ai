@@ -39,3 +39,6 @@ uploads/
 storage/
 tmp/
 temp/
+artifacts/out/
+.artifact-stage/
+.artifact-payload/

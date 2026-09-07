@@ -9,7 +9,10 @@ const dockerfiles = globSync("{Dockerfile,**/Dockerfile,**/Dockerfile.*}", {
   cwd: repoRoot,
 }).filter((path) => !path.startsWith("node_modules/") && !path.startsWith("docs/"));
 const ociHint = globSync("{**/*.tar,**/oci-layout}", { cwd: repoRoot }).filter(
-  (path) => !path.startsWith("node_modules/") && !path.startsWith("docs/"),
+  (path) =>
+    !path.startsWith("node_modules/") &&
+    !path.startsWith("docs/") &&
+    !path.startsWith("artifacts/"),
 );
 const iacFiles = globSync("infra/**/*.{tf,tofu}", { cwd: repoRoot });
 const infraEntries = existsSync(join(repoRoot, "infra"))
@@ -28,9 +31,13 @@ const report = {
 
 process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
 
-if (process.argv.includes("--require-deferred")) {
-  if (report.trivy !== "DEFERRED_NO_ARTIFACT" || report.iac !== "DEFERRED_NO_IAC") {
-    console.error("expected Trivy and IaC to remain deferred in #18");
+if (process.argv.includes("--require-current")) {
+  if (
+    report.trivy !== "ACTIVE" ||
+    report.iac !== "DEFERRED_NO_IAC" ||
+    report.zap !== "DEFERRED_NO_STAGING"
+  ) {
+    console.error("expected Trivy ACTIVE, IaC deferred, ZAP deferred");
     process.exit(1);
   }
 }

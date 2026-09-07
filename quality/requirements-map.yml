@@ -543,7 +543,7 @@ requirements:
         ref: planned/ecs-fargate
     status: IMPLEMENTED_UNVERIFIED
     notes: >
-      cpy-api, cpy-worker and cpy-scheduler exist as process shells. ECS Fargate is not implemented.
+      cpy-api, cpy-worker and cpy-scheduler exist as linux/amd64 OCI images. ECS Fargate is not implemented.
 
   - id: D-ARCH-303
     source: CPY-BASE-13
@@ -553,18 +553,49 @@ requirements:
     vertical_slices: []
     implementation:
       modules: [api, worker, scheduler]
-      issue: "#16"
+      issue: "#19"
     verification:
       - type: unit-test
-        ref: apps/worker/src/runtime.test.ts
-      - type: unit-test
-        ref: apps/scheduler/src/runtime.test.ts
+        ref: tests/artifacts/artifact-foundation.test.ts
       - type: ci-gate
-        ref: planned/container-images
-    status: IMPLEMENTED_UNVERIFIED
+        ref: .github/workflows/artifacts.yml
+      - type: ci-gate
+        ref: deploy/Dockerfile
+    status: COVERED
     notes: >
-      API/worker/scheduler are buildable and startable TypeScript processes. Container images
-      and deploy packaging are not implemented.
+      cpy-api, cpy-worker and cpy-scheduler are built as linux/amd64 Node 24 images, non-root,
+      smoked from docker-save archives, and recorded in the release manifest. Rolling deploy is
+      not in scope.
+
+  - id: D-ARCH-310
+    source: CPY-BASE-13
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-002]
+    vertical_slices: []
+    implementation:
+      modules: [infra]
+    verification:
+      - type: staging-smoke
+        ref: planned/rolling-deploy
+    status: PLANNED
+    notes: >
+      #19 produces immutable images. Rolling deployment is not implemented.
+
+  - id: D-ARCH-311
+    source: CPY-BASE-13
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-002]
+    vertical_slices: []
+    implementation:
+      modules: [infra]
+    verification:
+      - type: staging-smoke
+        ref: planned/application-rollback
+    status: PLANNED
+    notes: >
+      Immutable artifacts enable future rollback. Application rollback is not implemented in #19.
 
   - id: D-ARCH-346
     source: CPY-BASE-13
@@ -678,12 +709,14 @@ requirements:
     verification:
       - type: unit-test
         ref: apps/web/src/static-artifact.test.ts
+      - type: ci-gate
+        ref: scripts/artifacts-build.mjs
       - type: staging-smoke
         ref: planned/s3-cloudfront-alb
     status: IMPLEMENTED_UNVERIFIED
     notes: >
-      #17 produces a static SPA artifact that can be served without a Node frontend server.
-      Private S3, CloudFront and ALB same-origin routing are not implemented here.
+      #19 versions a deterministic static SPA archive. Private S3, CloudFront and ALB same-origin
+      routing are not implemented (#20).
 
   - id: D-ARCH-348
     source: CPY-BASE-13
@@ -724,10 +757,16 @@ requirements:
     vertical_slices: []
     implementation:
       modules: [infra, platform]
+      issue: "#19"
     verification:
       - type: ci-gate
+        ref: .github/workflows/artifacts.yml
+      - type: ci-gate
         ref: planned/github-actions-oidc
-    status: PLANNED
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      GitHub Actions produces docker-save archives, a static web archive and a release manifest.
+      AWS OIDC and registry promotion remain #20. Not COVERED.
 
   - id: D-ARCH-396
     source: CPY-BASE-13
@@ -790,10 +829,12 @@ requirements:
         ref: scripts/secret-scan.mjs
       - type: ci-gate
         ref: .github/workflows/codeql.yml
+      - type: ci-gate
+        ref: quality/artifacts-policy.json
     status: IMPLEMENTED_UNVERIFIED
     notes: >
-      Lockfile, pnpm audit, secretlint and CodeQL are active. Versioned OCI images belong to #19
-      and are not claimed here.
+      Lockfile, pnpm audit, secretlint, CodeQL and versioned OCI/archive identity are active.
+      Provider locks remain absent.
 
   - id: D-ARCH-312
     source: CPY-BASE-13
@@ -810,11 +851,12 @@ requirements:
       - type: staging-smoke
         ref: planned/staging-semantic-replica
       - type: ci-gate
-        ref: planned/immutable-build-artifacts
+        ref: .github/workflows/artifacts.yml
     status: IMPLEMENTED_UNVERIFIED
     notes: >
       #18 covers format/lint/typecheck/unit/architecture/coverage/security scans applicable now.
-      Domain tests, migration validation, immutable build, staging, smoke and production remain later.
+      #19 adds immutable docker-save/web archives. Domain tests, migration validation, staging and
+      production remain later. Not COVERED.
 
   - id: D-ARCH-362
     source: CPY-BASE-13
@@ -906,13 +948,14 @@ requirements:
         ref: scripts/dependency-audit.mjs
       - type: ci-gate
         ref: scripts/secret-scan.mjs
+      - type: ci-gate
+        ref: .github/workflows/artifacts.yml
       - type: unit-test
         ref: tests/toolchain/ci-gates.test.ts
     status: IMPLEMENTED_UNVERIFIED
     notes: >
-      CodeQL analysis runs in CI for JavaScript/TypeScript. GitHub code scanning upload is not
-      enabled on this private repository, so SARIF is fail-closed in-job. Dependency audit and
-      secretlint are active. Trivy, IaC, ZAP, auth and RLS suites remain deferred. Not COVERED.
+      CodeQL, pnpm audit, secretlint and Trivy (HIGH/CRITICAL fail-closed on the three runtime
+      images) are active. IaC, ZAP, auth and RLS suites remain deferred. Not COVERED.
 
   - id: D-ARCH-401
     source: CPY-BASE-13
@@ -995,12 +1038,35 @@ requirements:
       - type: ci-gate
         ref: .github/workflows/codeql.yml
       - type: ci-gate
+        ref: .github/workflows/artifacts.yml
+      - type: ci-gate
         ref: quality/pr-gates.yml
       - type: unit-test
         ref: tests/toolchain/ci-gates.test.ts
     status: COVERED
     notes: >
       Currently applicable PR paths are enforced: frozen install, format, lint, architecture,
-      typecheck, unit tests, coverage, build, CodeQL, secrets, dependency audit, PostgreSQL 18 smoke.
-      Future path-dependent gates (RLS, migrations, OpenAPI, E2E, Trivy, IaC, ZAP) are classified
-      as deferred, not simulated as success.
+      typecheck, unit tests, coverage, build, CodeQL, secrets, dependency audit, PostgreSQL 18 smoke,
+      immutable artifacts, and Trivy on container images. Future path-dependent gates (RLS,
+      migrations, OpenAPI, E2E, IaC, ZAP) remain deferred, not simulated as success.
+
+  - id: D-ARCH-415
+    source: CPY-BASE-13
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-002]
+    vertical_slices: []
+    implementation:
+      modules: [platform]
+      issue: "#19"
+    verification:
+      - type: ci-gate
+        ref: pnpm-lock.yaml
+      - type: ci-gate
+        ref: quality/artifacts-policy.json
+      - type: ci-gate
+        ref: scripts/artifacts-verify.mjs
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      Patches/minors are recorded via lockfile, Node 24 image digest, artifact SHA256 and the
+      release manifest. Provider locks and a complete toolchain registry are still absent. Not COVERED.

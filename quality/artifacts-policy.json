@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "platform": "linux/amd64",
+  "node": {
+    "major": 24,
+    "imageName": "node",
+    "imageTag": "24.20.0-alpine",
+    "digest": "sha256:4caaaf42195bcd6f6f3559a413b20cb8f8ad089e231ee874cf7701643966689f",
+    "indexDigest": "sha256:e67514e5d0f6c46656005e1b693b2ec9d52e80b641307de684d4a015ba7a4eaf"
+  },
+  "pnpmVersion": "11.22.0",
+  "trivy": {
+    "version": "0.74.0",
+    "blockingSeverities": ["HIGH", "CRITICAL"],
+    "checksums": {
+      "linux-x64": "2ae6fe3ee734b7fdf11335663e18c75ea12dccc76062f09f164a3b0f8be4371a",
+      "darwin-arm64": "1caada5e0e2091909357c7525d3aa76f4b660b13821bc143b190c7483e31cc11",
+      "darwin-x64": "472816f6888dda689d075c30254d4210b4d1035acf365aa72332f584c2f60485"
+    }
+  },
+  "services": ["cpy-api", "cpy-worker", "cpy-scheduler"],
+  "archiveFormat": "docker-save",
+  "digestSemantics": {
+    "releaseAuthority": "archiveSha256",
+    "imageConfigId": "docker image Id (config). Not a registry digest.",
+    "ociDigest": "not claimed; images are not pushed to a registry in #19. Pushing a docker-save archive to ECR/GHCR in #20 will mint a new registry manifest digest.",
+    "builderImageDigest": "optional docker buildx metadata containerimage.digest; recorded as build metadata only"
+  }
+}
