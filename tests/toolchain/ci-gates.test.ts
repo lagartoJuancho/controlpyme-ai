@@ -70,4 +70,36 @@ describe("CI PR gates", () => {
     expect(codeql).not.toMatch(/languages:[\s\S]*python/);
     expect(codeql).not.toMatch(/matrix:[\s\S]*python/);
   });
+
+  it("pins CodeQL Action v4 with the same immutable SHA for init and analyze", () => {
+    const codeql = read(".github/workflows/codeql.yml");
+    const codeqlActionV4Sha = "cdf488f595d80d6e07e03d4674febd5ab45fa938";
+    const codeqlActionV3Sha = "6f5948dfacef28e207b48d0905cf90c03365536d";
+    const uses = [
+      ...codeql.matchAll(
+        /uses:\s+github\/codeql-action\/(init|analyze)@([0-9a-f]{40})(?:\s+#\s*(v[\d.]+))?/g,
+      ),
+    ];
+    expect(uses.map((match) => match[1])).toEqual(["init", "analyze"]);
+    const initSha = uses[0]?.[2];
+    const analyzeSha = uses[1]?.[2];
+    expect(initSha).toBe(codeqlActionV4Sha);
+    expect(analyzeSha).toBe(codeqlActionV4Sha);
+    expect(initSha).toBe(analyzeSha);
+    expect(uses[0]?.[3]).toMatch(/^v4\./);
+    expect(uses[1]?.[3]).toMatch(/^v4\./);
+    expect(codeql).not.toContain(codeqlActionV3Sha);
+    expect(codeql).not.toMatch(/github\/codeql-action\/(?:init|analyze)@v3(?:[\s.@]|$)/);
+    expect(codeql).not.toMatch(
+      /github\/codeql-action\/(?:init|analyze)@[0-9a-f]{40}[^\n]*#\s*v3\./,
+    );
+    expect(codeql).not.toMatch(/github\/codeql-action\/(?:init|analyze)@(?:v4|main|latest)\b/);
+    expect(codeql).toMatch(/upload:\s*never/);
+    expect(codeql).toMatch(/upload-database:\s*false/);
+    expect(codeql).toContain("scripts/codeql-sarif-gate.mjs");
+    expect(codeql).not.toMatch(/continue-on-error:/);
+    expect(codeql).not.toMatch(/security-events:\s*write/);
+    expect(codeql).not.toMatch(/actions:\s*read/);
+    expect(codeql).not.toMatch(/packages:\s*read/);
+  });
 });
