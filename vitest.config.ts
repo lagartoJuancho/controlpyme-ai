@@ -4,12 +4,17 @@ export default defineConfig({
   test: {
     name: "toolchain",
     environment: "node",
+    hookTimeout: 60_000,
+    testTimeout: 60_000,
     include: [
       "tests/toolchain/**/*.test.ts",
       "tests/architecture/**/*.test.ts",
       "tests/config/**/*.test.ts",
       "tests/observability/**/*.test.ts",
       "tests/environment/**/*.test.ts",
+      "tests/coverage/**/*.test.ts",
+      "tests/security/**/*.test.ts",
     ],
+    exclude: ["tests/coverage/fixtures/**"],
   },
 });

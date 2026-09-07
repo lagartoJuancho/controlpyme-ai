@@ -1,0 +1,51 @@
+always:
+  - frozen-install
+  - format
+  - lint
+  - typecheck
+  - architecture
+  - unit-tests
+  - coverage
+  - build
+  - sast-codeql
+  - secret-scan
+
+when_dependencies_change:
+  gates:
+    - dependency-vulnerability
+
+when_real_container_artifact:
+  status: deferred_no_artifact
+  gates:
+    - trivy
+
+when_real_iac:
+  status: deferred_no_iac
+  gates:
+    - iac-validation
+
+when_domain_db_exists:
+  status: deferred_no_domain_db
+  gates:
+    - postgresql-domain-integration
+    - migration-tests
+    - concurrency
+    - idempotency
+    - rls
+
+when_api_contracts_exist:
+  status: deferred_no_product_api
+  gates:
+    - openapi-contracts
+
+when_critical_ui_exists:
+  status: deferred_no_product_ui
+  gates:
+    - component-tests
+    - chromium-e2e
+
+when_staging_exists:
+  status: deferred_no_staging
+  gates:
+    - zap
+    - staging-smoke
