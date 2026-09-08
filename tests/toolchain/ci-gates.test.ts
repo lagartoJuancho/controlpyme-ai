@@ -13,7 +13,11 @@ function read(relativePath: string): string {
 describe("CI PR gates", () => {
   it("keeps frozen lockfile as the only install authority", () => {
     const pkg = JSON.parse(read("package.json")) as { scripts: Record<string, string> };
-    const workflows = [read(".github/workflows/ci.yml"), read(".github/workflows/codeql.yml")];
+    const workflows = [
+      read(".github/workflows/ci.yml"),
+      read(".github/workflows/codeql.yml"),
+      read(".github/workflows/artifacts.yml"),
+    ];
     for (const workflow of workflows) {
       expect(workflow).not.toMatch(/\bnpm (?:install|ci)\b|\byarn /);
       expect(workflow).not.toMatch(/python|setup-python|pytest|pip install/i);
@@ -26,9 +30,11 @@ describe("CI PR gates", () => {
   });
 
   it("does not mask material failures with retries or allow-failure", () => {
-    const workflows = [read(".github/workflows/ci.yml"), read(".github/workflows/codeql.yml")].join(
-      "\n",
-    );
+    const workflows = [
+      read(".github/workflows/ci.yml"),
+      read(".github/workflows/codeql.yml"),
+      read(".github/workflows/artifacts.yml"),
+    ].join("\n");
     expect(workflows).not.toMatch(/continue-on-error:\s*true/);
     expect(workflows).not.toMatch(/allow-failure/);
     expect(workflows).not.toMatch(/\|\|\s*true/);
@@ -43,23 +49,26 @@ describe("CI PR gates", () => {
     expect(ci).toMatch(/name:\s*Dependencies[\s\S]*pnpm security:dependencies/);
   });
 
-  it("does not claim Trivy or IaC scans while those paths are absent", () => {
+  it("keeps IaC and ZAP deferred while Trivy is active for container artifacts", () => {
     const applicability = spawnSync(
       process.execPath,
-      [join(repoRoot, "scripts/security-applicability.mjs"), "--require-deferred"],
+      [join(repoRoot, "scripts/security-applicability.mjs"), "--require-current"],
       { cwd: repoRoot, encoding: "utf8" },
     );
     expect(applicability.status, `${applicability.stdout}\n${applicability.stderr}`).toBe(0);
     const report = JSON.parse(applicability.stdout) as { trivy: string; iac: string; zap: string };
-    expect(report.trivy).toBe("DEFERRED_NO_ARTIFACT");
+    expect(report.trivy).toBe("ACTIVE");
     expect(report.iac).toBe("DEFERRED_NO_IAC");
     expect(report.zap).toBe("DEFERRED_NO_STAGING");
-    const workflows = [read(".github/workflows/ci.yml"), read(".github/workflows/codeql.yml")].join(
-      "\n",
-    );
-    expect(workflows).not.toMatch(/aquasecurity\/trivy-action|trivy image/i);
-    expect(workflows).not.toMatch(/terraform|opentofu|tflint/i);
-    expect(workflows).not.toMatch(/\bzap\b/i);
+    const qualityWorkflows = [
+      read(".github/workflows/ci.yml"),
+      read(".github/workflows/codeql.yml"),
+    ].join("\n");
+    expect(qualityWorkflows).not.toMatch(/aquasecurity\/trivy-action|trivy image/i);
+    expect(qualityWorkflows).not.toMatch(/terraform|opentofu|tflint/i);
+    expect(qualityWorkflows).not.toMatch(/\bzap\b/i);
+    expect(read(".github/workflows/artifacts.yml")).not.toMatch(/continue-on-error:/);
+    expect(read(".github/workflows/artifacts.yml")).not.toMatch(/@v\d+\s*$/m);
   });
 
   it("limits CodeQL to JavaScript/TypeScript and gates SARIF without GitHub code scanning upload", () => {

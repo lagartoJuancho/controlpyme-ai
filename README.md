@@ -44,7 +44,7 @@ pnpm security:dependencies
 
 Root scripts compose Turbo JS/TS tasks. `pnpm architecture` is an explicit D-ARCH-400 gate. `pnpm coverage` enforces global 80% lines / 75% branches. Financial Domain 90/85 is configured for `backend/<module>/domain` and applies when that code exists.
 
-`pnpm check` runs the local reproducible gates above except GitHub-hosted CodeQL. See `quality/security-gates.md`.
+`pnpm check` runs the local reproducible gates above except GitHub-hosted CodeQL, Docker artifact builds, and Trivy. See `quality/security-gates.md` and `quality/artifacts.md`.
 
 A Node major other than 24 is rejected by `engines`, `.npmrc` `engine-strict`, and CI.
 
@@ -96,7 +96,18 @@ pnpm check
 
 `pnpm build` builds every canonical workspace, including the Vite static SPA.
 
-PR CI against `develop` runs the same scripts plus GitHub CodeQL (JavaScript/TypeScript only) and PostgreSQL 18 smoke. GitHub-native dependency review is unavailable on this private repository; `pnpm audit --audit-level=high` is the fail-closed dependency gate. Trivy, IaC validation and ZAP are deferred until artifacts, IaC and staging exist.
+PR CI against `develop` runs the same scripts plus GitHub CodeQL (JavaScript/TypeScript only), PostgreSQL 18 smoke, immutable artifact build/smoke, and Trivy on the three runtime images. GitHub-native dependency review is unavailable on this private repository; `pnpm audit --audit-level=high` is the fail-closed dependency gate. IaC validation and ZAP remain deferred until OpenTofu and staging exist.
+
+Immutable artifacts (Docker required):
+
+```bash
+pnpm artifacts:build
+pnpm artifacts:smoke
+pnpm artifacts:verify
+pnpm security:containers
+```
+
+See `quality/artifacts.md`.
 
 These baseline checks do not require Docker, database, or external provider credentials. Redis is not part of the MVP. There is no remaining Python worker runtime.
 

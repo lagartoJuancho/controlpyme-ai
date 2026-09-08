@@ -15,7 +15,7 @@ when_dependencies_change:
     - dependency-vulnerability
 
 when_real_container_artifact:
-  status: deferred_no_artifact
+  status: active
   gates:
     - trivy
 
