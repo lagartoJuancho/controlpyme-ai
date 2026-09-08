@@ -62,6 +62,18 @@ if (manifest.lockfileSha256 !== lockfileSha) {
 if (manifest.platform !== "linux/amd64") {
   fail(`unexpected platform ${String(manifest.platform)}`);
 }
+if (
+  typeof manifest.hostNodeVersion !== "string" ||
+  !/^\d+\.\d+\.\d+$/.test(manifest.hostNodeVersion)
+) {
+  fail("hostNodeVersion is missing or malformed");
+}
+if (
+  typeof manifest.containerNodeVersion !== "string" ||
+  !/^\d+\.\d+\.\d+$/.test(manifest.containerNodeVersion)
+) {
+  fail("containerNodeVersion is missing or malformed");
+}
 
 const artifacts = manifest.artifacts;
 if (!Array.isArray(artifacts) || artifacts.length !== 4) {

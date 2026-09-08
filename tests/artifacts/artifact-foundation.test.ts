@@ -26,25 +26,44 @@ function mapStatus(id: string): string {
 }
 
 describe("artifact foundation", () => {
-  it("pins a single multi-target Dockerfile to Node 24 by digest", () => {
+  it("pins toolchain Alpine and distroless runtime without live apk upgrade", () => {
     const dockerfile = read("deploy/Dockerfile");
     const policy = JSON.parse(read("quality/artifacts-policy.json")) as {
       platform: string;
+      hostNodeVersion: string;
+      containerNodeVersion: string;
       node: { major: number; imageTag: string; digest: string };
+      runtime: { imageName: string; imageTag: string; digest: string; user: string };
+      dockerfileFrontend: { version: string; digest: string };
+      buildx: { version: string };
+      buildkit: { version: string; digest: string; image: string };
     };
     expect(policy.node.major).toBe(24);
+    expect(policy.hostNodeVersion).toBe("24.20.0");
+    expect(policy.containerNodeVersion).toBe("24.20.0");
     expect(policy.node.imageTag).toMatch(/^24\.\d+\.\d+-alpine$/);
     expect(policy.node.digest).toMatch(/^sha256:[0-9a-f]{64}$/);
+    expect(policy.runtime.imageName).toBe("gcr.io/distroless/nodejs24-debian13");
+    expect(policy.runtime.imageTag).toBe("nonroot");
+    expect(policy.runtime.digest).toMatch(/^sha256:[0-9a-f]{64}$/);
     expect(policy.platform).toBe("linux/amd64");
-    const from = `FROM node:${policy.node.imageTag}@${policy.node.digest}`;
-    expect(dockerfile).toContain(from);
+    const toolchainFrom = `FROM node:${policy.node.imageTag}@${policy.node.digest}`;
+    const runtimeFrom = `FROM ${policy.runtime.imageName}:${policy.runtime.imageTag}@${policy.runtime.digest}`;
+    expect(dockerfile).toContain(toolchainFrom);
+    expect(dockerfile).toContain(runtimeFrom);
+    expect(dockerfile).toContain(
+      `# syntax=docker/dockerfile:${policy.dockerfileFrontend.version}@${policy.dockerfileFrontend.digest}`,
+    );
+    expect(dockerfile).not.toMatch(/# syntax=docker\/dockerfile:\d+(?:\.\d+)?\s*$/m);
+    expect(dockerfile).not.toMatch(/apk\s+upgrade/);
     expect(dockerfile).toMatch(/FROM runtime AS cpy-api/);
     expect(dockerfile).toMatch(/FROM runtime AS cpy-worker/);
     expect(dockerfile).toMatch(/FROM runtime AS cpy-scheduler/);
     expect(dockerfile).toMatch(
-      /COPY --from=compiled --chown=node:node \/payload\/cpy-api\/ \/app\/\nUSER node/,
+      /COPY --from=compiled --chown=65532:65532 \/payload\/cpy-api\/ \/app\/\nUSER 65532/,
     );
-    expect(dockerfile).toMatch(/CMD \["node", "dist\/main\.js"\]/);
+    expect(dockerfile).toMatch(/CMD \["dist\/main\.js"\]/);
+    expect(dockerfile).not.toMatch(/CMD \["node", "dist\/main\.js"\]/);
     expect(dockerfile).not.toMatch(/node:(?:24|lts|latest)(?:\s|$)/);
     expect(dockerfile).not.toMatch(
       /ARG (?:OPENAI_API_KEY|AWS_SECRET_ACCESS_KEY|WORKOS_API_KEY|DATABASE_URL)/,
@@ -53,6 +72,51 @@ describe("artifact foundation", () => {
       /ENV (?:OPENAI_API_KEY|AWS_SECRET_ACCESS_KEY|WORKOS_API_KEY|DATABASE_URL)=/,
     );
     expect(dockerfile).not.toMatch(/COPY \. \./);
+  });
+
+  it("pins Buildx and BuildKit digests in policy and artifact workflow", () => {
+    const policy = JSON.parse(read("quality/artifacts-policy.json")) as {
+      dockerfileFrontend: { version: string; digest: string };
+      buildx: { version: string };
+      buildkit: { image: string; version: string; digest: string };
+    };
+    expect(policy.dockerfileFrontend.version).toBe("1.7.1");
+    expect(policy.dockerfileFrontend.digest).toMatch(/^sha256:[0-9a-f]{64}$/);
+    expect(policy.buildx.version).toMatch(/^v\d+\.\d+\.\d+$/);
+    expect(policy.buildkit.version).toMatch(/^v\d+\.\d+\.\d+$/);
+    expect(policy.buildkit.digest).toMatch(/^sha256:[0-9a-f]{64}$/);
+    expect(policy.buildkit.image).toBe("moby/buildkit");
+    const workflow = read(".github/workflows/artifacts.yml");
+    expect(workflow).toContain(`version: ${policy.buildx.version}`);
+    expect(workflow).toContain(
+      `image=${policy.buildkit.image}:${policy.buildkit.version}@${policy.buildkit.digest}`,
+    );
+    expect(workflow).not.toMatch(/buildx-stable-1/);
+    expect(workflow).toContain('node-version: "24.20.0"');
+    expect(workflow).not.toMatch(/node-version:\s*"24"/);
+    expect(workflow).toContain("synthetic merge candidate");
+  });
+
+  it("rebuild-check uses a fresh no-cache path and preserves the canonical archive", () => {
+    const build = read("scripts/artifacts-build.mjs");
+    expect(build).toContain("--no-cache");
+    expect(build).toContain(".rebuild-check");
+    expect(build).toContain("firstArchiveSha256");
+    expect(build).toContain("secondArchiveSha256");
+    expect(build).toContain("firstImageConfigId");
+    expect(build).toContain("secondImageConfigId");
+    expect(build).toContain("firstImageManifestDigest");
+    expect(build).toContain("secondImageManifestDigest");
+    expect(build).toContain("canonicalPreserved");
+    expect(build).toContain("rebuild-check overwrote the canonical first cpy-api archive");
+    expect(build).toMatch(/tag:\s*`\$\{services\[0\]\}:\$\{sha\}-rebuild-check`/);
+    expect(build).not.toMatch(/containerArtifacts\[0\]\s*=\s*second/);
+    expect(build).toContain("differenceExplanation");
+    expect(build).toContain("--provenance=false");
+    expect(build).toContain("--sbom=false");
+    expect(read("scripts/artifacts-lib.mjs")).toContain("normalizePayloadForReproducibility");
+    expect(read("scripts/artifacts-lib.mjs")).toContain("prunedAt");
+    expect(read("deploy/Dockerfile")).toMatch(/FROM deps AS compiled\nARG SOURCE_DATE_EPOCH=0/);
   });
 
   it("keeps dockerignore strict and independent of gitignore", () => {
@@ -130,7 +194,7 @@ describe("artifact foundation", () => {
   });
 
   it("does not mark rolling deploy, rollback, ECS, or AWS OIDC as COVERED", () => {
-    expect(mapStatus("D-ARCH-303")).toBe("COVERED");
+    expect(mapStatus("D-ARCH-303")).toBe("IMPLEMENTED_UNVERIFIED");
     expect(mapStatus("D-ARCH-310")).toBe("PLANNED");
     expect(mapStatus("D-ARCH-311")).toBe("PLANNED");
     expect(mapStatus("D-ARCH-312")).toBe("IMPLEMENTED_UNVERIFIED");
@@ -197,7 +261,8 @@ describe("manifest integrity verifier", () => {
       schemaVersion: 1,
       gitSha,
       sourceCommit: gitSha,
-      nodeVersion: "24.20.0",
+      hostNodeVersion: "24.20.0",
+      containerNodeVersion: "24.20.0",
       pnpmVersion: "11.22.0",
       lockfileSha256: lockfile,
       platform: "linux/amd64",

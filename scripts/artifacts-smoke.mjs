@@ -274,17 +274,30 @@ async function smokeProcess(service, tag) {
 }
 
 function assertImageHasNoForbiddenPaths(tag) {
-  const result = docker([
-    "run",
-    "--rm",
-    "--user",
-    "root",
-    "--entrypoint",
-    "sh",
-    tag,
-    "-c",
-    "test ! -e /app/.env && test ! -e /app/.git && test ! -d /app/tests && test ! -d /app/docs && test ! -e /app/node_modules/typescript && test ! -e /app/node_modules/vitest && test ! -e /app/node_modules/tsx && test ! -e /app/node_modules/prettier && test ! -e /app/node_modules/turbo && test ! -e /usr/local/lib/node_modules/npm && test ! -e /usr/local/lib/node_modules/corepack",
-  ]);
+  // Distroless has no shell; probe with the image Node entrypoint.
+  const probe = `
+const fs = require("fs");
+const forbidden = [
+  "/app/.env",
+  "/app/.git",
+  "/app/tests",
+  "/app/docs",
+  "/app/node_modules/typescript",
+  "/app/node_modules/vitest",
+  "/app/node_modules/tsx",
+  "/app/node_modules/prettier",
+  "/app/node_modules/turbo",
+  "/usr/local/lib/node_modules/npm",
+  "/usr/local/lib/node_modules/corepack",
+];
+for (const path of forbidden) {
+  if (fs.existsSync(path)) {
+    console.error(path);
+    process.exit(1);
+  }
+}
+`;
+  const result = docker(["run", "--rm", "--entrypoint", "/nodejs/bin/node", tag, "-e", probe]);
   if (result.status !== 0) {
     throw new Error(`${tag} contains forbidden paths\n${result.stdout}\n${result.stderr}`);
   }

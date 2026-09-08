@@ -72,11 +72,11 @@ pnpm artifacts:verify
 pnpm security:containers
 ```
 
-| Gate   | Tool                                                                                 | Why                                                                                   |
-| ------ | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------- |
-| SAST   | GitHub CodeQL `javascript-typescript` (`github/codeql-action` v4.37.9)               | Unchanged from #18                                                                    |
-| Images | `deploy/Dockerfile` multi-target, Node `24.20.0-alpine` digest-pinned, `linux/amd64` | Real JS payloads via `tsc` emit + `pnpm deploy --prod`; final `CMD node dist/main.js` |
-| Trivy  | Trivy `0.74.0` (release tarball SHA256-pinned)                                       | HIGH/CRITICAL fail-closed on `cpy-api`, `cpy-worker`, `cpy-scheduler`                 |
+| Gate   | Tool                                                                                                                                   | Why                                                                              |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| SAST   | GitHub CodeQL `javascript-typescript` (`github/codeql-action` v4.37.9)                                                                 | Unchanged from #18                                                               |
+| Images | `deploy/Dockerfile` multi-target; Alpine toolchain + distroless Node 24 runtime, both digest-pinned, `linux/amd64`, no live OS upgrade | Real JS payloads via `tsc` emit + `pnpm deploy --prod`; final `CMD dist/main.js` |
+| Trivy  | Trivy `0.74.0` (release tarball SHA256-pinned)                                                                                         | HIGH/CRITICAL fail-closed on `cpy-api`, `cpy-worker`, `cpy-scheduler`            |
 
 See `quality/artifacts.md` for digest semantics and how #20 should `docker load` the saved archives without rebuild.
 

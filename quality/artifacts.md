@@ -11,7 +11,7 @@ pnpm artifacts:verify
 pnpm security:containers
 ```
 
-`pnpm artifacts:build --rebuild-check` rebuilds the web archive a second time and rebuilds `cpy-api` to measure byte identity.
+`pnpm artifacts:build --rebuild-check` rebuilds the web archive a second time and rebuilds `cpy-api` with `--no-cache` into `artifacts/out/.rebuild-check/` (non-promotable) while keeping the first archive as the canonical release artifact. Comparison records archive SHA256, image config ID, and Buildx image-manifest digest for both builds.
 
 Docker is required for image build/smoke/Trivy. It is not part of `pnpm check`.
 
@@ -31,6 +31,7 @@ Also written:
 - `release-manifest-<FULL_GIT_SHA>.json`
 - `SHA256SUMS-<FULL_GIT_SHA>`
 - `trivy/cpy-*-<FULL_GIT_SHA>.json`
+- `.rebuild-check/` comparison outputs when `--rebuild-check` is used (not release artifacts)
 
 Verify checksums:
 
@@ -51,34 +52,43 @@ Apps still export/run TypeScript locally via `tsx` (`pnpm api:start`, etc.). Pub
 3. `pnpm deploy --prod --legacy` into a payload directory;
 4. copies that payload into the final image.
 
-The final image `CMD` is `node dist/main.js`. No `tsx`, TypeScript, Vitest, Prettier, Turbo, or Git.
+The final image CMD is `dist/main.js` (distroless ENTRYPOINT is `/nodejs/bin/node`). No `tsx`, TypeScript, Vitest, Prettier, Turbo, or Git.
 
 ## Containers
 
 One multi-target Dockerfile: `deploy/Dockerfile`.
 
 - Platform: `linux/amd64`
-- Base: `node:24.20.0-alpine@sha256:4caaaf42195bcd6f6f3559a413b20cb8f8ad089e231ee874cf7701643966689f` (also recorded in `quality/artifacts-policy.json`)
-- Why Alpine: official `24.20.0-bookworm-slim` reports 60 HIGH/CRITICAL OS findings (`perl-base`, `zlib1g`, `util-linux`, …) with `fixed=none`. Alpine is still Node 24, digest-pinned, then `apk upgrade` plus removal of bundled npm/yarn/corepack.
-- User: `node`
+- Dockerfile frontend: `docker/dockerfile:1.7.1@sha256:a57df69d0ea827fb7266491f2813635de6f17269be881f696fbfdf2d83dda33e`
+- Toolchain base: `node:24.20.0-alpine@sha256:4caaaf42195bcd6f6f3559a413b20cb8f8ad089e231ee874cf7701643966689f` (build only)
+- Runtime base: `gcr.io/distroless/nodejs24-debian13:nonroot@sha256:23a384b4596ec311f78ac9c46af2b8cc0ed403d1f9c3c249111266d7f56319db`
+- Why distroless runtime: Alpine/bookworm Node images report HIGH/CRITICAL findings that require a live OS package upgrade to clear. Distroless scans clean at HIGH/CRITICAL with a digest-pinned base and **no** `apk upgrade` / `apt-get upgrade`.
+- User: `65532` (distroless nonroot)
 - Targets: `cpy-api`, `cpy-worker`, `cpy-scheduler`
+- Buildx `v0.37.0` + BuildKit `moby/buildkit:v0.32.2@sha256:040d34121c27906c4ff9ac152a30d52bf2c5d328d3bb748916bb3d2743c02528` (linux/amd64)
 
-Web is not containerized.
+Web is not containerized. Artifact host Node for Vite is exactly `24.20.0` (recorded separately from `containerNodeVersion`).
+
+## Source identity (PR vs develop)
+
+**Option A (active):** On `pull_request`, `GIT_SHA` / `github.sha` is the **synthetic merge candidate** of the PR into `develop`. Artifact filenames and the manifest describe that merge tree. On `push` to `develop`, the SHA is the real develop commit. Do not label merge-candidate bytes as “PR HEAD”.
 
 ## Digest semantics
 
 Release identity for promotion is **`archiveSha256`** of the stored files.
 
-| Field                     | Meaning                                                                                        |
-| ------------------------- | ---------------------------------------------------------------------------------------------- |
-| `gitSha` / `sourceCommit` | Full Git commit                                                                                |
-| `lockfileSha256`          | SHA256 of `pnpm-lock.yaml`                                                                     |
-| `artifacts[].sha256`      | SHA256 of the stored archive bytes                                                             |
-| `imageTag`                | Convenience `cpy-*:<FULL_GIT_SHA>` after `docker load`. Not sufficient as promotion authority. |
-| `imageConfigId`           | Docker image config ID (`sha256:<64>`). Not a registry digest.                                 |
-| `ociDigest`               | Always `null` in #19. Images are not pushed.                                                   |
-| `builderImageDigest`      | Optional Buildx `containerimage.digest` recorded as build metadata only                        |
-| `baseImageDigest`         | Pinned Node base digest                                                                        |
+| Field                     | Meaning                                                                                                                   |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `gitSha` / `sourceCommit` | Full Git commit (merge candidate on PR; real SHA on develop push)                                                         |
+| `hostNodeVersion`         | Exact Node that ran the host Web/Vite build                                                                               |
+| `containerNodeVersion`    | Exact Node inside the runtime base                                                                                        |
+| `lockfileSha256`          | SHA256 of `pnpm-lock.yaml`                                                                                                |
+| `artifacts[].sha256`      | SHA256 of the stored archive bytes                                                                                        |
+| `imageTag`                | Convenience `cpy-*:<FULL_GIT_SHA>` after `docker load`. Not sufficient as promotion authority.                            |
+| `imageConfigId`           | Buildx `containerimage.config.digest` (fallback: docker image Id). Not a registry digest.                                 |
+| `imageManifestDigest`     | Buildx `containerimage.digest` for the local build — image-manifest content identity, **not** an ECR/GHCR registry digest |
+| `ociDigest`               | Always `null` in #19. Images are not pushed.                                                                              |
+| `baseImageDigest`         | Pinned distroless runtime digest                                                                                          |
 
 `latest`, `stable`, `current`, `prod`, and `staging` are forbidden as release tags.
 
@@ -88,7 +98,7 @@ Loading for a future #20 without rebuild:
 docker load --input cpy-api-<FULL_GIT_SHA>.tar
 ```
 
-Pushing that image to ECR/GHCR **will mint a new registry manifest digest**. Do not treat `imageConfigId` as a registry digest.
+Pushing that image to ECR/GHCR **will mint a new registry manifest digest**. Do not treat `imageConfigId` or `imageManifestDigest` as a registry digest.
 
 ## Smoke
 
@@ -108,4 +118,4 @@ Pinned `v0.74.0` (checksums in `quality/artifacts-policy.json`). HIGH and CRITIC
 
 Web archives are packed with sorted names, uid/gid 0, gzip `mtime=0`, and tar `mtime=SOURCE_DATE_EPOCH` (Git commit time). Vite is invoked with `SOURCE_DATE_EPOCH` set. Same-commit rebuilds are expected to be byte-identical for the web archive.
 
-Docker-save archives often differ across rebuilds because BuildKit timestamps/layer metadata change. The manifest records a `cpy-api` rebuild comparison when `--rebuild-check` is used. Traceability is the SHA256 of the specific archive bytes produced by that run, not a claim of OCI byte identity.
+Container payloads normalize pnpm `.modules.yaml` `prunedAt` and clamp payload mtimes to `SOURCE_DATE_EPOCH` before the final COPY. Buildx runs with `--provenance=false --sbom=false`. Docker-save archives may still differ across independent rebuilds even when image config/manifest digests match (tar packaging metadata). `--rebuild-check` must use `--no-cache` and must not overwrite the canonical first archive. Traceability is the SHA256 of the specific archive bytes produced by that run, not a claim of docker-save byte identity.

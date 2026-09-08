@@ -4,11 +4,13 @@ import {
   copyFileSync,
   cpSync,
   existsSync,
+  lutimesSync,
   mkdirSync,
   readFileSync,
   readdirSync,
   rmSync,
   statSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { spawnSync } from "node:child_process";
@@ -95,6 +97,28 @@ export function sourceDateEpoch() {
 
 export function nodeImageRef(policy = loadArtifactsPolicy()) {
   return `${policy.node.imageName}:${policy.node.imageTag}@${policy.node.digest}`;
+}
+
+export function runtimeImageRef(policy = loadArtifactsPolicy()) {
+  return `${policy.runtime.imageName}:${policy.runtime.imageTag}@${policy.runtime.digest}`;
+}
+
+export function dockerfileFrontendDirective(policy = loadArtifactsPolicy()) {
+  const frontend = policy.dockerfileFrontend;
+  return `# syntax=${frontend.image}:${frontend.version}@${frontend.digest}`;
+}
+
+export function hostNodeVersion() {
+  return process.versions.node;
+}
+
+export function assertHostNodeMatchesPolicy(policy = loadArtifactsPolicy()) {
+  const actual = hostNodeVersion();
+  if (actual !== policy.hostNodeVersion) {
+    throw new Error(
+      `artifact host Node must be exactly ${policy.hostNodeVersion}, received ${actual}`,
+    );
+  }
 }
 
 export function dockerfileFromLine(policy = loadArtifactsPolicy()) {
@@ -258,6 +282,55 @@ function tarHeader(name, size, mtime) {
   }
   write(`${checksum.toString(8).padStart(6, "0")}\0 `, 148, 8);
   return header;
+}
+
+export function normalizePayloadForReproducibility(payloadRoot, epochSeconds) {
+  const epoch = Number(epochSeconds);
+  if (!Number.isInteger(epoch) || epoch < 0) {
+    throw new Error(`SOURCE_DATE_EPOCH must be a non-negative integer, received ${epochSeconds}`);
+  }
+  const epochDate = new Date(epoch * 1000);
+  const prunedAt = epochDate.toUTCString();
+
+  const rewriteModulesYaml = (directory) => {
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      const fullPath = join(directory, entry.name);
+      if (entry.isDirectory()) {
+        rewriteModulesYaml(fullPath);
+        continue;
+      }
+      if (!entry.isFile() || entry.name !== ".modules.yaml") {
+        continue;
+      }
+      const original = readFileSync(fullPath, "utf8");
+      const rewritten = original.replace(/"prunedAt"\s*:\s*"[^"]*"/gu, `"prunedAt": "${prunedAt}"`);
+      if (rewritten !== original) {
+        writeFileSync(fullPath, rewritten);
+      }
+    }
+  };
+
+  const clampMtimes = (directory) => {
+    for (const entry of readdirSync(directory, { withFileTypes: true })) {
+      const fullPath = join(directory, entry.name);
+      if (entry.isDirectory()) {
+        clampMtimes(fullPath);
+        utimesSync(fullPath, epochDate, epochDate);
+        continue;
+      }
+      if (entry.isSymbolicLink()) {
+        lutimesSync(fullPath, epochDate, epochDate);
+        continue;
+      }
+      if (entry.isFile()) {
+        utimesSync(fullPath, epochDate, epochDate);
+      }
+    }
+  };
+
+  rewriteModulesYaml(payloadRoot);
+  clampMtimes(payloadRoot);
+  utimesSync(payloadRoot, epochDate, epochDate);
 }
 
 export function writeDeterministicTarGz(sourceDirectory, destination, mtime) {

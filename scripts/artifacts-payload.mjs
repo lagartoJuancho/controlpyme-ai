@@ -2,8 +2,10 @@
 import { join, resolve, sep } from "node:path";
 import {
   compileRuntimePayload,
+  normalizePayloadForReproducibility,
   repoRoot,
   rewriteInPlaceAndDeploy,
+  sourceDateEpoch,
   stageAndDeployPayloads,
 } from "./artifacts-lib.mjs";
 
@@ -35,3 +37,5 @@ if (inPlace) {
 } else {
   stageAndDeployPayloads(payloadRoot);
 }
+
+normalizePayloadForReproducibility(payloadRoot, sourceDateEpoch());
