@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join, resolve, sep } from "node:path";
 import { gitSha, parseOciDigest, repoRoot, sha256File } from "./artifacts-lib.mjs";
 
 const directory = process.argv[2] ?? join(repoRoot, "artifacts/out");
@@ -11,6 +11,21 @@ const expectedSha = process.argv.includes("--git-sha")
 function fail(message) {
   console.error(`manifest integrity: ${message}`);
   process.exit(1);
+}
+
+function resolveArtifactPath(rootDirectory, filename) {
+  if (typeof filename !== "string" || filename.length === 0) {
+    fail("empty artifact filename");
+  }
+  if (filename !== basename(filename) || filename.includes("..") || filename.includes("\0")) {
+    fail(`artifact filename must be a plain basename: ${filename}`);
+  }
+  const root = resolve(rootDirectory);
+  const path = resolve(root, filename);
+  if (path !== root && !path.startsWith(`${root}${sep}`)) {
+    fail(`artifact path escapes directory: ${filename}`);
+  }
+  return path;
 }
 
 const files = existsSync(directory) ? readdirSync(directory) : [];
@@ -77,7 +92,7 @@ for (const artifact of artifacts) {
       fail(`${artifact.name} imageTag must use the full git SHA`);
     }
   }
-  const path = join(directory, artifact.filename);
+  const path = resolveArtifactPath(directory, artifact.filename);
   if (!existsSync(path)) {
     fail(`missing artifact file ${artifact.filename}`);
   }

@@ -3,7 +3,7 @@ import { createServer } from "node:http";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, extname, join } from "node:path";
+import { dirname, extname, join, resolve, sep } from "node:path";
 import { gunzipSync } from "node:zlib";
 import {
   gitSha,
@@ -50,6 +50,25 @@ async function waitForHttp(url, attempts = 40) {
   throw new Error(`timed out waiting for ${url}`);
 }
 
+function resolveContainedPath(rootDirectory, relativePath) {
+  if (typeof relativePath !== "string" || relativePath.length === 0) {
+    throw new Error("empty relative path");
+  }
+  if (relativePath.includes("\0")) {
+    throw new Error("nul byte in path");
+  }
+  const parts = relativePath.split(/[/\\]/u).filter((part) => part.length > 0 && part !== ".");
+  if (parts.some((part) => part === "..")) {
+    throw new Error(`path escapes root: ${relativePath}`);
+  }
+  const root = resolve(rootDirectory);
+  const target = resolve(root, ...parts);
+  if (target !== root && !target.startsWith(`${root}${sep}`)) {
+    throw new Error(`path escapes root: ${relativePath}`);
+  }
+  return target;
+}
+
 function extractTarGz(archivePath, destination) {
   const tar = gunzipSync(readFileSync(archivePath));
   let offset = 0;
@@ -68,7 +87,7 @@ function extractTarGz(archivePath, destination) {
     const size = Number.parseInt(sizeText, 8);
     const fileStart = offset + 512;
     const body = tar.subarray(fileStart, fileStart + size);
-    const target = join(destination, name);
+    const target = resolveContainedPath(destination, name);
     mkdirSync(dirname(target), { recursive: true });
     writeFileSync(target, body);
     offset = fileStart + Math.ceil(size / 512) * 512;
@@ -98,8 +117,13 @@ async function smokeWeb() {
     throw new Error("web archive index.html missing expected shell");
   }
   const server = createServer((request, response) => {
-    const relativePath = request.url === "/" ? "/index.html" : (request.url ?? "/index.html");
-    const filePath = join(directory, relativePath.replace(/^\/+/u, ""));
+    // Smoke only needs GET /. Map to a fixed relative file; do not join raw request.url.
+    if (request.url !== "/" && request.url !== "/index.html") {
+      response.writeHead(404);
+      response.end();
+      return;
+    }
+    const filePath = resolveContainedPath(directory, "index.html");
     try {
       const body = readFileSync(filePath);
       response.writeHead(200, { "content-type": mimeType(filePath) });
