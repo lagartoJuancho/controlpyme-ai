@@ -14,9 +14,13 @@ const ociHint = globSync("{**/*.tar,**/oci-layout}", { cwd: repoRoot }).filter(
     !path.startsWith("docs/") &&
     !path.startsWith("artifacts/"),
 );
-const iacFiles = globSync("infra/**/*.{tf,tofu}", { cwd: repoRoot });
+const iacFiles = globSync("infra/**/*.{tf,tofu}", {
+  cwd: repoRoot,
+}).filter((path) => !path.includes("/.terraform/"));
 const infraEntries = existsSync(join(repoRoot, "infra"))
-  ? globSync("infra/**/*", { cwd: repoRoot })
+  ? globSync("infra/**/*", { cwd: repoRoot }).filter(
+      (path) => !path.includes("/.terraform/") && !path.startsWith("infra/.terraform"),
+    )
   : [];
 const infraIsPlaceholder =
   infraEntries.length === 0 || infraEntries.every((path) => path === "infra/README.md");
@@ -34,10 +38,10 @@ process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
 if (process.argv.includes("--require-current")) {
   if (
     report.trivy !== "ACTIVE" ||
-    report.iac !== "DEFERRED_NO_IAC" ||
+    report.iac !== "ACTIVE" ||
     report.zap !== "DEFERRED_NO_STAGING"
   ) {
-    console.error("expected Trivy ACTIVE, IaC deferred, ZAP deferred");
+    console.error("expected Trivy ACTIVE, IaC ACTIVE, ZAP deferred");
     process.exit(1);
   }
 }

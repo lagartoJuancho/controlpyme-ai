@@ -1,0 +1,91 @@
+name: Staging teardown
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  AWS_REGION: sa-east-1
+  AWS_ACCOUNT_ID: "009293460199"
+  TOFU_VERSION: "1.10.6"
+  GITHUB_DEPLOY_ROLE_ARN: arn:aws:iam::009293460199:role/ControlPymeGitHubStagingDeployRole
+
+jobs:
+  gate:
+    name: Fail-closed staging gate
+    runs-on: ubuntu-latest
+    outputs:
+      enabled: ${{ steps.gate.outputs.enabled }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - name: Evaluate CPY_STAGING_ENABLED
+        id: gate
+        env:
+          CPY_STAGING_ENABLED: ${{ vars.CPY_STAGING_ENABLED }}
+        run: |
+          set -euo pipefail
+          if [ "${CPY_STAGING_ENABLED:-}" = "true" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::CPY_STAGING_ENABLED is not exactly true; teardown stops without AWS mutation."
+          fi
+
+  teardown:
+    name: runtime_enabled=false only
+    needs: gate
+    if: needs.gate.outputs.enabled == 'true'
+    runs-on: ubuntu-latest
+    env:
+      TF_IN_AUTOMATION: "true"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - name: Setup OpenTofu
+        uses: opentofu/setup-opentofu@000eeb8522f0572907c393e8151076c205fdba1b # v1.0.6
+        with:
+          tofu_version: ${{ env.TOFU_VERSION }}
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@b47578312673ae6fa5b5096b330d9fbac3d116df # v4.2.1
+        with:
+          role-to-assume: ${{ env.GITHUB_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: controlpyme-staging-teardown
+
+      - name: Assert account and region
+        run: |
+          set -euo pipefail
+          ACCOUNT="$(aws sts get-caller-identity --query Account --output text)"
+          test "$ACCOUNT" = "$AWS_ACCOUNT_ID"
+          test "$AWS_REGION" = "sa-east-1"
+
+      - name: Apply runtime_enabled=false (never destroy bootstrap)
+        working-directory: infra/staging
+        run: |
+          set -euo pipefail
+          # Guard: this workflow only touches the staging stack state key.
+          # Bootstrap state bucket / IAM are out of scope and must not be destroyed.
+          test -f versions.tf
+          grep -q 'use_lockfile = true' versions.tf
+          grep -q 'stacks/staging/controlpyme.tfstate' versions.tf
+          ! grep -R --include='*.tf' -E 'aws_s3_bucket\.tofu_state|ControlPymeGitHubStaging.*Policy' .
+          tofu init -input=false
+          tofu apply -input=false -auto-approve -var='runtime_enabled=false'
+
+  skipped:
+    name: Teardown skipped (staging disabled)
+    needs: gate
+    if: needs.gate.outputs.enabled != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Report disabled
+        run: |
+          echo "Staging teardown skipped: CPY_STAGING_ENABLED must equal exactly true."
+          echo "No AWS mutation performed."

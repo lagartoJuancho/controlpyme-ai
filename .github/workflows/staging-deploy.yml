@@ -1,0 +1,158 @@
+name: Staging deploy
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+  id-token: write
+
+env:
+  AWS_REGION: sa-east-1
+  AWS_ACCOUNT_ID: "009293460199"
+  TOFU_VERSION: "1.10.6"
+  GITHUB_DEPLOY_ROLE_ARN: arn:aws:iam::009293460199:role/ControlPymeGitHubStagingDeployRole
+  CANONICAL_SOURCE_SHA: e62a0ee779e5d0edb82e2efcbce6142608f80c2f
+  CANONICAL_RUN_ID: "34211343482"
+  CANONICAL_ARTIFACT_ID: "10050028534"
+  CANONICAL_ARTIFACT_NAME: cpy-artifacts-e62a0ee779e5d0edb82e2efcbce6142608f80c2f
+
+jobs:
+  gate:
+    name: Fail-closed staging gate
+    runs-on: ubuntu-latest
+    outputs:
+      enabled: ${{ steps.gate.outputs.enabled }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - name: Evaluate CPY_STAGING_ENABLED
+        id: gate
+        env:
+          CPY_STAGING_ENABLED: ${{ vars.CPY_STAGING_ENABLED }}
+        run: |
+          set -euo pipefail
+          if [ "${CPY_STAGING_ENABLED:-}" = "true" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::CPY_STAGING_ENABLED is not exactly true; staging deploy stops without AWS mutation."
+          fi
+
+  deploy:
+    name: Promote + smoke + teardown runtime
+    needs: gate
+    if: needs.gate.outputs.enabled == 'true'
+    runs-on: ubuntu-latest
+    env:
+      TF_IN_AUTOMATION: "true"
+      CPY_STAGING_ENABLED: "true"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - name: Setup Node.js 24 LTS
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Install JS/TS dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Setup OpenTofu
+        uses: opentofu/setup-opentofu@000eeb8522f0572907c393e8151076c205fdba1b # v1.0.6
+        with:
+          tofu_version: ${{ env.TOFU_VERSION }}
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@b47578312673ae6fa5b5096b330d9fbac3d116df # v4.2.1
+        with:
+          role-to-assume: ${{ env.GITHUB_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: controlpyme-staging-deploy
+
+      - name: Assert account and region
+        run: |
+          set -euo pipefail
+          ACCOUNT="$(aws sts get-caller-identity --query Account --output text)"
+          test "$ACCOUNT" = "$AWS_ACCOUNT_ID"
+          test "$AWS_REGION" = "sa-east-1"
+
+      - name: Download and verify canonical #19 artifact (no rebuild)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p .artifact-stage/promote
+          gh api \
+            -H "Accept: application/vnd.github+json" \
+            "/repos/${{ github.repository }}/actions/artifacts/${CANONICAL_ARTIFACT_ID}/zip" \
+            > .artifact-stage/promote/artifact.zip
+          unzip -q .artifact-stage/promote/artifact.zip -d .artifact-stage/promote/unpacked
+          node ./scripts/staging-promote.mjs verify-dir .artifact-stage/promote/unpacked
+
+      - name: Promote images and web without rebuild
+        run: node ./scripts/staging-promote.mjs execute .artifact-stage/promote/unpacked .artifact-stage/promote/evidence.json
+
+      - name: Apply runtime_enabled=true
+        working-directory: infra/staging
+        run: |
+          set -euo pipefail
+          DIGESTS="$(node ../../scripts/staging-promote.mjs read-digests ../../.artifact-stage/promote/evidence.json)"
+          eval "$DIGESTS"
+          tofu init -input=false
+          tofu apply -input=false -auto-approve \
+            -var='runtime_enabled=true' \
+            -var="image_digests={api=\"$API_DIGEST\",worker=\"$WORKER_DIGEST\",scheduler=\"$SCHEDULER_DIGEST\"}"
+
+      - name: Technical smoke
+        id: smoke
+        continue-on-error: true
+        run: node ./scripts/staging-promote.mjs smoke .artifact-stage/promote/evidence.json
+
+      - name: Record smoke outcome before teardown
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p .artifact-stage/promote
+          {
+            echo "smoke_conclusion=${{ steps.smoke.outcome }}"
+            echo "smoke_recorded_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          } | tee -a .artifact-stage/promote/smoke-outcome.txt
+
+      - name: Teardown runtime_enabled=false
+        if: always()
+        working-directory: infra/staging
+        run: |
+          set -euo pipefail
+          DIGESTS="$(node ../../scripts/staging-promote.mjs read-digests ../../.artifact-stage/promote/evidence.json || true)"
+          if [ -n "${DIGESTS:-}" ]; then
+            eval "$DIGESTS"
+            tofu apply -input=false -auto-approve \
+              -var='runtime_enabled=false' \
+              -var="image_digests={api=\"${API_DIGEST:-}\",worker=\"${WORKER_DIGEST:-}\",scheduler=\"${SCHEDULER_DIGEST:-}\"}"
+          else
+            tofu apply -input=false -auto-approve -var='runtime_enabled=false'
+          fi
+
+      - name: Fail job if smoke failed
+        if: always() && steps.smoke.outcome != 'success'
+        run: |
+          echo "Smoke failed or was skipped after error; evidence retained; runtime teardown attempted."
+          exit 1
+
+  skipped:
+    name: Deploy skipped (staging disabled)
+    needs: gate
+    if: needs.gate.outputs.enabled != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Report disabled
+        run: |
+          echo "Staging deploy skipped: CPY_STAGING_ENABLED must equal exactly true."
+          echo "No AWS mutation performed."

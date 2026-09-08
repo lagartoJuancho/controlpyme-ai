@@ -1,0 +1,84 @@
+name: Infra validate
+
+on:
+  pull_request:
+    branches:
+      - develop
+    paths:
+      - "infra/**"
+      - "scripts/infra-*.mjs"
+      - "scripts/staging-promote.mjs"
+      - "tests/infra/**"
+      - ".opentofu-version"
+      - ".github/workflows/infra-validate.yml"
+      - ".github/workflows/staging-*.yml"
+      - "quality/pr-gates.yml"
+      - "quality/requirements-map.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: OpenTofu + policy invariants
+    runs-on: ubuntu-latest
+    env:
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+      TF_IN_AUTOMATION: "true"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - name: Setup Node.js 24 LTS
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Install JS/TS dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Setup OpenTofu
+        uses: opentofu/setup-opentofu@000eeb8522f0572907c393e8151076c205fdba1b # v1.0.6
+        with:
+          tofu_version: "1.10.6"
+
+      - name: OpenTofu fmt check
+        run: tofu fmt -check -recursive infra
+
+      - name: Bootstrap init (no backend) + validate
+        working-directory: infra/bootstrap
+        run: |
+          tofu init -backend=false -input=false
+          tofu validate
+
+      - name: Staging init (no backend) + validate
+        working-directory: infra/staging
+        run: |
+          tofu init -backend=false -input=false
+          tofu validate
+
+      - name: Provider lock platforms present
+        run: |
+          set -euo pipefail
+          for stack in infra/bootstrap infra/staging; do
+            test -f "$stack/.terraform.lock.hcl"
+            grep -q 'provider "registry.opentofu.org/hashicorp/aws"' "$stack/.terraform.lock.hcl"
+            grep -q 'h1:' "$stack/.terraform.lock.hcl"
+          done
+
+      - name: Policy static verifier
+        run: node ./scripts/infra-policy-verify.mjs
+
+      - name: Infra invariants
+        run: node ./scripts/infra-invariants.mjs
+
+      - name: Infra unit tests
+        run: pnpm exec vitest run tests/infra
+
+      - name: Secrets (infra paths)
+        run: pnpm security:secrets
