@@ -397,6 +397,59 @@ export function parseOciDigest(value) {
   return typeof value === "string" && /^sha256:[0-9a-f]{64}$/.test(value) ? value : undefined;
 }
 
+export function isSha256Digest(value) {
+  return parseOciDigest(value) !== undefined;
+}
+
+/**
+ * Buildx metadata must include a valid local image-manifest digest.
+ * This is not a registry digest.
+ */
+export function requireImageManifestDigest(metadata) {
+  if (metadata === null || typeof metadata !== "object" || Array.isArray(metadata)) {
+    throw new Error("Buildx metadata missing; cannot resolve containerimage.digest");
+  }
+  const digest = parseOciDigest(metadata["containerimage.digest"]);
+  if (digest === undefined) {
+    throw new Error(
+      "Buildx metadata missing valid containerimage.digest (expected sha256:<64 hex>); refusing null fallback",
+    );
+  }
+  return digest;
+}
+
+/**
+ * Content identity is equivalent only when both config IDs and both image-manifest
+ * digests are valid non-null sha256 digests and pairwise equal. null === null is false.
+ */
+export function isContentIdentityEquivalent(first, second) {
+  if (!isSha256Digest(first?.imageConfigId) || !isSha256Digest(second?.imageConfigId)) {
+    return false;
+  }
+  if (!isSha256Digest(first?.imageManifestDigest) || !isSha256Digest(second?.imageManifestDigest)) {
+    return false;
+  }
+  return (
+    first.imageConfigId === second.imageConfigId &&
+    first.imageManifestDigest === second.imageManifestDigest
+  );
+}
+
+export function explainRebuildDifference(first, second) {
+  const archiveSame = first.sha256 === second.sha256;
+  const contentEquivalent = isContentIdentityEquivalent(first, second);
+  if (archiveSame && contentEquivalent) {
+    return "byte-identical archives and identical image config/manifest digests";
+  }
+  if (!archiveSame && contentEquivalent) {
+    return "docker-save archive bytes differ; image config Id and Buildx image-manifest digest are identical (packaging metadata only)";
+  }
+  if (!contentEquivalent) {
+    return "image config and/or image-manifest digest differ after fresh --no-cache rebuild; investigate payload timestamps (prunedAt/mtimes) or remaining non-deterministic build inputs — not attributed to docker-save alone";
+  }
+  return "rebuild identities differ";
+}
+
 export function assertNoMutableReleaseTag(text) {
   const forbidden = text.match(
     /(?:cpy-(?:api|worker|scheduler|web)):(?:latest|stable|current|prod|staging)\b/,

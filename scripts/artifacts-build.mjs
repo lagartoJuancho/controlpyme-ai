@@ -7,12 +7,16 @@ import {
   assertHostNodeMatchesPolicy,
   assertNoMutableReleaseTag,
   buildWebArchive,
+  explainRebuildDifference,
   gitSha,
   hostNodeVersion,
   imageArchiveName,
+  isContentIdentityEquivalent,
+  isSha256Digest,
   loadArtifactsPolicy,
   parseOciDigest,
   repoRoot,
+  requireImageManifestDigest,
   runtimeImageRef,
   services,
   sha256File,
@@ -85,15 +89,20 @@ function buildAndSaveImage(service, sha, epoch, policy, options = {}) {
   const archivePath = join(archiveDirectory, archiveFile);
   docker(["save", "--output", archivePath, tag], { stdio: "inherit" });
   const inspected = inspectImage(tag);
-  let imageManifestDigest;
+  if (!existsSync(metadataPath)) {
+    throw new Error(`Buildx metadata file missing for ${service}: ${metadataPath}`);
+  }
+  const metadata = JSON.parse(readFileSync(metadataPath, "utf8"));
+  const imageManifestDigest = requireImageManifestDigest(metadata);
   let imageConfigId = inspected.imageConfigId;
-  if (existsSync(metadataPath)) {
-    const metadata = JSON.parse(readFileSync(metadataPath, "utf8"));
-    imageManifestDigest = parseOciDigest(metadata["containerimage.digest"]);
-    const configDigest = parseOciDigest(metadata["containerimage.config.digest"]);
-    if (configDigest !== undefined) {
-      imageConfigId = configDigest;
-    }
+  const configDigest = parseOciDigest(metadata["containerimage.config.digest"]);
+  if (configDigest !== undefined) {
+    imageConfigId = configDigest;
+  }
+  if (!isSha256Digest(imageConfigId)) {
+    throw new Error(
+      `imageConfigId for ${service} is missing or malformed (expected sha256:<64 hex>)`,
+    );
   }
   return {
     name: service,
@@ -104,7 +113,7 @@ function buildAndSaveImage(service, sha, epoch, policy, options = {}) {
     imageTag: tag,
     imageConfigId,
     ociDigest: null,
-    imageManifestDigest: imageManifestDigest ?? null,
+    imageManifestDigest,
     user: inspected.user,
     archiveFormat: policy.archiveFormat,
     platform: policy.platform,
@@ -159,6 +168,7 @@ if (rebuildCheck) {
   if (second.archivePath === firstArchivePath) {
     throw new Error("rebuild-check must write a secondary non-promotable archive path");
   }
+  const contentIdentityEquivalent = isContentIdentityEquivalent(first, second);
   imageRebuild = {
     service: services[0],
     freshNoCache: true,
@@ -174,24 +184,9 @@ if (rebuildCheck) {
     archiveByteIdentical: first.sha256 === second.sha256,
     imageConfigIdentical: first.imageConfigId === second.imageConfigId,
     imageManifestIdentical: first.imageManifestDigest === second.imageManifestDigest,
+    contentIdentityEquivalent,
     differenceExplanation: explainRebuildDifference(first, second),
   };
-}
-
-function explainRebuildDifference(first, second) {
-  const archiveSame = first.sha256 === second.sha256;
-  const configSame = first.imageConfigId === second.imageConfigId;
-  const manifestSame = first.imageManifestDigest === second.imageManifestDigest;
-  if (archiveSame && configSame && manifestSame) {
-    return "byte-identical archives and identical image config/manifest digests";
-  }
-  if (!archiveSame && configSame && manifestSame) {
-    return "docker-save archive bytes differ; image config Id and Buildx image-manifest digest are identical (packaging metadata only)";
-  }
-  if (!configSame || !manifestSame) {
-    return "image config and/or image-manifest digest differ after fresh --no-cache rebuild; investigate payload timestamps (prunedAt/mtimes) or remaining non-deterministic build inputs — not attributed to docker-save alone";
-  }
-  return "rebuild identities differ";
 }
 
 const lockfileSha256 = sha256File(join(repoRoot, "pnpm-lock.yaml"));

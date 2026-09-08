@@ -108,6 +108,8 @@ describe("artifact foundation", () => {
     expect(build).toContain("firstImageManifestDigest");
     expect(build).toContain("secondImageManifestDigest");
     expect(build).toContain("canonicalPreserved");
+    expect(build).toContain("contentIdentityEquivalent");
+    expect(build).toContain("requireImageManifestDigest");
     expect(build).toContain("rebuild-check overwrote the canonical first cpy-api archive");
     expect(build).toMatch(/tag:\s*`\$\{services\[0\]\}:\$\{sha\}-rebuild-check`/);
     expect(build).not.toMatch(/containerArtifacts\[0\]\s*=\s*second/);
@@ -116,7 +118,45 @@ describe("artifact foundation", () => {
     expect(build).toContain("--sbom=false");
     expect(read("scripts/artifacts-lib.mjs")).toContain("normalizePayloadForReproducibility");
     expect(read("scripts/artifacts-lib.mjs")).toContain("prunedAt");
+    expect(read("scripts/artifacts-lib.mjs")).toContain("requireImageManifestDigest");
+    expect(read("scripts/artifacts-lib.mjs")).toContain("isContentIdentityEquivalent");
+    expect(read("scripts/artifacts-verify.mjs")).toContain("loadArtifactsPolicy");
+    expect(read("scripts/artifacts-verify.mjs")).toContain("imageManifestDigest");
+    expect(read("scripts/artifacts-verify.mjs")).toContain("contentIdentityEquivalent");
     expect(read("deploy/Dockerfile")).toMatch(/FROM deps AS compiled\nARG SOURCE_DATE_EPOCH=0/);
+  });
+
+  it("fails closed when Buildx omits containerimage.digest", async () => {
+    const { requireImageManifestDigest } = await import("../../scripts/artifacts-lib.mjs");
+    expect(() => requireImageManifestDigest({})).toThrow(/containerimage\.digest/);
+    expect(() => requireImageManifestDigest({ "containerimage.digest": null })).toThrow(
+      /containerimage\.digest/,
+    );
+    expect(() =>
+      requireImageManifestDigest({ "containerimage.digest": "sha256:deadbeef" }),
+    ).toThrow(/containerimage\.digest/);
+    expect(
+      requireImageManifestDigest({
+        "containerimage.digest": `sha256:${"a".repeat(64)}`,
+      }),
+    ).toBe(`sha256:${"a".repeat(64)}`);
+  });
+
+  it("blocks false packaging-only proof when imageManifestDigest is null", async () => {
+    const { isContentIdentityEquivalent, explainRebuildDifference } =
+      await import("../../scripts/artifacts-lib.mjs");
+    const first = {
+      sha256: "1".repeat(64),
+      imageConfigId: `sha256:${"c".repeat(64)}`,
+      imageManifestDigest: null,
+    };
+    const second = {
+      sha256: "2".repeat(64),
+      imageConfigId: `sha256:${"c".repeat(64)}`,
+      imageManifestDigest: null,
+    };
+    expect(isContentIdentityEquivalent(first, second)).toBe(false);
+    expect(explainRebuildDifference(first, second)).not.toMatch(/packaging metadata only/i);
   });
 
   it("keeps dockerignore strict and independent of gitignore", () => {
@@ -211,11 +251,72 @@ describe("manifest integrity verifier", () => {
   const git = spawnSync("git", ["rev-parse", "HEAD"], { cwd: repoRoot, encoding: "utf8" });
   const gitSha = git.stdout.trim();
   const lockfile = sha256(readFileSync(join(repoRoot, "pnpm-lock.yaml")));
+  const policy = JSON.parse(read("quality/artifacts-policy.json")) as {
+    hostNodeVersion: string;
+    containerNodeVersion: string;
+    pnpmVersion: string;
+    platform: string;
+    node: { imageName: string; imageTag: string; digest: string };
+    runtime: { imageName: string; imageTag: string; digest: string };
+    dockerfileFrontend: { image: string; version: string; digest: string };
+    buildx: { version: string };
+    buildkit: { version: string; digest: string };
+  };
+  const runtimeBase = `${policy.runtime.imageName}:${policy.runtime.imageTag}@${policy.runtime.digest}`;
+  const toolchainBase = `${policy.node.imageName}:${policy.node.imageTag}@${policy.node.digest}`;
+  const digestA = `sha256:${"a".repeat(64)}`;
+  const digestB = `sha256:${"b".repeat(64)}`;
+  const digestC = `sha256:${"c".repeat(64)}`;
+  const digestD = `sha256:${"d".repeat(64)}`;
+  const digestE = `sha256:${"e".repeat(64)}`;
+  const digestF = `sha256:${"f".repeat(64)}`;
+
+  function baseToolchain() {
+    return {
+      hostNodeVersion: policy.hostNodeVersion,
+      containerNodeVersion: policy.containerNodeVersion,
+      pnpmVersion: policy.pnpmVersion,
+      dockerfileFrontend: {
+        image: policy.dockerfileFrontend.image,
+        version: policy.dockerfileFrontend.version,
+        digest: policy.dockerfileFrontend.digest,
+      },
+      buildxVersion: policy.buildx.version,
+      buildkitVersion: policy.buildkit.version,
+      buildkitImageDigest: policy.buildkit.digest,
+      toolchainBaseImage: toolchainBase,
+      runtimeBaseImage: runtimeBase,
+      runtimeBaseImageDigest: policy.runtime.digest,
+    };
+  }
+
+  function baseRebuild(overrides: Record<string, unknown> = {}) {
+    return {
+      service: "cpy-api",
+      freshNoCache: true,
+      canonicalPreserved: true,
+      firstArchiveSha256: "1".repeat(64),
+      secondArchiveSha256: "2".repeat(64),
+      firstImageConfigId: digestA,
+      secondImageConfigId: digestA,
+      firstImageManifestDigest: digestB,
+      secondImageManifestDigest: digestB,
+      archiveByteIdentical: false,
+      imageConfigIdentical: true,
+      imageManifestIdentical: true,
+      contentIdentityEquivalent: true,
+      differenceExplanation:
+        "docker-save archive bytes differ; image config Id and Buildx image-manifest digest are identical (packaging metadata only)",
+      ...overrides,
+    };
+  }
 
   function make(
     artifactBytes: Record<string, string> = {},
     manifestOverride: Record<string, unknown> = {},
+    options: { includeRebuild?: boolean } = {},
   ): string {
+    const includeRebuild = options.includeRebuild !== false;
     const directory = mkdtempSync(join(tmpdir(), "cpy-manifest-"));
     mkdirSync(directory, { recursive: true });
     const artifacts: Array<Record<string, unknown>> = [
@@ -227,8 +328,11 @@ describe("manifest integrity verifier", () => {
         sha256: "",
         imageTag: `cpy-api:${gitSha}`,
         ociDigest: null,
-        imageConfigId: `sha256:${"a".repeat(64)}`,
-        baseImageDigest: `sha256:${"b".repeat(64)}`,
+        imageConfigId: digestA,
+        imageManifestDigest: digestB,
+        baseImage: runtimeBase,
+        baseImageDigest: policy.runtime.digest,
+        platform: policy.platform,
       },
       {
         name: "cpy-worker",
@@ -237,8 +341,11 @@ describe("manifest integrity verifier", () => {
         sha256: "",
         imageTag: `cpy-worker:${gitSha}`,
         ociDigest: null,
-        imageConfigId: `sha256:${"c".repeat(64)}`,
-        baseImageDigest: `sha256:${"b".repeat(64)}`,
+        imageConfigId: digestC,
+        imageManifestDigest: digestD,
+        baseImage: runtimeBase,
+        baseImageDigest: policy.runtime.digest,
+        platform: policy.platform,
       },
       {
         name: "cpy-scheduler",
@@ -247,8 +354,11 @@ describe("manifest integrity verifier", () => {
         sha256: "",
         imageTag: `cpy-scheduler:${gitSha}`,
         ociDigest: null,
-        imageConfigId: `sha256:${"d".repeat(64)}`,
-        baseImageDigest: `sha256:${"b".repeat(64)}`,
+        imageConfigId: digestE,
+        imageManifestDigest: digestF,
+        baseImage: runtimeBase,
+        baseImageDigest: policy.runtime.digest,
+        platform: policy.platform,
       },
     ];
     for (const artifact of artifacts) {
@@ -257,20 +367,49 @@ describe("manifest integrity verifier", () => {
       writeFileSync(join(directory, String(artifact.filename)), bytes);
       artifact.sha256 = sha256(bytes);
     }
-    const manifest = {
+    const manifest: Record<string, unknown> = {
       schemaVersion: 1,
       gitSha,
       sourceCommit: gitSha,
-      hostNodeVersion: "24.20.0",
-      containerNodeVersion: "24.20.0",
-      pnpmVersion: "11.22.0",
+      hostNodeVersion: policy.hostNodeVersion,
+      containerNodeVersion: policy.containerNodeVersion,
+      pnpmVersion: policy.pnpmVersion,
       lockfileSha256: lockfile,
-      platform: "linux/amd64",
+      platform: policy.platform,
+      toolchain: baseToolchain(),
+      reproducibility: {
+        webArchiveByteIdentical: true,
+        imageRebuild: includeRebuild ? baseRebuild() : null,
+      },
       artifacts,
       ...manifestOverride,
     };
     if (Array.isArray(manifestOverride.artifacts)) {
       manifest.artifacts = manifestOverride.artifacts;
+    }
+    if (manifestOverride.toolchain !== undefined) {
+      manifest.toolchain = {
+        ...baseToolchain(),
+        ...(manifestOverride.toolchain as Record<string, unknown>),
+      };
+    }
+    if (manifestOverride.reproducibility !== undefined) {
+      const overrideRepro = manifestOverride.reproducibility as Record<string, unknown>;
+      const baseRepro = {
+        webArchiveByteIdentical: true,
+        imageRebuild: includeRebuild ? baseRebuild() : null,
+      };
+      manifest.reproducibility = {
+        ...baseRepro,
+        ...overrideRepro,
+        imageRebuild:
+          overrideRepro.imageRebuild === null
+            ? null
+            : {
+                ...baseRebuild(),
+                ...((overrideRepro.imageRebuild as Record<string, unknown> | undefined) ?? {}),
+              },
+      };
     }
     writeFileSync(
       join(directory, `release-manifest-${gitSha}.json`),
@@ -282,6 +421,16 @@ describe("manifest integrity verifier", () => {
     ].sort();
     writeFileSync(join(directory, `SHA256SUMS-${gitSha}`), `${sums.join("\n")}\n`);
     return directory;
+  }
+
+  function rewriteManifest(
+    directory: string,
+    mutate: (manifest: Record<string, unknown>) => void,
+  ): void {
+    const manifestPath = join(directory, `release-manifest-${gitSha}.json`);
+    const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as Record<string, unknown>;
+    mutate(manifest);
+    writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
   }
 
   function verify(directory: string, sha = gitSha) {
@@ -321,35 +470,195 @@ describe("manifest integrity verifier", () => {
 
   it("fails on a mutable latest image tag", () => {
     const directory = make();
-    const manifestPath = join(directory, `release-manifest-${gitSha}.json`);
-    const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as {
-      artifacts: Array<{ name: string; imageTag?: string }>;
-    };
-    const api = manifest.artifacts.find((artifact) => artifact.name === "cpy-api");
-    if (api === undefined) {
-      throw new Error("missing cpy-api fixture");
-    }
-    api.imageTag = "cpy-api:latest";
-    writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+    rewriteManifest(directory, (manifest) => {
+      const artifacts = manifest.artifacts as Array<{ name: string; imageTag?: string }>;
+      const api = artifacts.find((artifact) => artifact.name === "cpy-api");
+      if (api === undefined) {
+        throw new Error("missing cpy-api fixture");
+      }
+      api.imageTag = "cpy-api:latest";
+    });
     const result = verify(directory);
     expect(result.status).not.toBe(0);
     expect(`${result.stdout}\n${result.stderr}`).toMatch(/mutable/);
   });
 
-  it("fails on a malformed digest", () => {
+  it("fails on a malformed ociDigest", () => {
     const directory = make();
-    const manifestPath = join(directory, `release-manifest-${gitSha}.json`);
-    const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as {
-      artifacts: Array<{ name: string; ociDigest: string | null }>;
-    };
-    const api = manifest.artifacts.find((artifact) => artifact.name === "cpy-api");
-    if (api === undefined) {
-      throw new Error("missing cpy-api fixture");
-    }
-    api.ociDigest = "sha256:not-a-digest";
-    writeFileSync(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+    rewriteManifest(directory, (manifest) => {
+      const artifacts = manifest.artifacts as Array<{ name: string; ociDigest: string | null }>;
+      const api = artifacts.find((artifact) => artifact.name === "cpy-api");
+      if (api === undefined) {
+        throw new Error("missing cpy-api fixture");
+      }
+      api.ociDigest = "sha256:not-a-digest";
+    });
     const result = verify(directory);
     expect(result.status).not.toBe(0);
     expect(`${result.stdout}\n${result.stderr}`).toMatch(/ociDigest is malformed/);
+  });
+
+  it("A fails when imageManifestDigest is absent", () => {
+    const directory = make();
+    rewriteManifest(directory, (manifest) => {
+      const artifacts = manifest.artifacts as Array<Record<string, unknown>>;
+      const api = artifacts.find((artifact) => artifact.name === "cpy-api");
+      if (api === undefined) {
+        throw new Error("missing cpy-api fixture");
+      }
+      delete api.imageManifestDigest;
+    });
+    const result = verify(directory);
+    expect(result.status).not.toBe(0);
+    expect(`${result.stdout}\n${result.stderr}`).toMatch(/imageManifestDigest/);
+  });
+
+  it("B fails when imageManifestDigest is malformed", () => {
+    const directory = make();
+    rewriteManifest(directory, (manifest) => {
+      const artifacts = manifest.artifacts as Array<{ name: string; imageManifestDigest?: string }>;
+      const api = artifacts.find((artifact) => artifact.name === "cpy-api");
+      if (api === undefined) {
+        throw new Error("missing cpy-api fixture");
+      }
+      api.imageManifestDigest = "sha256:not-a-digest";
+    });
+    const result = verify(directory);
+    expect(result.status).not.toBe(0);
+    expect(`${result.stdout}\n${result.stderr}`).toMatch(/imageManifestDigest/);
+  });
+
+  it("C fails when host Node differs from policy", () => {
+    const directory = make({}, { hostNodeVersion: "24.19.0" });
+    const result = verify(directory);
+    expect(result.status).not.toBe(0);
+    expect(`${result.stdout}\n${result.stderr}`).toMatch(/hostNodeVersion/);
+  });
+
+  it("D fails when container Node differs from policy", () => {
+    const directory = make({}, { containerNodeVersion: "24.19.0" });
+    const result = verify(directory);
+    expect(result.status).not.toBe(0);
+    expect(`${result.stdout}\n${result.stderr}`).toMatch(/containerNodeVersion/);
+  });
+
+  it("E fails when BuildKit digest differs from policy", () => {
+    const directory = make({}, { toolchain: { buildkitImageDigest: digestA } });
+    const result = verify(directory);
+    expect(result.status).not.toBe(0);
+    expect(`${result.stdout}\n${result.stderr}`).toMatch(/buildkitImageDigest/);
+  });
+
+  it("F fails when Dockerfile frontend digest differs from policy", () => {
+    const directory = make(
+      {},
+      {
+        toolchain: {
+          dockerfileFrontend: {
+            image: policy.dockerfileFrontend.image,
+            version: policy.dockerfileFrontend.version,
+            digest: digestA,
+          },
+        },
+      },
+    );
+    const result = verify(directory);
+    expect(result.status).not.toBe(0);
+    expect(`${result.stdout}\n${result.stderr}`).toMatch(/dockerfileFrontend\.digest/);
+  });
+
+  it("G fails when runtime base digest differs from policy", () => {
+    const directory = make({}, { toolchain: { runtimeBaseImageDigest: digestA } });
+    const result = verify(directory);
+    expect(result.status).not.toBe(0);
+    expect(`${result.stdout}\n${result.stderr}`).toMatch(/runtimeBaseImageDigest/);
+  });
+
+  it("H fails when freshNoCache is false", () => {
+    const directory = make({}, { reproducibility: { imageRebuild: { freshNoCache: false } } });
+    const result = verify(directory);
+    expect(result.status).not.toBe(0);
+    expect(`${result.stdout}\n${result.stderr}`).toMatch(/freshNoCache/);
+  });
+
+  it("I fails when canonicalPreserved is false", () => {
+    const directory = make(
+      {},
+      { reproducibility: { imageRebuild: { canonicalPreserved: false } } },
+    );
+    const result = verify(directory);
+    expect(result.status).not.toBe(0);
+    expect(`${result.stdout}\n${result.stderr}`).toMatch(/canonicalPreserved/);
+  });
+
+  it("J fails when imageConfigIdentical is true but IDs differ", () => {
+    const directory = make(
+      {},
+      {
+        reproducibility: {
+          imageRebuild: {
+            firstImageConfigId: digestA,
+            secondImageConfigId: digestC,
+            imageConfigIdentical: true,
+            imageManifestIdentical: true,
+            contentIdentityEquivalent: false,
+            differenceExplanation: "inconsistent boolean fixture",
+          },
+        },
+      },
+    );
+    const result = verify(directory);
+    expect(result.status).not.toBe(0);
+    expect(`${result.stdout}\n${result.stderr}`).toMatch(/imageConfigIdentical is inconsistent/);
+  });
+
+  it("K fails when imageManifestIdentical is true but digests differ", () => {
+    const directory = make(
+      {},
+      {
+        reproducibility: {
+          imageRebuild: {
+            firstImageManifestDigest: digestB,
+            secondImageManifestDigest: digestD,
+            imageConfigIdentical: true,
+            imageManifestIdentical: true,
+            contentIdentityEquivalent: false,
+            differenceExplanation: "inconsistent boolean fixture",
+          },
+        },
+      },
+    );
+    const result = verify(directory);
+    expect(result.status).not.toBe(0);
+    expect(`${result.stdout}\n${result.stderr}`).toMatch(/imageManifestIdentical is inconsistent/);
+  });
+
+  it("L fails false packaging-only claim when imageManifestDigest is null", () => {
+    const directory = make(
+      {},
+      {
+        reproducibility: {
+          imageRebuild: {
+            firstArchiveSha256: "1".repeat(64),
+            secondArchiveSha256: "2".repeat(64),
+            firstImageConfigId: digestA,
+            secondImageConfigId: digestA,
+            firstImageManifestDigest: null,
+            secondImageManifestDigest: null,
+            archiveByteIdentical: false,
+            imageConfigIdentical: true,
+            imageManifestIdentical: true,
+            contentIdentityEquivalent: true,
+            differenceExplanation:
+              "docker-save archive bytes differ; image config Id and Buildx image-manifest digest are identical (packaging metadata only)",
+          },
+        },
+      },
+    );
+    const result = verify(directory);
+    expect(result.status).not.toBe(0);
+    expect(`${result.stdout}\n${result.stderr}`).toMatch(
+      /ImageManifestDigest|packaging-only|contentIdentityEquivalent/i,
+    );
   });
 });
