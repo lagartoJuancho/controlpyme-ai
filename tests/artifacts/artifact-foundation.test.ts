@@ -194,7 +194,7 @@ describe("artifact foundation", () => {
   });
 
   it("does not mark rolling deploy, rollback, ECS, or AWS OIDC as COVERED", () => {
-    expect(mapStatus("D-ARCH-303")).toBe("IMPLEMENTED_UNVERIFIED");
+    expect(mapStatus("D-ARCH-303")).toBe("COVERED");
     expect(mapStatus("D-ARCH-310")).toBe("PLANNED");
     expect(mapStatus("D-ARCH-311")).toBe("PLANNED");
     expect(mapStatus("D-ARCH-312")).toBe("IMPLEMENTED_UNVERIFIED");

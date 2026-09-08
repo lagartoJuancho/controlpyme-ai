@@ -561,12 +561,13 @@ requirements:
         ref: .github/workflows/artifacts.yml
       - type: ci-gate
         ref: deploy/Dockerfile
-    status: IMPLEMENTED_UNVERIFIED
+    status: COVERED
     notes: >
       cpy-api, cpy-worker and cpy-scheduler are built as linux/amd64 distroless Node 24 images,
-      non-root, without live OS package upgrade. Reproducibility remediations (pinned frontend /
-      BuildKit, fresh rebuild-check, host vs container Node) are pending independent CI proof.
-      Rolling deploy is not in scope.
+      non-root, without live OS package upgrade; frontend/Buildx/BuildKit and host Node are pinned;
+      fresh --no-cache rebuild-check preserves canonical archives and records dual image identities.
+      Smoke + Trivy + Artifact CI re-verified after reproducibility remediation. Rolling deploy is
+      not in scope.
 
   - id: D-ARCH-310
     source: CPY-BASE-13
