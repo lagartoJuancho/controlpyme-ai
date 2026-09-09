@@ -9,8 +9,11 @@ const stayAlive = setInterval(() => {}, 1 << 30);
 attachShutdownSignals(
   async () => {
     clearInterval(stayAlive);
-    await runtime.shutdown();
-    process.exit(0);
+    try {
+      await runtime.shutdown();
+    } finally {
+      process.exit(0);
+    }
   },
   {
     on(event, listener) {
@@ -18,3 +21,5 @@ attachShutdownSignals(
     },
   },
 );
+
+process.stdout.write("ready\n");

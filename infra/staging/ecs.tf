@@ -87,6 +87,7 @@ resource "aws_ecs_task_definition" "worker" {
   # Canonical #19 worker image exits after Nest ApplicationContext bootstrap
   # (no HTTP/timer keep-alive). Keep the Fargate task alive until SIGTERM without
   # rebuilding the promote-only artifact; entrypoint remains distroless node.
+  # Signal handlers are required: Node as PID 1 ignores default SIGTERM.
   container_definitions = jsonencode([
     {
       name      = "cpy-worker"
@@ -95,7 +96,7 @@ resource "aws_ecs_task_definition" "worker" {
       command = [
         "--input-type=module",
         "-e",
-        "setInterval(() => {}, 1 << 30); await import('/app/dist/main.js');"
+        "process.on('SIGTERM', () => process.exit(0)); process.on('SIGINT', () => process.exit(0)); setInterval(() => {}, 1 << 30); await import('/app/dist/main.js');"
       ]
       environment = [
         { name = "APP_ENV", value = "staging" },
@@ -139,7 +140,7 @@ resource "aws_ecs_task_definition" "scheduler" {
       command = [
         "--input-type=module",
         "-e",
-        "setInterval(() => {}, 1 << 30); await import('/app/dist/main.js');"
+        "process.on('SIGTERM', () => process.exit(0)); process.on('SIGINT', () => process.exit(0)); setInterval(() => {}, 1 << 30); await import('/app/dist/main.js');"
       ]
       environment = [
         { name = "APP_ENV", value = "staging" },

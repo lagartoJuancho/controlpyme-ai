@@ -221,6 +221,27 @@ async function smokeApi(tag) {
   }
 }
 
+async function waitForReadyLog(name, service) {
+  for (let index = 0; index < 80; index += 1) {
+    const state = docker(["inspect", name, "--format", "{{.State.Running}} {{.State.ExitCode}}"]);
+    const [isRunning, exitCode] = (state.stdout ?? "").trim().split(" ");
+    if (isRunning !== "true") {
+      if (exitCode !== "0" && exitCode !== "") {
+        throw new Error(`${service} exited during startup: ${state.stdout}`);
+      }
+      await wait(250);
+      continue;
+    }
+    const logs = spawnSync("docker", ["logs", name], { encoding: "utf8" });
+    const combined = `${logs.stdout ?? ""}${logs.stderr ?? ""}`;
+    if (combined.includes("ready")) {
+      return;
+    }
+    await wait(250);
+  }
+  throw new Error(`${service} was not ready after startup wait`);
+}
+
 async function smokeProcess(service, tag) {
   const name = `smoke-${service}-${sha.slice(0, 12)}`;
   dockerIgnore(["rm", "-f", name]);
@@ -244,22 +265,7 @@ async function smokeProcess(service, tag) {
     tag,
   ]);
   try {
-    let running = false;
-    for (let index = 0; index < 40; index += 1) {
-      const state = docker(["inspect", name, "--format", "{{.State.Running}} {{.State.ExitCode}}"]);
-      const [isRunning, exitCode] = (state.stdout ?? "").trim().split(" ");
-      if (isRunning === "true") {
-        running = true;
-        break;
-      }
-      if (exitCode !== "0" && exitCode !== "") {
-        throw new Error(`${service} exited during startup: ${state.stdout}`);
-      }
-      await wait(250);
-    }
-    if (!running) {
-      throw new Error(`${service} was not running after startup wait`);
-    }
+    await waitForReadyLog(name, service);
   } finally {
     dockerIgnore(["stop", "-t", "10", name]);
     const inspect = spawnSync("docker", ["inspect", name, "--format", "{{.State.ExitCode}}"], {

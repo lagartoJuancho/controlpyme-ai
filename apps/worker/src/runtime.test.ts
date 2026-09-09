@@ -105,10 +105,34 @@ describe("worker process smoke", () => {
         TELEMETRY_MODE: "disabled",
         ERROR_TRACKING_MODE: "disabled",
       },
-      stdio: "ignore",
+      stdio: ["ignore", "pipe", "pipe"],
     });
 
-    await new Promise((resolve) => setTimeout(resolve, 1500));
+    await new Promise<void>((resolve, reject) => {
+      let stdout = "";
+      let timer: ReturnType<typeof setTimeout>;
+      const onExit = (code: number | null, signal: NodeJS.Signals | null) => {
+        clearTimeout(timer);
+        reject(
+          new Error(
+            `worker main exited before ready code=${String(code)} signal=${String(signal)}`,
+          ),
+        );
+      };
+      timer = setTimeout(() => {
+        child.off("exit", onExit);
+        reject(new Error(`worker main ready timeout\n${stdout}`));
+      }, 30_000);
+      child.once("exit", onExit);
+      child.stdout?.on("data", (chunk: Buffer) => {
+        stdout += chunk.toString("utf8");
+        if (stdout.includes("ready")) {
+          clearTimeout(timer);
+          child.off("exit", onExit);
+          resolve();
+        }
+      });
+    });
     expect(child.exitCode).toBeNull();
     expect(child.killed).toBe(false);
 
