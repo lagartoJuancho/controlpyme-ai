@@ -213,7 +213,7 @@ describe("artifact foundation", () => {
     expect(pkg.scripts["security:containers"]).toBe("node ./scripts/artifacts-trivy.mjs");
   });
 
-  it("marks Trivy ACTIVE while IaC and ZAP stay deferred", () => {
+  it("marks Trivy and IaC ACTIVE while ZAP stays deferred", () => {
     const applicability = spawnSync(
       process.execPath,
       [join(repoRoot, "scripts/security-applicability.mjs"), "--require-current"],
@@ -222,12 +222,13 @@ describe("artifact foundation", () => {
     expect(applicability.status, `${applicability.stdout}\n${applicability.stderr}`).toBe(0);
     const report = JSON.parse(applicability.stdout) as { trivy: string; iac: string; zap: string };
     expect(report.trivy).toBe("ACTIVE");
-    expect(report.iac).toBe("DEFERRED_NO_IAC");
+    expect(report.iac).toBe("ACTIVE");
     expect(report.zap).toBe("DEFERRED_NO_STAGING");
     expect(read("scripts/security-applicability.mjs")).not.toContain("--require-deferred");
     expect(read("quality/pr-gates.yml")).toMatch(
       /when_real_container_artifact:[\s\S]*status: active/,
     );
+    expect(read("quality/pr-gates.yml")).toMatch(/when_real_iac:[\s\S]*status:\s*active/);
     expect(read(".github/workflows/artifacts.yml")).toContain("pnpm security:containers");
     expect(read("quality/artifacts-policy.json")).toContain("0.74.0");
     expect(read("quality/artifacts-policy.json")).not.toContain("latest");
@@ -235,8 +236,8 @@ describe("artifact foundation", () => {
 
   it("does not mark rolling deploy, rollback, ECS, or AWS OIDC as COVERED", () => {
     expect(mapStatus("D-ARCH-303")).toBe("COVERED");
-    expect(mapStatus("D-ARCH-310")).toBe("PLANNED");
-    expect(mapStatus("D-ARCH-311")).toBe("PLANNED");
+    expect(mapStatus("D-ARCH-310")).toBe("IMPLEMENTED_UNVERIFIED");
+    expect(mapStatus("D-ARCH-311")).toBe("IMPLEMENTED_UNVERIFIED");
     expect(mapStatus("D-ARCH-312")).toBe("IMPLEMENTED_UNVERIFIED");
     expect(mapStatus("D-ARCH-343")).toBe("IMPLEMENTED_UNVERIFIED");
     expect(mapStatus("D-ARCH-344")).toBe("IMPLEMENTED_UNVERIFIED");

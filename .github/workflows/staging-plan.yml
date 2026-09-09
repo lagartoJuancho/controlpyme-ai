@@ -1,0 +1,95 @@
+name: Staging plan
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: controlpyme-staging-sa-east-1
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: read
+  id-token: write
+
+env:
+  AWS_REGION: sa-east-1
+  AWS_ACCOUNT_ID: "009293460199"
+  TOFU_VERSION: "1.10.6"
+  GITHUB_DEPLOY_ROLE_ARN: arn:aws:iam::009293460199:role/ControlPymeGitHubStagingDeployRole
+
+jobs:
+  gate:
+    name: Fail-closed staging gate
+    runs-on: ubuntu-latest
+    outputs:
+      enabled: ${{ steps.gate.outputs.enabled }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - name: Evaluate CPY_STAGING_ENABLED
+        id: gate
+        env:
+          CPY_STAGING_ENABLED: ${{ vars.CPY_STAGING_ENABLED }}
+        run: |
+          set -euo pipefail
+          if [ "${CPY_STAGING_ENABLED:-}" = "true" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "CPY_STAGING_ENABLED=true — plan may assume role"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::CPY_STAGING_ENABLED is not exactly true; staging plan stops without AWS calls requiring deploy authority."
+          fi
+
+  plan:
+    name: OpenTofu plan
+    needs: gate
+    if: needs.gate.outputs.enabled == 'true'
+    runs-on: ubuntu-latest
+    env:
+      TF_IN_AUTOMATION: "true"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - name: Setup OpenTofu
+        uses: opentofu/setup-opentofu@000eeb8522f0572907c393e8151076c205fdba1b # v1.0.6
+        with:
+          tofu_version: ${{ env.TOFU_VERSION }}
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@b47578312673ae6fa5b5096b330d9fbac3d116df # v4.2.1
+        with:
+          role-to-assume: ${{ env.GITHUB_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: controlpyme-staging-plan
+
+      - name: Assert account and region
+        run: |
+          set -euo pipefail
+          ACCOUNT="$(aws sts get-caller-identity --query Account --output text)"
+          test "$ACCOUNT" = "$AWS_ACCOUNT_ID"
+          test "$AWS_REGION" = "sa-east-1"
+
+      - name: OpenTofu plan (never apply)
+        working-directory: infra/staging
+        run: |
+          set -euo pipefail
+          tofu init -input=false
+          tofu plan -input=false \
+            -var='runtime_enabled=false' \
+            -var='image_digests={api="",worker="",scheduler=""}' \
+            -out=tfplan
+          tofu show -no-color tfplan | tee plan.txt
+
+  skipped:
+    name: Plan skipped (staging disabled)
+    needs: gate
+    if: needs.gate.outputs.enabled != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Report disabled
+        run: |
+          echo "Staging plan skipped: set repository variable CPY_STAGING_ENABLED=true only after separate human authorization."
+          echo "No AWS deploy-role assumption performed."

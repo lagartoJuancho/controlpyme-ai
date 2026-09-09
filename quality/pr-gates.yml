@@ -20,9 +20,10 @@ when_real_container_artifact:
     - trivy
 
 when_real_iac:
-  status: deferred_no_iac
+  status: active
   gates:
     - iac-validation
+  workflow: .github/workflows/infra-validate.yml
 
 when_domain_db_exists:
   status: deferred_no_domain_db

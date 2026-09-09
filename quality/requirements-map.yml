@@ -114,11 +114,19 @@ requirements:
     epics: [EP-14-002]
     vertical_slices: []
     implementation:
-      modules: [platform]
+      modules: [infra]
+      issue: "#20"
     verification:
+      - type: unit-test
+        ref: tests/infra/staging-invariants.test.ts
+      - type: ci-gate
+        ref: .github/workflows/staging-deploy.yml
       - type: staging-smoke
         ref: planned/staging-semantic-replica
-    status: PLANNED
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      Staging IaC and fail-closed OIDC workflows exist for a technical path. No AWS apply/smoke
+      evidence yet. Not COVERED.
 
   - id: D-ARCH-314
     source: CPY-BASE-13
@@ -531,7 +539,7 @@ requirements:
     vertical_slices: []
     implementation:
       modules: [api, worker, scheduler, infra]
-      issue: "#16"
+      issue: "#20"
     verification:
       - type: unit-test
         ref: apps/api/src/server.test.ts
@@ -539,11 +547,14 @@ requirements:
         ref: apps/worker/src/runtime.test.ts
       - type: unit-test
         ref: apps/scheduler/src/runtime.test.ts
+      - type: unit-test
+        ref: tests/infra/staging-invariants.test.ts
       - type: ci-gate
-        ref: planned/ecs-fargate
+        ref: infra/staging/ecs.tf
     status: IMPLEMENTED_UNVERIFIED
     notes: >
-      cpy-api, cpy-worker and cpy-scheduler exist as linux/amd64 OCI images. ECS Fargate is not implemented.
+      ECS Fargate cluster/task definitions/services are defined in staging OpenTofu (runtime gated).
+      No AWS apply evidence yet. Not COVERED.
 
   - id: D-ARCH-303
     source: CPY-BASE-13
@@ -577,12 +588,16 @@ requirements:
     vertical_slices: []
     implementation:
       modules: [infra]
+      issue: "#20"
     verification:
-      - type: staging-smoke
-        ref: planned/rolling-deploy
-    status: PLANNED
+      - type: unit-test
+        ref: tests/infra/staging-invariants.test.ts
+      - type: ci-gate
+        ref: scripts/staging-promote.mjs
+    status: IMPLEMENTED_UNVERIFIED
     notes: >
-      #19 produces immutable images. Rolling deployment is not implemented.
+      Immutable #19 artifact promotion path is coded (digest-pinned ECS). Live rolling deploy not
+      verified in AWS. Not COVERED.
 
   - id: D-ARCH-311
     source: CPY-BASE-13
@@ -592,12 +607,16 @@ requirements:
     vertical_slices: []
     implementation:
       modules: [infra]
+      issue: "#20"
     verification:
-      - type: staging-smoke
-        ref: planned/application-rollback
-    status: PLANNED
+      - type: unit-test
+        ref: tests/infra/staging-invariants.test.ts
+      - type: ci-gate
+        ref: scripts/staging-promote.mjs
+    status: IMPLEMENTED_UNVERIFIED
     notes: >
-      Immutable artifacts enable future rollback. Application rollback is not implemented in #19.
+      Digest-form images and immutable ECR tags enable application rollback by re-promoting a prior
+      digest. Live rollback not exercised. Not COVERED.
 
   - id: D-ARCH-346
     source: CPY-BASE-13
@@ -707,18 +726,20 @@ requirements:
     vertical_slices: []
     implementation:
       modules: [web, infra]
-      issue: "#17"
+      issue: "#20"
     verification:
       - type: unit-test
         ref: apps/web/src/static-artifact.test.ts
+      - type: unit-test
+        ref: tests/infra/staging-invariants.test.ts
       - type: ci-gate
-        ref: scripts/artifacts-build.mjs
+        ref: infra/staging/cloudfront.tf
       - type: staging-smoke
         ref: planned/s3-cloudfront-alb
     status: IMPLEMENTED_UNVERIFIED
     notes: >
-      #19 versions a deterministic static SPA archive. Private S3, CloudFront and ALB same-origin
-      routing are not implemented (#20).
+      Private web S3, CloudFront OAC, VPC Origin to internal ALB, and /api/* behavior are defined in
+      staging IaC. No AWS apply/smoke evidence. Not COVERED.
 
   - id: D-ARCH-348
     source: CPY-BASE-13
@@ -759,16 +780,18 @@ requirements:
     vertical_slices: []
     implementation:
       modules: [infra, platform]
-      issue: "#19"
+      issue: "#20"
     verification:
       - type: ci-gate
         ref: .github/workflows/artifacts.yml
       - type: ci-gate
-        ref: planned/github-actions-oidc
+        ref: .github/workflows/staging-deploy.yml
+      - type: unit-test
+        ref: tests/infra/staging-invariants.test.ts
     status: IMPLEMENTED_UNVERIFIED
     notes: >
-      GitHub Actions produces docker-save archives, a static web archive and a release manifest.
-      AWS OIDC and registry promotion remain #20. Not COVERED.
+      Artifact CI plus fail-closed staging OIDC workflows are in-repo. First cloud assumption still
+      gated by CPY_STAGING_ENABLED (not created by this PR). Not COVERED.
 
   - id: D-ARCH-396
     source: CPY-BASE-13
@@ -1049,8 +1072,9 @@ requirements:
     notes: >
       Currently applicable PR paths are enforced: frozen install, format, lint, architecture,
       typecheck, unit tests, coverage, build, CodeQL, secrets, dependency audit, PostgreSQL 18 smoke,
-      immutable artifacts, and Trivy on container images. Future path-dependent gates (RLS,
-      migrations, OpenAPI, E2E, IaC, ZAP) remain deferred, not simulated as success.
+      immutable artifacts, Trivy on container images, and OpenTofu/infra validation via
+      infra-validate.yml. Future path-dependent gates (RLS, migrations, OpenAPI, E2E, ZAP) remain
+      deferred, not simulated as success.
 
   - id: D-ARCH-415
     source: CPY-BASE-13
@@ -1059,8 +1083,8 @@ requirements:
     epics: [EP-14-002]
     vertical_slices: []
     implementation:
-      modules: [platform]
-      issue: "#19"
+      modules: [platform, infra]
+      issue: "#20"
     verification:
       - type: ci-gate
         ref: pnpm-lock.yaml
@@ -1068,7 +1092,87 @@ requirements:
         ref: quality/artifacts-policy.json
       - type: ci-gate
         ref: scripts/artifacts-verify.mjs
+      - type: ci-gate
+        ref: infra/bootstrap/.terraform.lock.hcl
+      - type: ci-gate
+        ref: infra/staging/.terraform.lock.hcl
     status: IMPLEMENTED_UNVERIFIED
     notes: >
-      Patches/minors are recorded via lockfile, Node 24 image digest, artifact SHA256 and the
-      release manifest. Provider locks and a complete toolchain registry are still absent. Not COVERED.
+      Patches/minors recorded via lockfile, Node/image digests, artifact SHA256, release manifest,
+      and OpenTofu AWS provider locks. Complete toolchain registry still broader than this PR.
+      Not COVERED.
+
+  - id: D-ARCH-302
+    source: CPY-BASE-13
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-002]
+    vertical_slices: []
+    implementation:
+      modules: [infra]
+      issue: "#20"
+    verification:
+      - type: ci-gate
+        ref: .github/workflows/infra-validate.yml
+      - type: unit-test
+        ref: tests/infra/staging-invariants.test.ts
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      OpenTofu bootstrap + staging stacks committed with fmt/validate CI. No AWS apply yet.
+
+  - id: D-ARCH-342
+    source: CPY-BASE-13
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-002]
+    vertical_slices: []
+    implementation:
+      modules: [infra]
+      issue: "#20"
+    verification:
+      - type: ci-gate
+        ref: infra/README.md
+      - type: unit-test
+        ref: tests/infra/staging-invariants.test.ts
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      Staging delivery path targets AWS account 009293460199 / sa-east-1. Live account evidence pending.
+
+  - id: D-ARCH-360
+    source: CPY-BASE-13
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-002]
+    vertical_slices: []
+    implementation:
+      modules: [infra]
+      issue: "#20"
+    verification:
+      - type: ci-gate
+        ref: .opentofu-version
+      - type: ci-gate
+        ref: infra/bootstrap/.terraform.lock.hcl
+      - type: ci-gate
+        ref: .github/workflows/infra-validate.yml
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      OpenTofu 1.10.6 pinned; AWS provider locked. Cloud apply not yet authorized.
+
+  - id: D-ARCH-406
+    source: CPY-BASE-13
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-002]
+    vertical_slices: []
+    implementation:
+      modules: [infra, platform]
+      issue: "#20"
+    verification:
+      - type: ci-gate
+        ref: .github/workflows/staging-deploy.yml
+      - type: unit-test
+        ref: tests/infra/staging-invariants.test.ts
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      Release-candidate style promotion gates (#19 artifact identity, no rebuild) are encoded for
+      staging deploy. Not exercised against AWS. Not COVERED.

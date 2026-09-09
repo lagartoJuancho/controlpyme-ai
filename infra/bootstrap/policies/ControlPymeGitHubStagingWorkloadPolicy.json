@@ -1,0 +1,197 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "EcrAuthorization",
+      "Effect": "Allow",
+      "Action": ["ecr:GetAuthorizationToken"],
+      "Resource": ["*"]
+    },
+    {
+      "Sid": "EcrRepositories",
+      "Effect": "Allow",
+      "Action": [
+        "ecr:BatchCheckLayerAvailability",
+        "ecr:BatchGetImage",
+        "ecr:CompleteLayerUpload",
+        "ecr:CreateRepository",
+        "ecr:DeleteLifecyclePolicy",
+        "ecr:DeleteRepository",
+        "ecr:DescribeImages",
+        "ecr:DescribeRepositories",
+        "ecr:GetDownloadUrlForLayer",
+        "ecr:GetLifecyclePolicy",
+        "ecr:InitiateLayerUpload",
+        "ecr:ListImages",
+        "ecr:ListTagsForResource",
+        "ecr:PutImage",
+        "ecr:PutImageTagMutability",
+        "ecr:PutLifecyclePolicy",
+        "ecr:TagResource",
+        "ecr:UploadLayerPart"
+      ],
+      "Resource": [
+        "arn:aws:ecr:sa-east-1:009293460199:repository/controlpyme-staging/cpy-api",
+        "arn:aws:ecr:sa-east-1:009293460199:repository/controlpyme-staging/cpy-worker",
+        "arn:aws:ecr:sa-east-1:009293460199:repository/controlpyme-staging/cpy-scheduler"
+      ]
+    },
+    {
+      "Sid": "EcsDiscovery",
+      "Effect": "Allow",
+      "Action": [
+        "ecs:DescribeClusters",
+        "ecs:DescribeServices",
+        "ecs:DescribeTaskDefinition",
+        "ecs:DescribeTasks",
+        "ecs:ListClusters",
+        "ecs:ListServices",
+        "ecs:ListTagsForResource",
+        "ecs:ListTaskDefinitions",
+        "ecs:ListTasks"
+      ],
+      "Resource": ["*"]
+    },
+    {
+      "Sid": "EcsTaskDefinitionStar",
+      "Effect": "Allow",
+      "Action": ["ecs:RegisterTaskDefinition", "ecs:DeregisterTaskDefinition"],
+      "Resource": ["*"]
+    },
+    {
+      "Sid": "EcsCreateCluster",
+      "Effect": "Allow",
+      "Action": ["ecs:CreateCluster"],
+      "Resource": ["*"],
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestTag/Project": "ControlPyme",
+          "aws:RequestTag/Environment": "staging",
+          "aws:RequestTag/ManagedBy": "OpenTofu"
+        }
+      }
+    },
+    {
+      "Sid": "EcsClusterMutate",
+      "Effect": "Allow",
+      "Action": [
+        "ecs:DeleteCluster",
+        "ecs:PutClusterCapacityProviders",
+        "ecs:TagResource",
+        "ecs:UntagResource"
+      ],
+      "Resource": ["arn:aws:ecs:sa-east-1:009293460199:cluster/controlpyme-staging"],
+      "Condition": {
+        "StringEquals": {
+          "aws:ResourceTag/Project": "ControlPyme",
+          "aws:ResourceTag/Environment": "staging",
+          "aws:ResourceTag/ManagedBy": "OpenTofu"
+        }
+      }
+    },
+    {
+      "Sid": "EcsCreateService",
+      "Effect": "Allow",
+      "Action": ["ecs:CreateService"],
+      "Resource": [
+        "arn:aws:ecs:sa-east-1:009293460199:service/controlpyme-staging/cpy-api",
+        "arn:aws:ecs:sa-east-1:009293460199:service/controlpyme-staging/cpy-worker",
+        "arn:aws:ecs:sa-east-1:009293460199:service/controlpyme-staging/cpy-scheduler"
+      ],
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestTag/Project": "ControlPyme",
+          "aws:RequestTag/Environment": "staging",
+          "aws:RequestTag/ManagedBy": "OpenTofu"
+        }
+      }
+    },
+    {
+      "Sid": "EcsServiceMutate",
+      "Effect": "Allow",
+      "Action": ["ecs:UpdateService", "ecs:DeleteService", "ecs:TagResource", "ecs:UntagResource"],
+      "Resource": [
+        "arn:aws:ecs:sa-east-1:009293460199:service/controlpyme-staging/cpy-api",
+        "arn:aws:ecs:sa-east-1:009293460199:service/controlpyme-staging/cpy-worker",
+        "arn:aws:ecs:sa-east-1:009293460199:service/controlpyme-staging/cpy-scheduler"
+      ],
+      "Condition": {
+        "StringEquals": {
+          "aws:ResourceTag/Project": "ControlPyme",
+          "aws:ResourceTag/Environment": "staging",
+          "aws:ResourceTag/ManagedBy": "OpenTofu"
+        }
+      }
+    },
+    {
+      "Sid": "EcsStopTask",
+      "Effect": "Allow",
+      "Action": ["ecs:StopTask"],
+      "Resource": ["arn:aws:ecs:sa-east-1:009293460199:task/controlpyme-staging/*"],
+      "Condition": {
+        "StringEquals": {
+          "aws:ResourceTag/Project": "ControlPyme",
+          "aws:ResourceTag/Environment": "staging",
+          "aws:ResourceTag/ManagedBy": "OpenTofu"
+        }
+      }
+    },
+    {
+      "Sid": "CloudWatchLogsDescribe",
+      "Effect": "Allow",
+      "Action": ["logs:DescribeLogGroups"],
+      "Resource": ["*"]
+    },
+    {
+      "Sid": "CloudWatchLogs",
+      "Effect": "Allow",
+      "Action": [
+        "logs:CreateLogGroup",
+        "logs:DeleteLogGroup",
+        "logs:ListTagsForResource",
+        "logs:PutRetentionPolicy",
+        "logs:TagResource",
+        "logs:UntagResource"
+      ],
+      "Resource": [
+        "arn:aws:logs:sa-east-1:009293460199:log-group:/ecs/controlpyme-staging/*",
+        "arn:aws:logs:sa-east-1:009293460199:log-group:/ecs/controlpyme-staging/*:*"
+      ]
+    },
+    {
+      "Sid": "IamRoleRead",
+      "Effect": "Allow",
+      "Action": ["iam:GetRole"],
+      "Resource": [
+        "arn:aws:iam::009293460199:role/controlpyme/staging/ControlPymeStagingEcsExecutionRole",
+        "arn:aws:iam::009293460199:role/controlpyme/staging/ControlPymeStagingEcsTaskRole"
+      ]
+    },
+    {
+      "Sid": "IamPassExactEcsRoles",
+      "Effect": "Allow",
+      "Action": ["iam:PassRole"],
+      "Resource": [
+        "arn:aws:iam::009293460199:role/controlpyme/staging/ControlPymeStagingEcsExecutionRole",
+        "arn:aws:iam::009293460199:role/controlpyme/staging/ControlPymeStagingEcsTaskRole"
+      ],
+      "Condition": {
+        "StringEquals": {
+          "iam:PassedToService": "ecs-tasks.amazonaws.com"
+        }
+      }
+    },
+    {
+      "Sid": "TaggingDiscovery",
+      "Effect": "Allow",
+      "Action": ["tag:GetResources"],
+      "Resource": ["*"]
+    },
+    {
+      "Sid": "StsIdentity",
+      "Effect": "Allow",
+      "Action": ["sts:GetCallerIdentity"],
+      "Resource": ["*"]
+    }
+  ]
+}

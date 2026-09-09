@@ -1,0 +1,289 @@
+name: Staging deploy
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: controlpyme-staging-sa-east-1
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: read
+  id-token: write
+
+env:
+  AWS_REGION: sa-east-1
+  AWS_ACCOUNT_ID: "009293460199"
+  TOFU_VERSION: "1.10.6"
+  GITHUB_DEPLOY_ROLE_ARN: arn:aws:iam::009293460199:role/ControlPymeGitHubStagingDeployRole
+  CANONICAL_SOURCE_SHA: e62a0ee779e5d0edb82e2efcbce6142608f80c2f
+  CANONICAL_RUN_ID: "34211343482"
+  CANONICAL_ARTIFACT_ID: "10050028534"
+  CANONICAL_ARTIFACT_NAME: cpy-artifacts-e62a0ee779e5d0edb82e2efcbce6142608f80c2f
+
+jobs:
+  gate:
+    name: Fail-closed staging gate
+    runs-on: ubuntu-latest
+    outputs:
+      enabled: ${{ steps.gate.outputs.enabled }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - name: Evaluate CPY_STAGING_ENABLED
+        id: gate
+        env:
+          CPY_STAGING_ENABLED: ${{ vars.CPY_STAGING_ENABLED }}
+        run: |
+          set -euo pipefail
+          if [ "${CPY_STAGING_ENABLED:-}" = "true" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::CPY_STAGING_ENABLED is not exactly true; staging deploy stops without AWS mutation."
+          fi
+
+  deploy:
+    name: Foundation then promote then runtime smoke
+    needs: gate
+    if: needs.gate.outputs.enabled == 'true'
+    runs-on: ubuntu-latest
+    env:
+      TF_IN_AUTOMATION: "true"
+      CPY_STAGING_ENABLED: "true"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - name: Setup Node.js 24 LTS
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Install JS/TS dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Setup OpenTofu
+        uses: opentofu/setup-opentofu@000eeb8522f0572907c393e8151076c205fdba1b # v1.0.6
+        with:
+          tofu_version: ${{ env.TOFU_VERSION }}
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@b47578312673ae6fa5b5096b330d9fbac3d116df # v4.2.1
+        with:
+          role-to-assume: ${{ env.GITHUB_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-session-name: controlpyme-staging-deploy
+
+      - name: Assert account and region
+        run: |
+          set -euo pipefail
+          ACCOUNT="$(aws sts get-caller-identity --query Account --output text)"
+          test "$ACCOUNT" = "$AWS_ACCOUNT_ID"
+          test "$AWS_REGION" = "sa-east-1"
+          mkdir -p .artifact-stage/promote/evidence
+          echo "account=${ACCOUNT}" > .artifact-stage/promote/evidence/identity.txt
+          echo "region=${AWS_REGION}" >> .artifact-stage/promote/evidence/identity.txt
+
+      - name: Init staging stack
+        id: init
+        working-directory: infra/staging
+        run: tofu init -input=false
+
+      - name: Foundation apply (runtime_enabled=false, empty digests)
+        id: foundation
+        working-directory: infra/staging
+        run: |
+          set -euo pipefail
+          tofu apply -input=false -auto-approve \
+            -var='runtime_enabled=false' \
+            -var='image_digests={api="",worker="",scheduler=""}'
+          tofu output -json > ../../.artifact-stage/promote/evidence/foundation-outputs.json
+
+      - name: Download and verify canonical #19 artifact (no rebuild)
+        id: verify
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p .artifact-stage/promote
+          gh api \
+            -H "Accept: application/vnd.github+json" \
+            "/repos/${{ github.repository }}/actions/artifacts/${CANONICAL_ARTIFACT_ID}/zip" \
+            > .artifact-stage/promote/artifact.zip
+          unzip -q .artifact-stage/promote/artifact.zip -d .artifact-stage/promote/unpacked
+          node ./scripts/staging-promote.mjs verify-dir .artifact-stage/promote/unpacked
+
+      - name: Promote images and web to existing foundation (no rebuild)
+        id: promote
+        if: success()
+        run: |
+          set -euo pipefail
+          node ./scripts/staging-promote.mjs execute \
+            .artifact-stage/promote/unpacked \
+            .artifact-stage/promote/evidence/promotion.json
+
+      - name: Runtime apply (runtime_enabled=true + exact digests)
+        id: runtime
+        if: success()
+        working-directory: infra/staging
+        run: |
+          set -euo pipefail
+          DIGESTS="$(node ../../scripts/staging-promote.mjs read-digests ../../.artifact-stage/promote/evidence/promotion.json)"
+          eval "$DIGESTS"
+          echo "STAGING_RUNTIME_STARTED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
+          tofu apply -input=false -auto-approve \
+            -var='runtime_enabled=true' \
+            -var="image_digests={api=\"$API_DIGEST\",worker=\"$WORKER_DIGEST\",scheduler=\"$SCHEDULER_DIGEST\"}"
+          tofu output -json > ../../.artifact-stage/promote/evidence/runtime-outputs.json
+
+      - name: Wire CloudFront and ECS outputs for smoke
+        id: outputs
+        if: success()
+        working-directory: infra/staging
+        run: |
+          set -euo pipefail
+          DOMAIN="$(tofu output -raw cloudfront_domain_name)"
+          CLUSTER="$(tofu output -raw ecs_cluster_name)"
+          TG="$(tofu output -raw alb_target_group_arn)"
+          test -n "$DOMAIN"
+          test -n "$CLUSTER"
+          test -n "$TG"
+          test -n "${STAGING_RUNTIME_STARTED_AT:-}"
+          echo "STAGING_CLOUDFRONT_DOMAIN=$DOMAIN" >> "$GITHUB_ENV"
+          echo "STAGING_ECS_CLUSTER=$CLUSTER" >> "$GITHUB_ENV"
+          echo "STAGING_ALB_TARGET_GROUP_ARN=$TG" >> "$GITHUB_ENV"
+
+      - name: Technical smoke (fail-closed)
+        id: smoke
+        if: success()
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          node ./scripts/staging-promote.mjs smoke \
+            .artifact-stage/promote/evidence/promotion.json \
+            .artifact-stage/promote/evidence/smoke.json
+
+      - name: Record smoke outcome before teardown
+        if: always() && steps.runtime.outcome == 'success'
+        run: |
+          set -euo pipefail
+          {
+            echo "smoke_conclusion=${{ steps.smoke.outcome }}"
+            echo "smoke_recorded_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          } | tee .artifact-stage/promote/evidence/smoke-outcome.txt
+
+      - name: Teardown to canonical resting state
+        id: teardown
+        if: always() && (steps.runtime.outcome == 'success' || steps.runtime.outcome == 'failure')
+        continue-on-error: true
+        working-directory: infra/staging
+        run: |
+          set -euo pipefail
+          # Canonical Option-D resting state: runtime off + empty digests (task defs/ALB/CF gone).
+          # Promotion evidence already recorded ECR registry digests before this step.
+          tofu apply -input=false -auto-approve \
+            -var='runtime_enabled=false' \
+            -var='image_digests={api="",worker="",scheduler=""}'
+          echo "teardown_ok=true" > ../../.artifact-stage/promote/evidence/teardown.txt
+          tofu output -json > ../../.artifact-stage/promote/evidence/post-teardown-outputs.json
+
+      - name: Post-teardown convergence plan (no drift)
+        id: convergence
+        if: always() && steps.teardown.outcome == 'success'
+        continue-on-error: true
+        working-directory: infra/staging
+        run: |
+          set -euo pipefail
+          set +e
+          tofu plan -detailed-exitcode -input=false \
+            -var='runtime_enabled=false' \
+            -var='image_digests={api="",worker="",scheduler=""}' \
+            -out=convergence.tfplan
+          code=$?
+          set -e
+          {
+            echo "{"
+            echo "  \"schema\": \"controlpyme.staging.convergence.v1\","
+            echo "  \"restingState\": {\"runtime_enabled\": false, \"image_digests\": {\"api\": \"\", \"worker\": \"\", \"scheduler\": \"\"}},"
+            echo "  \"detailedExitCode\": ${code},"
+            if [ "$code" -eq 0 ]; then
+              echo "  \"verdict\": \"NO_CHANGES\""
+            else
+              echo "  \"verdict\": \"DRIFT_OR_ERROR\""
+            fi
+            echo "}"
+          } > ../../.artifact-stage/promote/evidence/convergence.json
+          test "$code" -eq 0
+
+      - name: Package durable evidence
+        if: always()
+        env:
+          SMOKE_OUTCOME: ${{ steps.smoke.outcome }}
+        run: |
+          set -euo pipefail
+          mkdir -p .artifact-stage/promote/evidence
+          node ./scripts/staging-evidence-package.mjs
+
+      - name: Upload durable staging evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: cpy-staging-evidence-${{ env.CANONICAL_SOURCE_SHA }}-run-${{ github.run_id }}
+          path: .artifact-stage/promote/evidence/
+          if-no-files-found: error
+
+      - name: Fail closed on foundation/promotion/runtime/smoke/teardown/convergence
+        if: always()
+        env:
+          FOUNDATION_OUTCOME: ${{ steps.foundation.outcome }}
+          PROMOTE_OUTCOME: ${{ steps.promote.outcome }}
+          RUNTIME_OUTCOME: ${{ steps.runtime.outcome }}
+          SMOKE_OUTCOME: ${{ steps.smoke.outcome }}
+          TEARDOWN_OUTCOME: ${{ steps.teardown.outcome }}
+          CONVERGENCE_OUTCOME: ${{ steps.convergence.outcome }}
+        run: |
+          set -euo pipefail
+          fail=0
+          if [ "$FOUNDATION_OUTCOME" != "success" ]; then
+            echo "FOUNDATION_APPLY_FAILED"
+            fail=1
+          fi
+          if [ "$PROMOTE_OUTCOME" = "failure" ]; then
+            echo "PROMOTION_FAILED"
+            fail=1
+          fi
+          if [ "$RUNTIME_OUTCOME" = "failure" ]; then
+            echo "RUNTIME_APPLY_FAILED"
+            fail=1
+          fi
+          if [ "$RUNTIME_OUTCOME" = "success" ] && [ "$SMOKE_OUTCOME" != "success" ]; then
+            echo "SMOKE_FAILED"
+            fail=1
+          fi
+          if [ "$RUNTIME_OUTCOME" = "success" ] && [ "$TEARDOWN_OUTCOME" != "success" ]; then
+            echo "TEARDOWN_FAILED"
+            fail=1
+          fi
+          if [ "$TEARDOWN_OUTCOME" = "success" ] && [ "$CONVERGENCE_OUTCOME" != "success" ]; then
+            echo "CONVERGENCE_FAILED"
+            fail=1
+          fi
+          exit "$fail"
+
+  skipped:
+    name: Deploy skipped (staging disabled)
+    needs: gate
+    if: needs.gate.outputs.enabled != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Report disabled
+        run: |
+          echo "Staging deploy skipped: CPY_STAGING_ENABLED must equal exactly true."
+          echo "No AWS mutation performed."

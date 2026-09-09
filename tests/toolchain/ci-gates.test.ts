@@ -49,7 +49,7 @@ describe("CI PR gates", () => {
     expect(ci).toMatch(/name:\s*Dependencies[\s\S]*pnpm security:dependencies/);
   });
 
-  it("keeps IaC and ZAP deferred while Trivy is active for container artifacts", () => {
+  it("keeps Trivy active, IaC active via dedicated workflow, and ZAP deferred", () => {
     const applicability = spawnSync(
       process.execPath,
       [join(repoRoot, "scripts/security-applicability.mjs"), "--require-current"],
@@ -58,7 +58,7 @@ describe("CI PR gates", () => {
     expect(applicability.status, `${applicability.stdout}\n${applicability.stderr}`).toBe(0);
     const report = JSON.parse(applicability.stdout) as { trivy: string; iac: string; zap: string };
     expect(report.trivy).toBe("ACTIVE");
-    expect(report.iac).toBe("DEFERRED_NO_IAC");
+    expect(report.iac).toBe("ACTIVE");
     expect(report.zap).toBe("DEFERRED_NO_STAGING");
     const qualityWorkflows = [
       read(".github/workflows/ci.yml"),
@@ -67,6 +67,11 @@ describe("CI PR gates", () => {
     expect(qualityWorkflows).not.toMatch(/aquasecurity\/trivy-action|trivy image/i);
     expect(qualityWorkflows).not.toMatch(/terraform|opentofu|tflint/i);
     expect(qualityWorkflows).not.toMatch(/\bzap\b/i);
+    expect(read(".github/workflows/infra-validate.yml")).toMatch(
+      /opentofu\/setup-opentofu@[0-9a-f]{40}/,
+    );
+    expect(read(".github/workflows/infra-validate.yml")).not.toMatch(/continue-on-error:/);
+    expect(read("quality/pr-gates.yml")).toMatch(/when_real_iac:[\s\S]*status:\s*active/);
     expect(read(".github/workflows/artifacts.yml")).not.toMatch(/continue-on-error:/);
     expect(read(".github/workflows/artifacts.yml")).not.toMatch(/@v\d+\s*$/m);
   });

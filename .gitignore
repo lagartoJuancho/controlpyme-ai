@@ -82,3 +82,17 @@ uploads/
 artifacts/out/
 .artifact-stage/
 .artifact-payload/
+.tools/
+
+# OpenTofu local working dirs / state (locks are committed)
+**/.terraform/
+*.tfstate
+*.tfstate.*
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraform.tfstate.lock.info
+
