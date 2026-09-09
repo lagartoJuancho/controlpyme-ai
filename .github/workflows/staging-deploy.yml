@@ -3,6 +3,10 @@ name: Staging deploy
 on:
   workflow_dispatch:
 
+concurrency:
+  group: controlpyme-staging-sa-east-1
+  cancel-in-progress: false
+
 permissions:
   contents: read
   actions: read
@@ -175,26 +179,48 @@ jobs:
             echo "smoke_recorded_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           } | tee .artifact-stage/promote/evidence/smoke-outcome.txt
 
-      - name: Teardown runtime_enabled=false
+      - name: Teardown to canonical resting state
         id: teardown
         if: always() && (steps.runtime.outcome == 'success' || steps.runtime.outcome == 'failure')
         continue-on-error: true
         working-directory: infra/staging
         run: |
           set -euo pipefail
-          if [ -f ../../.artifact-stage/promote/evidence/promotion.json ]; then
-            DIGESTS="$(node ../../scripts/staging-promote.mjs read-digests ../../.artifact-stage/promote/evidence/promotion.json)"
-            eval "$DIGESTS"
-            tofu apply -input=false -auto-approve \
-              -var='runtime_enabled=false' \
-              -var="image_digests={api=\"$API_DIGEST\",worker=\"$WORKER_DIGEST\",scheduler=\"$SCHEDULER_DIGEST\"}"
-          else
-            tofu apply -input=false -auto-approve \
-              -var='runtime_enabled=false' \
-              -var='image_digests={api="",worker="",scheduler=""}'
-          fi
+          # Canonical Option-D resting state: runtime off + empty digests (task defs/ALB/CF gone).
+          # Promotion evidence already recorded ECR registry digests before this step.
+          tofu apply -input=false -auto-approve \
+            -var='runtime_enabled=false' \
+            -var='image_digests={api="",worker="",scheduler=""}'
           echo "teardown_ok=true" > ../../.artifact-stage/promote/evidence/teardown.txt
           tofu output -json > ../../.artifact-stage/promote/evidence/post-teardown-outputs.json
+
+      - name: Post-teardown convergence plan (no drift)
+        id: convergence
+        if: always() && steps.teardown.outcome == 'success'
+        continue-on-error: true
+        working-directory: infra/staging
+        run: |
+          set -euo pipefail
+          set +e
+          tofu plan -detailed-exitcode -input=false \
+            -var='runtime_enabled=false' \
+            -var='image_digests={api="",worker="",scheduler=""}' \
+            -out=convergence.tfplan
+          code=$?
+          set -e
+          {
+            echo "{"
+            echo "  \"schema\": \"controlpyme.staging.convergence.v1\","
+            echo "  \"restingState\": {\"runtime_enabled\": false, \"image_digests\": {\"api\": \"\", \"worker\": \"\", \"scheduler\": \"\"}},"
+            echo "  \"detailedExitCode\": ${code},"
+            if [ "$code" -eq 0 ]; then
+              echo "  \"verdict\": \"NO_CHANGES\""
+            else
+              echo "  \"verdict\": \"DRIFT_OR_ERROR\""
+            fi
+            echo "}"
+          } > ../../.artifact-stage/promote/evidence/convergence.json
+          test "$code" -eq 0
 
       - name: Package durable evidence
         if: always()
@@ -213,7 +239,7 @@ jobs:
           path: .artifact-stage/promote/evidence/
           if-no-files-found: error
 
-      - name: Fail closed on foundation/promotion/runtime/smoke/teardown
+      - name: Fail closed on foundation/promotion/runtime/smoke/teardown/convergence
         if: always()
         env:
           FOUNDATION_OUTCOME: ${{ steps.foundation.outcome }}
@@ -221,6 +247,7 @@ jobs:
           RUNTIME_OUTCOME: ${{ steps.runtime.outcome }}
           SMOKE_OUTCOME: ${{ steps.smoke.outcome }}
           TEARDOWN_OUTCOME: ${{ steps.teardown.outcome }}
+          CONVERGENCE_OUTCOME: ${{ steps.convergence.outcome }}
         run: |
           set -euo pipefail
           fail=0
@@ -242,6 +269,10 @@ jobs:
           fi
           if [ "$RUNTIME_OUTCOME" = "success" ] && [ "$TEARDOWN_OUTCOME" != "success" ]; then
             echo "TEARDOWN_FAILED"
+            fail=1
+          fi
+          if [ "$TEARDOWN_OUTCOME" = "success" ] && [ "$CONVERGENCE_OUTCOME" != "success" ]; then
+            echo "CONVERGENCE_FAILED"
             fail=1
           fi
           exit "$fail"

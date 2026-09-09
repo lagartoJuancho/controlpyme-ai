@@ -1,8 +1,14 @@
 #!/usr/bin/env node
 /**
  * Immutable #19 artifact promotion + staging smoke (no rebuild).
+ *
+ * Digest semantics (quality/artifacts-policy.json):
+ * - releaseAuthority = archiveSha256
+ * - imageConfigId / imageManifestDigest = local #19 forensic identity (NOT ECR registry digests)
+ * - ECR push of a docker-save archive mints a NEW registry manifest digest
+ *
  * Cloud mutation requires CPY_STAGING_ENABLED=true.
- * Errors exposed to logs use stable codes only (no env/CLI dumps).
+ * Errors exposed to logs use stable codes only (no env/CLI/token dumps).
  */
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
@@ -15,7 +21,8 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 export const CANONICAL_ARTIFACT = Object.freeze({
   sourceSha: "e62a0ee779e5d0edb82e2efcbce6142608f80c2f",
@@ -32,8 +39,25 @@ export const ECR_REPOSITORIES = Object.freeze([
 ]);
 
 export const DIGEST_RE = /^sha256:[0-9a-f]{64}$/;
+export const ARCHIVE_SHA_RE = /^[a-f0-9]{64}$/;
 export const EXPECTED_HEALTH = Object.freeze({ status: "ok" });
 export const SERVICES = Object.freeze(["cpy-api", "cpy-worker", "cpy-scheduler"]);
+export const STAGING_CONCURRENCY_GROUP = "controlpyme-staging-sa-east-1";
+export const CANONICAL_RESTING_IMAGE_DIGESTS = Object.freeze({
+  api: "",
+  worker: "",
+  scheduler: "",
+});
+
+const policyPath = join(
+  dirname(fileURLToPath(import.meta.url)),
+  "../quality/artifacts-policy.json",
+);
+const artifactsPolicy = JSON.parse(readFileSync(policyPath, "utf8"));
+export const RELEASE_AUTHORITY = artifactsPolicy.digestSemantics.releaseAuthority;
+if (RELEASE_AUTHORITY !== "archiveSha256") {
+  throw new Error("artifacts-policy releaseAuthority must be archiveSha256");
+}
 
 export class SafeError extends Error {
   constructor(code) {
@@ -55,6 +79,12 @@ export function assertDigestForm(digest) {
   }
 }
 
+export function assertArchiveSha256(sha) {
+  if (!ARCHIVE_SHA_RE.test(sha)) {
+    throw new SafeError("ARCHIVE_SHA_INVALID");
+  }
+}
+
 export function rewriteApiUri(uri) {
   if (uri === "/api") return "/";
   if (uri.startsWith("/api/")) {
@@ -70,6 +100,18 @@ export function canonicalChecksumName(sourceSha = CANONICAL_ARTIFACT.sourceSha) 
 
 export function canonicalManifestName(sourceSha = CANONICAL_ARTIFACT.sourceSha) {
   return `release-manifest-${sourceSha}.json`;
+}
+
+/** Deterministic immutable ECR transport tag derived from full archive SHA256. */
+export function immutableArchiveTag(archiveSha256) {
+  assertArchiveSha256(archiveSha256);
+  const tag = `archive-${archiveSha256}`;
+  assertNoLatest(tag);
+  return tag;
+}
+
+export function ecrRegistryHost(accountId = "009293460199", region = "sa-east-1") {
+  return `${accountId}.dkr.ecr.${region}.amazonaws.com`;
 }
 
 export function listChecksumAuthorityFiles(dir) {
@@ -100,12 +142,14 @@ export function resolveOciArtifact(manifest, service) {
   if (matches.length !== 1) throw new SafeError("OCI_MANIFEST_ARTIFACT_DUPLICATE");
   const artifact = matches[0];
   if (artifact.type !== "oci-image") throw new SafeError("OCI_MANIFEST_TYPE_INVALID");
-  if (!artifact.imageManifestDigest) throw new SafeError("OCI_MANIFEST_DIGEST_MISSING");
+  if (!artifact.imageManifestDigest) throw new SafeError("OCI_LOCAL_MANIFEST_DIGEST_MISSING");
   assertDigestForm(artifact.imageManifestDigest);
+  if (!artifact.imageConfigId) throw new SafeError("OCI_IMAGE_CONFIG_ID_MISSING");
+  assertDigestForm(artifact.imageConfigId);
   if (typeof artifact.filename !== "string" || artifact.filename.length === 0) {
     throw new SafeError("OCI_MANIFEST_FILENAME_MISSING");
   }
-  if (typeof artifact.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(artifact.sha256)) {
+  if (typeof artifact.sha256 !== "string" || !ARCHIVE_SHA_RE.test(artifact.sha256)) {
     throw new SafeError("OCI_MANIFEST_ARCHIVE_SHA_INVALID");
   }
   assertNoLatest(artifact.filename);
@@ -173,7 +217,6 @@ export function evaluateEcsServiceSmoke({
   const currentFailures = stoppedTasks.filter((task) => {
     const stoppedMs = Date.parse(task.stoppedAt || "");
     if (!Number.isFinite(stoppedMs) || stoppedMs < runtimeStartMs) return false;
-    // Attribute stops to this runtime deployment via exact task-definition ARN identity.
     return (task.taskDefinitionArn || "") === taskDefinitionArn;
   });
 
@@ -194,13 +237,59 @@ export function evaluateEcsServiceSmoke({
 }
 
 export function verifyServedWebBytes(expectedIndexSha256, servedBytes) {
-  if (!expectedIndexSha256 || !/^[a-f0-9]{64}$/.test(expectedIndexSha256)) {
+  if (!expectedIndexSha256 || !ARCHIVE_SHA_RE.test(expectedIndexSha256)) {
     throw new SafeError("WEB_INDEX_SHA_MISSING");
   }
   const servedIndexSha256 = sha256Bytes(servedBytes);
   const exactMatch = servedIndexSha256 === expectedIndexSha256;
   if (!exactMatch) throw new SafeError("WEB_SMOKE_CONTENT_MISMATCH");
   return { expectedIndexSha256, servedIndexSha256, exactMatch: true };
+}
+
+export function assertConfigIdentity(canonical, actual, code) {
+  assertDigestForm(canonical);
+  assertDigestForm(actual);
+  if (canonical !== actual) throw new SafeError(code);
+}
+
+/**
+ * ECR registry digests are a different namespace from local Buildx imageManifestDigest.
+ * Equality between them must never be required.
+ */
+export function assertEcrMappingValid(entry) {
+  if (entry.releaseAuthority !== RELEASE_AUTHORITY) {
+    throw new SafeError("RELEASE_AUTHORITY_INVALID");
+  }
+  assertArchiveSha256(entry.archiveSha256);
+  assertDigestForm(entry.canonicalImageConfigId);
+  assertDigestForm(entry.loadedImageConfigId);
+  assertDigestForm(entry.canonicalLocalImageManifestDigest);
+  assertDigestForm(entry.ecrRegistryDigest);
+  if (entry.loadedImageConfigId !== entry.canonicalImageConfigId) {
+    throw new SafeError("LOADED_IMAGE_CONFIG_MISMATCH");
+  }
+  if (entry.registryImageConfigId) {
+    assertConfigIdentity(
+      entry.canonicalImageConfigId,
+      entry.registryImageConfigId,
+      "REGISTRY_IMAGE_CONFIG_MISMATCH",
+    );
+  }
+  // Explicitly allow ecrRegistryDigest !== canonicalLocalImageManifestDigest.
+  if (entry.digestMatch === true) {
+    throw new SafeError("INVALID_DIGEST_MATCH_FIELD");
+  }
+  if (entry.ecrRegistryDigest === entry.canonicalLocalImageManifestDigest) {
+    // Not a failure — coincidence is allowed — but callers must not REQUIRE it.
+  }
+  assertNoLatest(entry.imageRef);
+  if (!String(entry.imageRef).includes(`@${entry.ecrRegistryDigest}`)) {
+    throw new SafeError("IMAGE_REF_DIGEST_MISMATCH");
+  }
+}
+
+export function decideEcrPromotionAction(tagExists) {
+  return tagExists ? "reuse" : "push";
 }
 
 export async function verifyArtifactDirectory(dir) {
@@ -267,17 +356,18 @@ export async function verifyArtifactDirectory(dir) {
     sumsName,
     webArchive: web.filename,
     ociArtifacts,
+    releaseAuthority: RELEASE_AUTHORITY,
   };
 }
 
-export function buildEcrImageRef(accountId, region, service, digest) {
-  assertDigestForm(digest);
-  assertNoLatest(digest);
+export function buildEcrImageRef(accountId, region, service, ecrRegistryDigest) {
+  assertDigestForm(ecrRegistryDigest);
+  assertNoLatest(ecrRegistryDigest);
   const repo = `controlpyme-staging/${service}`;
   if (!ECR_REPOSITORIES.includes(repo)) {
     throw new SafeError("UNEXPECTED_ECR_REPOSITORY");
   }
-  return `${accountId}.dkr.ecr.${region}.amazonaws.com/${repo}@${digest}`;
+  return `${accountId}.dkr.ecr.${region}.amazonaws.com/${repo}@${ecrRegistryDigest}`;
 }
 
 export function stagingEnabled(env = process.env) {
@@ -301,6 +391,152 @@ function runQuiet(cmd, args) {
   return result.stdout.trim();
 }
 
+/**
+ * Authenticate Docker to private ECR. Password is passed only via stdin and never logged.
+ */
+export function loginDockerToEcr({
+  accountId = "009293460199",
+  region = "sa-east-1",
+  getLoginPassword = defaultGetEcrLoginPassword,
+  dockerLogin = defaultDockerLogin,
+} = {}) {
+  const host = ecrRegistryHost(accountId, region);
+  const password = getLoginPassword(region);
+  if (typeof password !== "string" || password.length === 0) {
+    throw new SafeError("ECR_LOGIN_PASSWORD_EMPTY");
+  }
+  try {
+    dockerLogin(host, password);
+  } finally {
+    // Best-effort: drop reference; do not echo.
+  }
+  return { host, authenticated: true };
+}
+
+function defaultGetEcrLoginPassword(region) {
+  const result = spawnSync("aws", ["ecr", "get-login-password", "--region", region], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  if (result.status !== 0) {
+    throw new SafeError("ECR_LOGIN_PASSWORD_FAILED");
+  }
+  return result.stdout.trim();
+}
+
+function defaultDockerLogin(host, password) {
+  const result = spawnSync("docker", ["login", "--username", "AWS", "--password-stdin", host], {
+    input: password,
+    encoding: "utf8",
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+  if (result.status !== 0) {
+    throw new SafeError("ECR_DOCKER_LOGIN_FAILED");
+  }
+}
+
+export function describeEcrTag(repositoryName, tag, region, runAws = runQuiet) {
+  try {
+    const digest = runAws("aws", [
+      "ecr",
+      "describe-images",
+      "--repository-name",
+      repositoryName,
+      "--image-ids",
+      `imageTag=${tag}`,
+      "--query",
+      "imageDetails[0].imageDigest",
+      "--output",
+      "text",
+      "--region",
+      region,
+    ]);
+    if (!digest || digest === "None") return { exists: false };
+    assertDigestForm(digest);
+    return { exists: true, digest };
+  } catch (e) {
+    if (e instanceof SafeError && String(e.code).startsWith("COMMAND_FAILED:")) {
+      return { exists: false };
+    }
+    throw e;
+  }
+}
+
+export function inspectDockerImageConfigId(imageRef, runDocker = runQuiet) {
+  const id = runDocker("docker", ["image", "inspect", "--format", "{{.Id}}", imageRef]);
+  const normalized = id.startsWith("sha256:") ? id : `sha256:${id}`;
+  assertDigestForm(normalized);
+  return normalized;
+}
+
+/**
+ * Promote one verified OCI archive mapping to ECR without rebuild.
+ * Tag is archive-<fullArchiveSha256> (immutable). Reuse existing tag when present.
+ */
+export function promoteVerifiedImageToEcr({
+  service,
+  artifact,
+  archiveSha256,
+  localImageRef,
+  accountId,
+  region,
+  deps,
+}) {
+  assertArchiveSha256(archiveSha256);
+  if (archiveSha256 !== artifact.sha256) {
+    throw new SafeError("OCI_ARCHIVE_SHA_MISMATCH");
+  }
+  const canonicalImageConfigId = artifact.imageConfigId;
+  const canonicalLocalImageManifestDigest = artifact.imageManifestDigest;
+  assertDigestForm(canonicalImageConfigId);
+  assertDigestForm(canonicalLocalImageManifestDigest);
+
+  const loadedImageConfigId = deps.inspectLocalConfigId(localImageRef);
+  assertConfigIdentity(canonicalImageConfigId, loadedImageConfigId, "LOADED_IMAGE_CONFIG_MISMATCH");
+
+  const repositoryName = `controlpyme-staging/${service}`;
+  const tag = immutableArchiveTag(archiveSha256);
+  const existing = deps.describeTag(repositoryName, tag);
+  const action = decideEcrPromotionAction(existing.exists);
+
+  let ecrRegistryDigest;
+  if (action === "push") {
+    deps.pushImage(localImageRef, repositoryName, tag);
+    const after = deps.describeTag(repositoryName, tag);
+    if (!after.exists) throw new SafeError("ECR_TAG_MISSING_AFTER_PUSH");
+    ecrRegistryDigest = after.digest;
+  } else {
+    ecrRegistryDigest = existing.digest;
+  }
+  assertDigestForm(ecrRegistryDigest);
+
+  const registryImageConfigId = deps.inspectRegistryConfigId(repositoryName, ecrRegistryDigest);
+  assertConfigIdentity(
+    canonicalImageConfigId,
+    registryImageConfigId,
+    "REGISTRY_IMAGE_CONFIG_MISMATCH",
+  );
+
+  const imageRef = buildEcrImageRef(accountId, region, service, ecrRegistryDigest);
+  const entry = {
+    releaseAuthority: RELEASE_AUTHORITY,
+    archiveSha256,
+    canonicalImageConfigId,
+    loadedImageConfigId,
+    canonicalLocalImageManifestDigest,
+    ecrRegistryDigest,
+    registryImageConfigId,
+    ecrRepository: repositoryName,
+    immutableTag: tag,
+    promotionAction: action,
+    imageRef,
+    // Alias used by readDigestsExports / OpenTofu wiring (ECR registry digest only).
+    ecrDigest: ecrRegistryDigest,
+  };
+  assertEcrMappingValid(entry);
+  return entry;
+}
+
 function findIndexHtml(rootDir) {
   const candidates = [join(rootDir, "index.html"), join(rootDir, "dist", "index.html")];
   for (const c of candidates) {
@@ -316,15 +552,38 @@ function findIndexHtml(rootDir) {
   throw new SafeError("INDEX_HTML_MISSING");
 }
 
+function createDefaultEcrDeps(accountId, region) {
+  const host = ecrRegistryHost(accountId, region);
+  return {
+    inspectLocalConfigId: (ref) => inspectDockerImageConfigId(ref),
+    describeTag: (repositoryName, tag) => describeEcrTag(repositoryName, tag, region),
+    pushImage: (localRef, repositoryName, tag) => {
+      const remote = `${host}/${repositoryName}:${tag}`;
+      assertNoLatest(remote);
+      runQuiet("docker", ["tag", localRef, remote]);
+      runQuiet("docker", ["push", remote]);
+    },
+    inspectRegistryConfigId: (repositoryName, digest) => {
+      const remote = `${host}/${repositoryName}@${digest}`;
+      runQuiet("docker", ["pull", remote]);
+      return inspectDockerImageConfigId(remote);
+    },
+  };
+}
+
 /**
  * Promote verified archives to ECR + S3. Never builds images or web assets.
- * ECR registry digest MUST equal canonical imageManifestDigest.
+ * Release authority is archiveSha256; ECR mints a new registry digest.
  */
 export async function executePromotion(dir, evidencePath, env = process.env) {
   requireStagingEnabled(env);
   const accountId = env.AWS_ACCOUNT_ID || "009293460199";
   const region = env.AWS_REGION || "sa-east-1";
   const verified = await verifyArtifactDirectory(dir);
+
+  // Authenticate once before any private ECR push/pull.
+  loginDockerToEcr({ accountId, region });
+  const deps = createDefaultEcrDeps(accountId, region);
 
   const mappings = {};
   for (const service of SERVICES) {
@@ -341,41 +600,15 @@ export async function executePromotion(dir, evidencePath, env = process.env) {
     const localRef = loaded[1].trim();
     assertNoLatest(localRef);
 
-    const ecrRepo = `${accountId}.dkr.ecr.${region}.amazonaws.com/controlpyme-staging/${service}`;
-    const transportTag = `promote-${CANONICAL_ARTIFACT.sourceSha.slice(0, 12)}`;
-    assertNoLatest(transportTag);
-    runQuiet("docker", ["tag", localRef, `${ecrRepo}:${transportTag}`]);
-    runQuiet("docker", ["push", `${ecrRepo}:${transportTag}`]);
-
-    const actualEcrDigest = runQuiet("aws", [
-      "ecr",
-      "describe-images",
-      "--repository-name",
-      `controlpyme-staging/${service}`,
-      "--image-ids",
-      `imageTag=${transportTag}`,
-      "--query",
-      "imageDetails[0].imageDigest",
-      "--output",
-      "text",
-      "--region",
-      region,
-    ]);
-    assertDigestForm(actualEcrDigest);
-    const canonicalImageManifestDigest = artifact.imageManifestDigest;
-    if (actualEcrDigest !== canonicalImageManifestDigest) {
-      throw new SafeError("ECR_DIGEST_MISMATCH");
-    }
-
-    mappings[service] = {
+    mappings[service] = promoteVerifiedImageToEcr({
+      service,
+      artifact,
       archiveSha256: archiveSha,
-      ecrRepository: `controlpyme-staging/${service}`,
-      canonicalImageManifestDigest,
-      actualEcrDigest,
-      digestMatch: true,
-      ecrDigest: actualEcrDigest,
-      imageRef: buildEcrImageRef(accountId, region, service, actualEcrDigest),
-    };
+      localImageRef: localRef,
+      accountId,
+      region,
+      deps,
+    });
   }
 
   const webArchive = join(dir, verified.webArchive);
@@ -404,6 +637,7 @@ export async function executePromotion(dir, evidencePath, env = process.env) {
 
   const evidence = {
     canonical: CANONICAL_ARTIFACT,
+    releaseAuthority: RELEASE_AUTHORITY,
     promotedAt: new Date().toISOString(),
     awsAccountId: accountId,
     awsRegion: region,
@@ -421,18 +655,12 @@ export async function executePromotion(dir, evidencePath, env = process.env) {
 
 export function readDigestsExports(evidencePath) {
   const evidence = JSON.parse(readFileSync(evidencePath, "utf8"));
-  const api = evidence.images["cpy-api"].ecrDigest;
-  const worker = evidence.images["cpy-worker"].ecrDigest;
-  const scheduler = evidence.images["cpy-scheduler"].ecrDigest;
-  assertDigestForm(api);
-  assertDigestForm(worker);
-  assertDigestForm(scheduler);
   for (const service of SERVICES) {
-    const entry = evidence.images[service];
-    if (entry.actualEcrDigest !== entry.canonicalImageManifestDigest || !entry.digestMatch) {
-      throw new SafeError("ECR_DIGEST_MISMATCH");
-    }
+    assertEcrMappingValid(evidence.images[service]);
   }
+  const api = evidence.images["cpy-api"].ecrRegistryDigest;
+  const worker = evidence.images["cpy-worker"].ecrRegistryDigest;
+  const scheduler = evidence.images["cpy-scheduler"].ecrRegistryDigest;
   return `API_DIGEST=${api}\nWORKER_DIGEST=${worker}\nSCHEDULER_DIGEST=${scheduler}`;
 }
 
@@ -536,11 +764,7 @@ export async function technicalSmoke(evidencePath, env = process.env) {
   }
   const evidence = JSON.parse(readFileSync(evidencePath, "utf8"));
   for (const service of SERVICES) {
-    const entry = evidence.images[service];
-    assertDigestForm(entry.ecrDigest);
-    if (entry.actualEcrDigest !== entry.canonicalImageManifestDigest || !entry.digestMatch) {
-      throw new SafeError("ECR_DIGEST_MISMATCH");
-    }
+    assertEcrMappingValid(evidence.images[service]);
   }
 
   const domain = requireEnv(env, "STAGING_CLOUDFRONT_DOMAIN", "CLOUDFRONT_DOMAIN_MISSING");
@@ -610,11 +834,19 @@ export async function technicalSmoke(evidencePath, env = process.env) {
 }
 
 export function packageEvidence(parts) {
-  const { promotionEvidence, smokeResult, smokeOutcome, tofuOutputs, teardownResult, workflow } =
-    parts;
+  const {
+    promotionEvidence,
+    smokeResult,
+    smokeOutcome,
+    tofuOutputs,
+    teardownResult,
+    convergence,
+    workflow,
+  } = parts;
   return {
     schema: "controlpyme.staging.evidence.v1",
     canonical: CANONICAL_ARTIFACT,
+    releaseAuthority: RELEASE_AUTHORITY,
     workflow,
     awsAccountId: "009293460199",
     awsRegion: "sa-east-1",
@@ -623,6 +855,7 @@ export function packageEvidence(parts) {
     smoke: smokeResult || null,
     smokeOutcome,
     teardown: teardownResult || null,
+    convergence: convergence || null,
     packagedAt: new Date().toISOString(),
   };
 }
@@ -637,7 +870,14 @@ async function main() {
     }
     if (cmd === "verify-dir") {
       const r = await verifyArtifactDirectory(process.argv[3]);
-      console.log(JSON.stringify({ ok: true, manifest: r.manifestName, checksums: r.sumsName }));
+      console.log(
+        JSON.stringify({
+          ok: true,
+          manifest: r.manifestName,
+          checksums: r.sumsName,
+          releaseAuthority: r.releaseAuthority,
+        }),
+      );
       return;
     }
     if (cmd === "execute") {

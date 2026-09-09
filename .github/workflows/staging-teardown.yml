@@ -3,6 +3,10 @@ name: Staging teardown
 on:
   workflow_dispatch:
 
+concurrency:
+  group: controlpyme-staging-sa-east-1
+  cancel-in-progress: false
+
 permissions:
   contents: read
   id-token: write
@@ -77,7 +81,9 @@ jobs:
           grep -q 'stacks/staging/controlpyme.tfstate' versions.tf
           ! grep -R --include='*.tf' -E 'aws_s3_bucket\.tofu_state|ControlPymeGitHubStaging.*Policy' .
           tofu init -input=false
-          tofu apply -input=false -auto-approve -var='runtime_enabled=false'
+          tofu apply -input=false -auto-approve \
+            -var='runtime_enabled=false' \
+            -var='image_digests={api="",worker="",scheduler=""}'
 
   skipped:
     name: Teardown skipped (staging disabled)

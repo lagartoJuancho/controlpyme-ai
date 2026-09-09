@@ -20,6 +20,7 @@ const evidence = packageEvidence({
   teardownResult: existsSync(".artifact-stage/promote/evidence/teardown.txt")
     ? readFileSync(".artifact-stage/promote/evidence/teardown.txt", "utf8")
     : "teardown_not_run",
+  convergence: readJson(".artifact-stage/promote/evidence/convergence.json"),
   workflow: {
     repository: process.env.GITHUB_REPOSITORY,
     runId: process.env.GITHUB_RUN_ID,

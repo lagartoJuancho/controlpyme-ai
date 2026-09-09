@@ -188,12 +188,34 @@ describe("staging infra invariants", () => {
     expect(deploy.indexOf("Foundation apply")).toBeLessThan(deploy.indexOf("Promote images"));
     expect(deploy.indexOf("Promote images")).toBeLessThan(deploy.indexOf("Runtime apply"));
     expect(deploy.indexOf("Runtime apply")).toBeLessThan(deploy.indexOf("Technical smoke"));
+    expect(deploy.indexOf("Technical smoke")).toBeLessThan(
+      deploy.indexOf("Teardown to canonical resting state"),
+    );
+    expect(deploy.indexOf("Teardown to canonical resting state")).toBeLessThan(
+      deploy.indexOf("Post-teardown convergence plan"),
+    );
     expect(deploy).toContain(CANONICAL_ARTIFACT.artifactId);
     expect(deploy).not.toMatch(/\bdocker build\b|\bpnpm build\b|\bvite build\b/);
     expect(deploy).toContain("actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02");
     expect(deploy).toContain("if-no-files-found: error");
     expect(deploy).toContain("TEARDOWN_FAILED");
     expect(deploy).toContain("SMOKE_FAILED");
+    expect(deploy).toContain("CONVERGENCE_FAILED");
+  });
+
+  it("serializes staging workflows on one concurrency group", () => {
+    for (const wf of ["staging-plan.yml", "staging-deploy.yml", "staging-teardown.yml"]) {
+      const body = read(`.github/workflows/${wf}`);
+      expect(body).toContain("group: controlpyme-staging-sa-east-1");
+      expect(body).toContain("cancel-in-progress: false");
+      expect(body).toContain('image_digests={api="",worker="",scheduler=""}');
+    }
+  });
+
+  it("removes unused ECR BatchDeleteImage from workload policy", () => {
+    expect(
+      read("infra/bootstrap/policies/ControlPymeGitHubStagingWorkloadPolicy.json"),
+    ).not.toContain("ecr:BatchDeleteImage");
   });
 
   it("removes digest-only smoke PASS and requires live /api/health checks", () => {
@@ -204,11 +226,19 @@ describe("staging infra invariants", () => {
     expect(promote).toContain("ALB_NO_HEALTHY_TARGETS");
     expect(promote).toContain("ECS_SERVICE_COUNTS");
     expect(promote).toContain("ECS_CURRENT_DEPLOYMENT_FAILURE");
-    expect(promote).toContain("ECR_DIGEST_MISMATCH");
+    expect(promote).toContain("ecrRegistryDigest");
+    expect(promote).toContain("canonicalLocalImageManifestDigest");
+    expect(promote).toContain("LOADED_IMAGE_CONFIG_MISMATCH");
+    expect(promote).not.toContain("ECR_DIGEST_MISMATCH");
+    expect(promote).not.toContain("digestMatch: true");
     expect(promote).toContain("SHA256SUMS-${");
     expect(promote).not.toMatch(/includes\(["']<html/);
     expect(promote).not.toMatch(/failed:\s*\$\{result\.(stderr|stdout)/);
     expect(read(".github/workflows/staging-deploy.yml")).toContain("STAGING_RUNTIME_STARTED_AT");
+    expect(read(".github/workflows/staging-deploy.yml")).toContain(
+      "Teardown to canonical resting state",
+    );
+    expect(read(".github/workflows/staging-deploy.yml")).toContain("detailed-exitcode");
   });
 
   it("canonical promotion helpers reject mutable authority", () => {

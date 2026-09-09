@@ -3,6 +3,10 @@ name: Staging plan
 on:
   workflow_dispatch:
 
+concurrency:
+  group: controlpyme-staging-sa-east-1
+  cancel-in-progress: false
+
 permissions:
   contents: read
   actions: read
@@ -73,7 +77,10 @@ jobs:
         run: |
           set -euo pipefail
           tofu init -input=false
-          tofu plan -input=false -var='runtime_enabled=false' -out=tfplan
+          tofu plan -input=false \
+            -var='runtime_enabled=false' \
+            -var='image_digests={api="",worker="",scheduler=""}' \
+            -out=tfplan
           tofu show -no-color tfplan | tee plan.txt
 
   skipped:

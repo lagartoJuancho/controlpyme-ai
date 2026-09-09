@@ -131,14 +131,35 @@ if (!promote.includes("/api/health")) fail("smoke must call /api/health");
 if (/includes\(["']<html/.test(promote)) {
   fail("web smoke must not accept generic HTML via includes(<html)");
 }
-if (!promote.includes("ECR_DIGEST_MISMATCH")) {
-  fail("promotion must fail closed when ECR digest != canonical imageManifestDigest");
+if (promote.includes("ECR_DIGEST_MISMATCH") || promote.includes("digestMatch: true")) {
+  fail("must not require ECR registry digest == local imageManifestDigest");
+}
+if (!promote.includes("RELEASE_AUTHORITY") || !promote.includes("archiveSha256")) {
+  fail("promotion must use archiveSha256 release authority");
+}
+if (!promote.includes("LOADED_IMAGE_CONFIG_MISMATCH")) {
+  fail("promotion must verify loaded imageConfigId against canonical");
+}
+if (!promote.includes("REGISTRY_IMAGE_CONFIG_MISMATCH")) {
+  fail("promotion must verify registry imageConfigId against canonical");
+}
+if (!promote.includes("immutableArchiveTag") || !promote.includes("archive-${")) {
+  fail("promotion must use archive-<sha256> immutable tags");
+}
+if (!promote.includes("loginDockerToEcr")) {
+  fail("promotion must authenticate Docker to ECR before push/pull");
+}
+if (!promote.includes("--password-stdin")) {
+  fail("ECR docker login must use password-stdin");
 }
 if (!promote.includes("ECS_CURRENT_DEPLOYMENT_FAILURE")) {
   fail("ECS smoke must detect current-deployment task failures");
 }
 if (/failed:\s*\$\{result\.(stderr|stdout)/.test(promote)) {
   fail("staging-promote must not dump CLI stderr/stdout into errors");
+}
+if (/get-login-password[\s\S]{0,80}console\.(log|error)/.test(promote)) {
+  fail("ECR login password must never be logged");
 }
 
 const deploy = readFileSync(join(root, ".github/workflows/staging-deploy.yml"), "utf8");
@@ -149,13 +170,23 @@ const foundationIdx = deploy.indexOf("Foundation apply");
 const promoteIdx = deploy.indexOf("Promote images and web");
 const runtimeIdx = deploy.indexOf("Runtime apply");
 const smokeIdx = deploy.indexOf("Technical smoke");
-const teardownIdx = deploy.indexOf("Teardown runtime_enabled=false");
+const teardownIdx = deploy.indexOf("Teardown to canonical resting state");
+const convergenceIdx = deploy.indexOf("Post-teardown convergence plan");
 const evidenceIdx = deploy.indexOf("Upload durable staging evidence");
 if (!(foundationIdx < promoteIdx && promoteIdx < runtimeIdx && runtimeIdx < smokeIdx)) {
   fail("deploy order must be foundation → promote → runtime → smoke");
 }
-if (!(smokeIdx < teardownIdx && teardownIdx < evidenceIdx)) {
-  fail("teardown then evidence upload order incorrect");
+if (!(smokeIdx < teardownIdx && teardownIdx < convergenceIdx && convergenceIdx < evidenceIdx)) {
+  fail("order must be smoke → resting teardown → convergence → evidence");
+}
+if (!deploy.includes('-var=\'image_digests={api="",worker="",scheduler=""}\'')) {
+  fail("deploy resting/foundation must use empty image_digests");
+}
+if (!deploy.includes("detailed-exitcode")) {
+  fail("deploy must run post-teardown tofu plan -detailed-exitcode");
+}
+if (!deploy.includes("CONVERGENCE_FAILED")) {
+  fail("deploy must fail closed on convergence drift");
 }
 if (!deploy.includes("if: always()"))
   fail("deploy must use if: always for evidence/teardown paths");
@@ -163,6 +194,32 @@ if (!deploy.includes("actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f436
   fail("evidence upload must pin upload-artifact SHA");
 }
 if (!deploy.includes("if-no-files-found: error")) fail("evidence upload must error if missing");
+
+const planWf = readFileSync(join(root, ".github/workflows/staging-plan.yml"), "utf8");
+const teardownWf = readFileSync(join(root, ".github/workflows/staging-teardown.yml"), "utf8");
+for (const [name, body] of [
+  ["staging-deploy.yml", deploy],
+  ["staging-plan.yml", planWf],
+  ["staging-teardown.yml", teardownWf],
+]) {
+  if (!body.includes("group: controlpyme-staging-sa-east-1")) {
+    fail(`${name} must use shared concurrency group controlpyme-staging-sa-east-1`);
+  }
+  if (!body.includes("cancel-in-progress: false")) {
+    fail(`${name} must set cancel-in-progress: false`);
+  }
+  if (!body.includes('-var=\'image_digests={api="",worker="",scheduler=""}\'')) {
+    fail(`${name} must use canonical resting empty image_digests`);
+  }
+}
+
+const workload = readFileSync(
+  join(root, "infra/bootstrap/policies/ControlPymeGitHubStagingWorkloadPolicy.json"),
+  "utf8",
+);
+if (workload.includes("ecr:BatchDeleteImage")) {
+  fail("workload policy must not retain unused ecr:BatchDeleteImage");
+}
 
 const workflows = [
   "infra-validate.yml",
