@@ -234,16 +234,21 @@ describe("artifact foundation", () => {
     expect(read("quality/artifacts-policy.json")).not.toContain("latest");
   });
 
-  it("does not mark rolling deploy, rollback, ECS, or AWS OIDC as COVERED", () => {
+  it("marks live staging promote/smoke/OIDC/ECS COVERED; keeps rollback and broad CI later", () => {
     expect(mapStatus("D-ARCH-303")).toBe("COVERED");
-    expect(mapStatus("D-ARCH-310")).toBe("IMPLEMENTED_UNVERIFIED");
+    expect(mapStatus("D-ARCH-301")).toBe("COVERED");
+    expect(mapStatus("D-ARCH-302")).toBe("COVERED");
+    expect(mapStatus("D-ARCH-310")).toBe("COVERED");
     expect(mapStatus("D-ARCH-311")).toBe("IMPLEMENTED_UNVERIFIED");
     expect(mapStatus("D-ARCH-312")).toBe("IMPLEMENTED_UNVERIFIED");
-    expect(mapStatus("D-ARCH-343")).toBe("IMPLEMENTED_UNVERIFIED");
-    expect(mapStatus("D-ARCH-344")).toBe("IMPLEMENTED_UNVERIFIED");
-    expect(mapStatus("D-ARCH-361")).toBe("IMPLEMENTED_UNVERIFIED");
+    expect(mapStatus("D-ARCH-342")).toBe("COVERED");
+    expect(mapStatus("D-ARCH-343")).toBe("COVERED");
+    expect(mapStatus("D-ARCH-344")).toBe("COVERED");
+    expect(mapStatus("D-ARCH-360")).toBe("COVERED");
+    expect(mapStatus("D-ARCH-361")).toBe("COVERED");
     expect(mapStatus("D-ARCH-395")).toBe("IMPLEMENTED_UNVERIFIED");
     expect(mapStatus("D-ARCH-405")).toBe("COVERED");
+    expect(mapStatus("D-ARCH-406")).toBe("COVERED");
     expect(mapStatus("D-ARCH-415")).toBe("IMPLEMENTED_UNVERIFIED");
   });
 });

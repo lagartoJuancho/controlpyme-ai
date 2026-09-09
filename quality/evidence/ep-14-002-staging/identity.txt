@@ -1,0 +1,2 @@
+account=009293460199
+region=sa-east-1

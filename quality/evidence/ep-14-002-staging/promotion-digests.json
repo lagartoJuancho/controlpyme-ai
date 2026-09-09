@@ -1,0 +1,37 @@
+{
+  "canonical": {
+    "sourceSha": "e62a0ee779e5d0edb82e2efcbce6142608f80c2f",
+    "workflowRunId": "34211343482",
+    "artifactId": "10050028534",
+    "artifactName": "cpy-artifacts-e62a0ee779e5d0edb82e2efcbce6142608f80c2f",
+    "repository": "lagartoJuancho/controlpyme-ai"
+  },
+  "promotedAt": "2026-09-09T20:42:02.978Z",
+  "awsAccountId": "009293460199",
+  "awsRegion": "sa-east-1",
+  "images": {
+    "cpy-api": {
+      "ecrRegistryDigest": "sha256:915eddd0ea1399b80f95f2729fcfc58a9b32ef90e03828beadb469b96f35e0ee",
+      "immutableTag": "archive-fe2cbd3546768f9fd55e4eabeeb8ba1a9a89fd4b013946c72f27f53e7d8ba291",
+      "promotionAction": "reuse",
+      "archiveSha256": "fe2cbd3546768f9fd55e4eabeeb8ba1a9a89fd4b013946c72f27f53e7d8ba291"
+    },
+    "cpy-worker": {
+      "ecrRegistryDigest": "sha256:9caaf4d4e9f92812d8d9fbda47069b743f7a06f14602b48efa048ece233a48a7",
+      "immutableTag": "archive-6fb183bd59dab3a7db8c8e0cfac4948ad41a1309990e57c1a952b0dc2b9f9af0",
+      "promotionAction": "reuse",
+      "archiveSha256": "6fb183bd59dab3a7db8c8e0cfac4948ad41a1309990e57c1a952b0dc2b9f9af0"
+    },
+    "cpy-scheduler": {
+      "ecrRegistryDigest": "sha256:e93df12d6ad029c76f50c9f5319116aa9bfe8600cdc3129ca6efef9b1ab61b2c",
+      "immutableTag": "archive-05daf20d12c5246737a3ebc7f14f5b562c80f2800a4fc400998767032f9447ad",
+      "promotionAction": "reuse",
+      "archiveSha256": "05daf20d12c5246737a3ebc7f14f5b562c80f2800a4fc400998767032f9447ad"
+    }
+  },
+  "web": {
+    "archiveSha256": "14442f83d9441d926f84a801c809d6d8821cf6680ba291eb34659361f9136231",
+    "indexSha256": "95e9d8bed6baefa69fda3cc03deab3ca90c8320a7341bd147490e8fb36b5d544",
+    "bucket": "controlpyme-009293460199-staging-web"
+  }
+}

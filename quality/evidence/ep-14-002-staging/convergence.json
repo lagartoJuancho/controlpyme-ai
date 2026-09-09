@@ -1,0 +1,6 @@
+{
+  "schema": "controlpyme.staging.convergence.v1",
+  "restingState": {"runtime_enabled": false, "image_digests": {"api": "", "worker": "", "scheduler": ""}},
+  "detailedExitCode": 0,
+  "verdict": "NO_CHANGES"
+}

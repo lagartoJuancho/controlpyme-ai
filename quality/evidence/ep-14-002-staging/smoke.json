@@ -1,0 +1,57 @@
+{
+  "ok": true,
+  "mode": "live",
+  "startedAt": "2026-09-09T20:57:11.281Z",
+  "endedAt": "2026-09-09T20:57:28.049Z",
+  "runtimeStartedAt": "2026-09-09T20:42:03Z",
+  "cloudfrontDomain": "d2nt9eo4jhyo2q.cloudfront.net",
+  "web": {
+    "status": 200,
+    "expectedIndexSha256": "95e9d8bed6baefa69fda3cc03deab3ca90c8320a7341bd147490e8fb36b5d544",
+    "servedIndexSha256": "95e9d8bed6baefa69fda3cc03deab3ca90c8320a7341bd147490e8fb36b5d544",
+    "exactMatch": true
+  },
+  "api": {
+    "path": "/api/health",
+    "status": 200,
+    "body": {
+      "status": "ok"
+    }
+  },
+  "alb": {
+    "healthyTargets": 1,
+    "targetGroupArn": "arn:aws:elasticloadbalancing:sa-east-1:009293460199:targetgroup/controlpyme-staging-api/1eae65d5bafbbc38"
+  },
+  "ecs": {
+    "api": {
+      "service": "cpy-api",
+      "desiredCount": 1,
+      "runningCount": 1,
+      "pendingCount": 0,
+      "taskDefinitionArn": "arn:aws:ecs:sa-east-1:009293460199:task-definition/controlpyme-staging-cpy-api:4",
+      "runningTaskArn": "arn:aws:ecs:sa-east-1:009293460199:task/controlpyme-staging/75901fd3b82c49c4ad9b13d5f35cbc08",
+      "stoppedSinceRuntime": 0,
+      "smokeVerdict": "PASS"
+    },
+    "worker": {
+      "service": "cpy-worker",
+      "desiredCount": 1,
+      "runningCount": 1,
+      "pendingCount": 0,
+      "taskDefinitionArn": "arn:aws:ecs:sa-east-1:009293460199:task-definition/controlpyme-staging-cpy-worker:4",
+      "runningTaskArn": "arn:aws:ecs:sa-east-1:009293460199:task/controlpyme-staging/1c1305e2b1b741459dbb059c4c86af0c",
+      "stoppedSinceRuntime": 0,
+      "smokeVerdict": "PASS"
+    },
+    "scheduler": {
+      "service": "cpy-scheduler",
+      "desiredCount": 1,
+      "runningCount": 1,
+      "pendingCount": 0,
+      "taskDefinitionArn": "arn:aws:ecs:sa-east-1:009293460199:task-definition/controlpyme-staging-cpy-scheduler:4",
+      "runningTaskArn": "arn:aws:ecs:sa-east-1:009293460199:task/controlpyme-staging/7e498d466d8e4a7299a0968f0282487a",
+      "stoppedSinceRuntime": 0,
+      "smokeVerdict": "PASS"
+    }
+  }
+}
