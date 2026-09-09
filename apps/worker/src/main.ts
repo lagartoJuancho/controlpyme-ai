@@ -3,10 +3,17 @@ import { startWorker } from "./runtime.js";
 
 const runtime = await startWorker(process.env);
 
+// Nest ApplicationContext alone does not keep the Node event loop alive.
+const stayAlive = setInterval(() => {}, 1 << 30);
+
 attachShutdownSignals(
   async () => {
-    await runtime.shutdown();
-    process.exit(0);
+    clearInterval(stayAlive);
+    try {
+      await runtime.shutdown();
+    } finally {
+      process.exit(0);
+    }
   },
   {
     on(event, listener) {
@@ -14,3 +21,5 @@ attachShutdownSignals(
     },
   },
 );
+
+process.stdout.write("ready\n");
