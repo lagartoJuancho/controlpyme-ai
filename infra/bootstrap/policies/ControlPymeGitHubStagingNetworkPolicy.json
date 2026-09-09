@@ -22,9 +22,7 @@
         "ec2:DescribeVpcAttribute",
         "ec2:DescribeVpcs"
       ],
-      "Resource": [
-        "*"
-      ]
+      "Resource": ["*"]
     },
     {
       "Sid": "VpcCreateTagged",
@@ -36,9 +34,7 @@
         "ec2:CreateSubnet",
         "ec2:CreateVpc"
       ],
-      "Resource": [
-        "*"
-      ],
+      "Resource": ["*"],
       "Condition": {
         "StringEquals": {
           "aws:RequestTag/Project": "ControlPyme",
@@ -50,14 +46,8 @@
     {
       "Sid": "VpcCreateChildInTaggedVpc",
       "Effect": "Allow",
-      "Action": [
-        "ec2:CreateRouteTable",
-        "ec2:CreateSecurityGroup",
-        "ec2:CreateSubnet"
-      ],
-      "Resource": [
-        "*"
-      ],
+      "Action": ["ec2:CreateRouteTable", "ec2:CreateSecurityGroup", "ec2:CreateSubnet"],
+      "Resource": ["*"],
       "Condition": {
         "StringEquals": {
           "aws:ResourceTag/Project": "ControlPyme",
@@ -69,12 +59,8 @@
     {
       "Sid": "VpcCreateTagsOnCreate",
       "Effect": "Allow",
-      "Action": [
-        "ec2:CreateTags"
-      ],
-      "Resource": [
-        "*"
-      ],
+      "Action": ["ec2:CreateTags"],
+      "Resource": ["*"],
       "Condition": {
         "StringEquals": {
           "aws:RequestTag/Project": "ControlPyme",
@@ -103,9 +89,7 @@
         "ec2:RevokeSecurityGroupEgress",
         "ec2:RevokeSecurityGroupIngress"
       ],
-      "Resource": [
-        "*"
-      ],
+      "Resource": ["*"],
       "Condition": {
         "StringEquals": {
           "aws:RequestTag/Project": "ControlPyme",
@@ -138,9 +122,7 @@
         "ec2:RevokeSecurityGroupEgress",
         "ec2:RevokeSecurityGroupIngress"
       ],
-      "Resource": [
-        "*"
-      ],
+      "Resource": ["*"],
       "Condition": {
         "StringEquals": {
           "aws:ResourceTag/Project": "ControlPyme",
@@ -163,19 +145,13 @@
         "elasticloadbalancing:DescribeTargetGroups",
         "elasticloadbalancing:DescribeTargetHealth"
       ],
-      "Resource": [
-        "*"
-      ]
+      "Resource": ["*"]
     },
     {
       "Sid": "AlbCreateInternal",
       "Effect": "Allow",
-      "Action": [
-        "elasticloadbalancing:CreateLoadBalancer"
-      ],
-      "Resource": [
-        "*"
-      ],
+      "Action": ["elasticloadbalancing:CreateLoadBalancer"],
+      "Resource": ["*"],
       "Condition": {
         "StringEquals": {
           "elasticloadbalancing:Scheme": "internal",
@@ -188,13 +164,8 @@
     {
       "Sid": "AlbCreateTagged",
       "Effect": "Allow",
-      "Action": [
-        "elasticloadbalancing:CreateTargetGroup",
-        "elasticloadbalancing:AddTags"
-      ],
-      "Resource": [
-        "*"
-      ],
+      "Action": ["elasticloadbalancing:CreateTargetGroup", "elasticloadbalancing:AddTags"],
+      "Resource": ["*"],
       "Condition": {
         "StringEquals": {
           "aws:RequestTag/Project": "ControlPyme",
@@ -211,9 +182,7 @@
         "elasticloadbalancing:DeleteListener",
         "elasticloadbalancing:ModifyListener"
       ],
-      "Resource": [
-        "*"
-      ]
+      "Resource": ["*"]
     },
     {
       "Sid": "AlbMutation",
@@ -230,9 +199,7 @@
         "elasticloadbalancing:SetSecurityGroups",
         "elasticloadbalancing:SetSubnets"
       ],
-      "Resource": [
-        "*"
-      ],
+      "Resource": ["*"],
       "Condition": {
         "StringEquals": {
           "aws:ResourceTag/Project": "ControlPyme",
@@ -244,12 +211,8 @@
     {
       "Sid": "DenyInternetFacingAlb",
       "Effect": "Deny",
-      "Action": [
-        "elasticloadbalancing:CreateLoadBalancer"
-      ],
-      "Resource": [
-        "*"
-      ],
+      "Action": ["elasticloadbalancing:CreateLoadBalancer"],
+      "Resource": ["*"],
       "Condition": {
         "StringEquals": {
           "elasticloadbalancing:Scheme": "internet-facing"
@@ -259,13 +222,8 @@
     {
       "Sid": "DenyNatAndEip",
       "Effect": "Deny",
-      "Action": [
-        "ec2:CreateNatGateway",
-        "ec2:AllocateAddress"
-      ],
-      "Resource": [
-        "*"
-      ]
+      "Action": ["ec2:CreateNatGateway", "ec2:AllocateAddress"],
+      "Resource": ["*"]
     }
   ]
 }
