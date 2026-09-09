@@ -131,9 +131,7 @@ function makeCanonicalLayout(opts?: {
 describe("staging promote checksum authority (#19 layout)", () => {
   it("A passes exact SHA256SUMS-${canonical sourceSha}", async () => {
     const { dir } = makeCanonicalLayout();
-    expect(canonicalChecksumName(sha)).toBe(
-      "SHA256SUMS-e62a0ee779e5d0edb82e2efcbce6142608f80c2f",
-    );
+    expect(canonicalChecksumName(sha)).toBe("SHA256SUMS-e62a0ee779e5d0edb82e2efcbce6142608f80c2f");
     const verified = await verifyArtifactDirectory(dir);
     expect(verified.sumsName).toBe(canonicalChecksumName(sha));
     expect(verified.manifestName).toBe(canonicalManifestName(sha));
@@ -168,9 +166,7 @@ describe("staging promote checksum authority (#19 layout)", () => {
     expect(verified.sumsName).toBe(`SHA256SUMS-${sha}`);
     for (const service of ["cpy-api", "cpy-worker", "cpy-scheduler"] as const) {
       expect(verified.ociArtifacts[service].type).toBe("oci-image");
-      expect(verified.ociArtifacts[service].imageManifestDigest).toMatch(
-        /^sha256:[0-9a-f]{64}$/,
-      );
+      expect(verified.ociArtifacts[service].imageManifestDigest).toMatch(/^sha256:[0-9a-f]{64}$/);
       expect(verified.ociArtifacts[service].filename).toBe(imageArchiveName(service, sha));
     }
     expect(verified.webArchive).toBe(webArchiveName(sha));
@@ -337,9 +333,7 @@ describe("staging promote ECR digest equals canonical imageManifestDigest", () =
   it("C missing canonical imageManifestDigest fails", () => {
     const { dir } = makeCanonicalLayout({ omitDigest: "cpy-worker" });
     const manifest = JSON.parse(readFileSync(join(dir, canonicalManifestName(sha)), "utf8"));
-    expect(() => resolveOciArtifact(manifest, "cpy-worker")).toThrow(
-      /OCI_MANIFEST_DIGEST_MISSING/,
-    );
+    expect(() => resolveOciArtifact(manifest, "cpy-worker")).toThrow(/OCI_MANIFEST_DIGEST_MISSING/);
   });
 
   it("D malformed canonical imageManifestDigest fails", () => {

@@ -74,9 +74,7 @@ export function canonicalManifestName(sourceSha = CANONICAL_ARTIFACT.sourceSha) 
 
 export function listChecksumAuthorityFiles(dir) {
   return readdirSync(dir)
-    .filter(
-      (f) => f === "SHA256SUMS" || f.startsWith("SHA256SUMS-") || f.endsWith(".SHA256SUMS"),
-    )
+    .filter((f) => f === "SHA256SUMS" || f.startsWith("SHA256SUMS-") || f.endsWith(".SHA256SUMS"))
     .sort();
 }
 
