@@ -53,6 +53,7 @@ resource "aws_ecs_task_definition" "api" {
         { name = "APP_ENV", value = "staging" },
         { name = "SERVICE_NAME", value = "cpy-api" },
         { name = "HTTP_HOST", value = "0.0.0.0" },
+        { name = "HTTP_PORT", value = "3000" },
         { name = "TELEMETRY_MODE", value = "disabled" },
         { name = "ERROR_TRACKING_MODE", value = "disabled" }
       ]
