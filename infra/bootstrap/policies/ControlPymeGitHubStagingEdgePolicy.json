@@ -14,7 +14,10 @@
         "cloudfront:ListInvalidations",
         "cloudfront:ListOriginAccessControls",
         "cloudfront:ListTagsForResource",
-        "cloudfront:ListVpcOrigins"
+        "cloudfront:ListVpcOrigins",
+        "cloudfront:ListFunctions",
+        "cloudfront:DescribeFunction",
+        "cloudfront:GetFunction"
       ],
       "Resource": ["*"]
     },
@@ -27,6 +30,19 @@
         "cloudfront:DeleteOriginAccessControl"
       ],
       "Resource": ["*"]
+    },
+    {
+      "Sid": "CloudFrontFunctionExact",
+      "Effect": "Allow",
+      "Action": [
+        "cloudfront:CreateFunction",
+        "cloudfront:UpdateFunction",
+        "cloudfront:PublishFunction",
+        "cloudfront:DeleteFunction"
+      ],
+      "Resource": [
+        "arn:aws:cloudfront::009293460199:function/controlpyme-staging-api-prefix-rewrite"
+      ]
     },
     {
       "Sid": "CloudFrontCreateTagged",
@@ -66,11 +82,10 @@
       }
     },
     {
-      "Sid": "WebBucketManagement",
+      "Sid": "WebBucketReadAndOacPolicy",
       "Effect": "Allow",
       "Action": [
-        "s3:CreateBucket",
-        "s3:DeleteBucketPolicy",
+        "s3:ListBucket",
         "s3:GetBucketLocation",
         "s3:GetBucketOwnershipControls",
         "s3:GetBucketPolicy",
@@ -78,13 +93,8 @@
         "s3:GetBucketTagging",
         "s3:GetBucketVersioning",
         "s3:GetEncryptionConfiguration",
-        "s3:ListBucket",
-        "s3:PutBucketOwnershipControls",
         "s3:PutBucketPolicy",
-        "s3:PutBucketPublicAccessBlock",
-        "s3:PutBucketTagging",
-        "s3:PutBucketVersioning",
-        "s3:PutEncryptionConfiguration"
+        "s3:DeleteBucketPolicy"
       ],
       "Resource": ["arn:aws:s3:::controlpyme-009293460199-staging-web"]
     },
@@ -102,18 +112,21 @@
       "Resource": ["arn:aws:s3:::controlpyme-009293460199-staging-web/*"]
     },
     {
-      "Sid": "WebDenyPublicAcls",
+      "Sid": "DenyWebSecurityBoundaryMutation",
       "Effect": "Deny",
-      "Action": ["s3:PutBucketAcl", "s3:PutObjectAcl"],
+      "Action": [
+        "s3:DeleteBucket",
+        "s3:PutBucketPublicAccessBlock",
+        "s3:PutBucketOwnershipControls",
+        "s3:PutEncryptionConfiguration",
+        "s3:PutBucketVersioning",
+        "s3:PutBucketAcl",
+        "s3:PutObjectAcl"
+      ],
       "Resource": [
         "arn:aws:s3:::controlpyme-009293460199-staging-web",
         "arn:aws:s3:::controlpyme-009293460199-staging-web/*"
-      ],
-      "Condition": {
-        "StringLike": {
-          "s3:x-amz-acl": ["public-read", "public-read-write", "authenticated-read"]
-        }
-      }
+      ]
     }
   ]
 }

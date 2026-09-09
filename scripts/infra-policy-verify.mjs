@@ -21,6 +21,10 @@ const FORBIDDEN_ALLOW_ACTIONS = [
   "ec2:AllocateAddress",
   "s3:DeleteObjectVersion",
   "s3:DeleteBucket",
+  "s3:PutBucketPublicAccessBlock",
+  "s3:PutBucketOwnershipControls",
+  "s3:PutEncryptionConfiguration",
+  "s3:PutBucketVersioning",
   "logs:PutLogEvents",
 ];
 

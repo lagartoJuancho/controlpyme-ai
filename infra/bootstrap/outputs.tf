@@ -1,9 +1,14 @@
 output "state_bucket_name" {
-  value = aws_s3_bucket.tofu_state.bucket
+  value       = local.state_bucket_name
+  description = "Created by infra/bootstrap-seed; referenced here for contract clarity."
 }
 
-output "state_bucket_arn" {
-  value = aws_s3_bucket.tofu_state.arn
+output "web_bucket_name" {
+  value = aws_s3_bucket.web.bucket
+}
+
+output "web_bucket_arn" {
+  value = aws_s3_bucket.web.arn
 }
 
 output "ecs_execution_role_arn" {

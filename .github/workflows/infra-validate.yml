@@ -50,6 +50,12 @@ jobs:
       - name: OpenTofu fmt check
         run: tofu fmt -check -recursive infra
 
+      - name: Bootstrap-seed init (no backend) + validate
+        working-directory: infra/bootstrap-seed
+        run: |
+          tofu init -backend=false -input=false
+          tofu validate
+
       - name: Bootstrap init (no backend) + validate
         working-directory: infra/bootstrap
         run: |
@@ -65,7 +71,7 @@ jobs:
       - name: Provider lock platforms present
         run: |
           set -euo pipefail
-          for stack in infra/bootstrap infra/staging; do
+          for stack in infra/bootstrap-seed infra/bootstrap infra/staging; do
             test -f "$stack/.terraform.lock.hcl"
             grep -q 'provider "registry.opentofu.org/hashicorp/aws"' "$stack/.terraform.lock.hcl"
             grep -q 'h1:' "$stack/.terraform.lock.hcl"

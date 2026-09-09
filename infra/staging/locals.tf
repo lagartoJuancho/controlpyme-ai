@@ -8,6 +8,8 @@ locals {
   name_prefix = "controlpyme-staging"
   web_bucket  = "controlpyme-009293460199-staging-web"
 
+  api_rewrite_function_name = "controlpyme-staging-api-prefix-rewrite"
+
   azs = ["${var.aws_region}a", "${var.aws_region}b"]
 
   public_subnet_cidrs  = ["10.40.0.0/24", "10.40.1.0/24"]

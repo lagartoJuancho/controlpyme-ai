@@ -14,9 +14,12 @@ None (exact bucket/object ARNs only).
 
 ## Edge policy
 
-- **CloudFrontDiscovery** list/get: CloudFront list APIs require `Resource:"*"`.
-- **CloudFrontOac** create/update/delete OAC: OAC APIs do not support reliable tag-based IAM conditions; left on `*` with invariant documentation (cannot tag-scope safely).
+- **CloudFrontDiscovery** list/get/describe function: CloudFront list APIs require `Resource:"*"`.
+- **CloudFrontOac** create/update/delete OAC: OAC APIs do not support reliable tag-based IAM conditions; left on `*` with invariant documentation.
+- **CloudFrontFunctionExact**: Create/Update/Publish/Delete scoped to
+  `arn:aws:cloudfront::009293460199:function/controlpyme-staging-api-prefix-rewrite`.
 - **CloudFrontCreateTagged** / **CloudFrontMutation**: create requires `*`; mutations use ResourceTag conditions where supported (still Resource `*` + condition).
+- Web object sync only; **Deny** on PAB/ownership/encryption/versioning/DeleteBucket (bootstrap-owned boundary).
 
 ## Workload policy
 

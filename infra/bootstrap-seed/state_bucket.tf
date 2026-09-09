@@ -64,3 +64,11 @@ resource "aws_s3_bucket_lifecycle_configuration" "tofu_state" {
     }
   }
 }
+
+output "state_bucket_name" {
+  value = aws_s3_bucket.tofu_state.bucket
+}
+
+output "state_bucket_arn" {
+  value = aws_s3_bucket.tofu_state.arn
+}

@@ -1,3 +1,25 @@
+resource "aws_cloudfront_function" "api_prefix_rewrite" {
+  name    = local.api_rewrite_function_name
+  runtime = "cloudfront-js-2.0"
+  comment = "Strip /api prefix for same-origin API routing (/api/health -> /health)"
+  publish = true
+  code    = <<-EOF
+    function handler(event) {
+      var request = event.request;
+      var uri = request.uri;
+      if (uri === '/api') {
+        request.uri = '/';
+      } else if (uri.indexOf('/api/') === 0) {
+        request.uri = uri.substring(4);
+        if (request.uri === '') {
+          request.uri = '/';
+        }
+      }
+      return request;
+    }
+  EOF
+}
+
 resource "aws_cloudfront_origin_access_control" "web" {
   name                              = "${local.name_prefix}-web-oac"
   description                       = "OAC for ControlPyme staging web bucket"
@@ -35,7 +57,7 @@ resource "aws_cloudfront_distribution" "staging" {
   price_class         = "PriceClass_100"
 
   origin {
-    domain_name              = aws_s3_bucket.web.bucket_regional_domain_name
+    domain_name              = data.aws_s3_bucket.web.bucket_regional_domain_name
     origin_id                = "web-s3"
     origin_access_control_id = aws_cloudfront_origin_access_control.web.id
   }
@@ -80,6 +102,11 @@ resource "aws_cloudfront_distribution" "staging" {
       }
     }
 
+    function_association {
+      event_type   = "viewer-request"
+      function_arn = aws_cloudfront_function.api_prefix_rewrite.arn
+    }
+
     min_ttl     = 0
     default_ttl = 0
     max_ttl     = 0
@@ -113,7 +140,7 @@ data "aws_iam_policy_document" "web_oac" {
     }
 
     actions   = ["s3:GetObject"]
-    resources = ["${aws_s3_bucket.web.arn}/*"]
+    resources = ["${data.aws_s3_bucket.web.arn}/*"]
 
     condition {
       test     = "StringEquals"
@@ -125,6 +152,6 @@ data "aws_iam_policy_document" "web_oac" {
 
 resource "aws_s3_bucket_policy" "web" {
   count  = local.runtime_ready ? 1 : 0
-  bucket = aws_s3_bucket.web.id
+  bucket = data.aws_s3_bucket.web.id
   policy = data.aws_iam_policy_document.web_oac[0].json
 }

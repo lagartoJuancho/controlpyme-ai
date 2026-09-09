@@ -42,7 +42,7 @@ jobs:
           fi
 
   deploy:
-    name: Promote + smoke + teardown runtime
+    name: Foundation then promote then runtime smoke
     needs: gate
     if: needs.gate.outputs.enabled == 'true'
     runs-on: ubuntu-latest
@@ -82,8 +82,28 @@ jobs:
           ACCOUNT="$(aws sts get-caller-identity --query Account --output text)"
           test "$ACCOUNT" = "$AWS_ACCOUNT_ID"
           test "$AWS_REGION" = "sa-east-1"
+          mkdir -p .artifact-stage/promote/evidence
+          echo "account=${ACCOUNT}" > .artifact-stage/promote/evidence/identity.txt
+          echo "region=${AWS_REGION}" >> .artifact-stage/promote/evidence/identity.txt
+
+      - name: Init staging stack
+        id: init
+        working-directory: infra/staging
+        run: tofu init -input=false
+
+      - name: Foundation apply (runtime_enabled=false, empty digests)
+        id: foundation
+        working-directory: infra/staging
+        run: |
+          set -euo pipefail
+          tofu apply -input=false -auto-approve \
+            -var='runtime_enabled=false' \
+            -var='image_digests={api="",worker="",scheduler=""}'
+          tofu output -json > ../../.artifact-stage/promote/evidence/foundation-outputs.json
 
       - name: Download and verify canonical #19 artifact (no rebuild)
+        id: verify
+        if: success()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -96,55 +116,133 @@ jobs:
           unzip -q .artifact-stage/promote/artifact.zip -d .artifact-stage/promote/unpacked
           node ./scripts/staging-promote.mjs verify-dir .artifact-stage/promote/unpacked
 
-      - name: Promote images and web without rebuild
-        run: node ./scripts/staging-promote.mjs execute .artifact-stage/promote/unpacked .artifact-stage/promote/evidence.json
+      - name: Promote images and web to existing foundation (no rebuild)
+        id: promote
+        if: success()
+        run: |
+          set -euo pipefail
+          node ./scripts/staging-promote.mjs execute \
+            .artifact-stage/promote/unpacked \
+            .artifact-stage/promote/evidence/promotion.json
 
-      - name: Apply runtime_enabled=true
+      - name: Runtime apply (runtime_enabled=true + exact digests)
+        id: runtime
+        if: success()
         working-directory: infra/staging
         run: |
           set -euo pipefail
-          DIGESTS="$(node ../../scripts/staging-promote.mjs read-digests ../../.artifact-stage/promote/evidence.json)"
+          DIGESTS="$(node ../../scripts/staging-promote.mjs read-digests ../../.artifact-stage/promote/evidence/promotion.json)"
           eval "$DIGESTS"
-          tofu init -input=false
           tofu apply -input=false -auto-approve \
             -var='runtime_enabled=true' \
             -var="image_digests={api=\"$API_DIGEST\",worker=\"$WORKER_DIGEST\",scheduler=\"$SCHEDULER_DIGEST\"}"
+          tofu output -json > ../../.artifact-stage/promote/evidence/runtime-outputs.json
 
-      - name: Technical smoke
-        id: smoke
-        continue-on-error: true
-        run: node ./scripts/staging-promote.mjs smoke .artifact-stage/promote/evidence.json
-
-      - name: Record smoke outcome before teardown
-        if: always()
-        run: |
-          set -euo pipefail
-          mkdir -p .artifact-stage/promote
-          {
-            echo "smoke_conclusion=${{ steps.smoke.outcome }}"
-            echo "smoke_recorded_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-          } | tee -a .artifact-stage/promote/smoke-outcome.txt
-
-      - name: Teardown runtime_enabled=false
-        if: always()
+      - name: Wire CloudFront and ECS outputs for smoke
+        id: outputs
+        if: success()
         working-directory: infra/staging
         run: |
           set -euo pipefail
-          DIGESTS="$(node ../../scripts/staging-promote.mjs read-digests ../../.artifact-stage/promote/evidence.json || true)"
-          if [ -n "${DIGESTS:-}" ]; then
+          DOMAIN="$(tofu output -raw cloudfront_domain_name)"
+          CLUSTER="$(tofu output -raw ecs_cluster_name)"
+          TG="$(tofu output -raw alb_target_group_arn)"
+          test -n "$DOMAIN"
+          test -n "$CLUSTER"
+          test -n "$TG"
+          echo "STAGING_CLOUDFRONT_DOMAIN=$DOMAIN" >> "$GITHUB_ENV"
+          echo "STAGING_ECS_CLUSTER=$CLUSTER" >> "$GITHUB_ENV"
+          echo "STAGING_ALB_TARGET_GROUP_ARN=$TG" >> "$GITHUB_ENV"
+
+      - name: Technical smoke (fail-closed)
+        id: smoke
+        if: success()
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          node ./scripts/staging-promote.mjs smoke \
+            .artifact-stage/promote/evidence/promotion.json \
+            .artifact-stage/promote/evidence/smoke.json
+
+      - name: Record smoke outcome before teardown
+        if: always() && steps.runtime.outcome == 'success'
+        run: |
+          set -euo pipefail
+          {
+            echo "smoke_conclusion=${{ steps.smoke.outcome }}"
+            echo "smoke_recorded_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          } | tee .artifact-stage/promote/evidence/smoke-outcome.txt
+
+      - name: Teardown runtime_enabled=false
+        id: teardown
+        if: always() && (steps.runtime.outcome == 'success' || steps.runtime.outcome == 'failure')
+        continue-on-error: true
+        working-directory: infra/staging
+        run: |
+          set -euo pipefail
+          if [ -f ../../.artifact-stage/promote/evidence/promotion.json ]; then
+            DIGESTS="$(node ../../scripts/staging-promote.mjs read-digests ../../.artifact-stage/promote/evidence/promotion.json)"
             eval "$DIGESTS"
             tofu apply -input=false -auto-approve \
               -var='runtime_enabled=false' \
-              -var="image_digests={api=\"${API_DIGEST:-}\",worker=\"${WORKER_DIGEST:-}\",scheduler=\"${SCHEDULER_DIGEST:-}\"}"
+              -var="image_digests={api=\"$API_DIGEST\",worker=\"$WORKER_DIGEST\",scheduler=\"$SCHEDULER_DIGEST\"}"
           else
-            tofu apply -input=false -auto-approve -var='runtime_enabled=false'
+            tofu apply -input=false -auto-approve \
+              -var='runtime_enabled=false' \
+              -var='image_digests={api="",worker="",scheduler=""}'
           fi
+          echo "teardown_ok=true" > ../../.artifact-stage/promote/evidence/teardown.txt
+          tofu output -json > ../../.artifact-stage/promote/evidence/post-teardown-outputs.json
 
-      - name: Fail job if smoke failed
-        if: always() && steps.smoke.outcome != 'success'
+      - name: Package durable evidence
+        if: always()
+        env:
+          SMOKE_OUTCOME: ${{ steps.smoke.outcome }}
         run: |
-          echo "Smoke failed or was skipped after error; evidence retained; runtime teardown attempted."
-          exit 1
+          set -euo pipefail
+          mkdir -p .artifact-stage/promote/evidence
+          node ./scripts/staging-evidence-package.mjs
+
+      - name: Upload durable staging evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: cpy-staging-evidence-${{ env.CANONICAL_SOURCE_SHA }}-run-${{ github.run_id }}
+          path: .artifact-stage/promote/evidence/
+          if-no-files-found: error
+
+      - name: Fail closed on foundation/promotion/runtime/smoke/teardown
+        if: always()
+        env:
+          FOUNDATION_OUTCOME: ${{ steps.foundation.outcome }}
+          PROMOTE_OUTCOME: ${{ steps.promote.outcome }}
+          RUNTIME_OUTCOME: ${{ steps.runtime.outcome }}
+          SMOKE_OUTCOME: ${{ steps.smoke.outcome }}
+          TEARDOWN_OUTCOME: ${{ steps.teardown.outcome }}
+        run: |
+          set -euo pipefail
+          fail=0
+          if [ "$FOUNDATION_OUTCOME" != "success" ]; then
+            echo "FOUNDATION_APPLY_FAILED"
+            fail=1
+          fi
+          if [ "$PROMOTE_OUTCOME" = "failure" ]; then
+            echo "PROMOTION_FAILED"
+            fail=1
+          fi
+          if [ "$RUNTIME_OUTCOME" = "failure" ]; then
+            echo "RUNTIME_APPLY_FAILED"
+            fail=1
+          fi
+          if [ "$RUNTIME_OUTCOME" = "success" ] && [ "$SMOKE_OUTCOME" != "success" ]; then
+            echo "SMOKE_FAILED"
+            fail=1
+          fi
+          if [ "$RUNTIME_OUTCOME" = "success" ] && [ "$TEARDOWN_OUTCOME" != "success" ]; then
+            echo "TEARDOWN_FAILED"
+            fail=1
+          fi
+          exit "$fail"
 
   skipped:
     name: Deploy skipped (staging disabled)
