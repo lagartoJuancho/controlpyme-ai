@@ -21,6 +21,7 @@ import {
   sha256Bytes,
   verifyArtifactDirectory,
   verifyServedWebBytes,
+  waitForApiHealth,
 } from "../../scripts/staging-promote.mjs";
 import { imageArchiveName, webArchiveName } from "../../scripts/artifacts-lib.mjs";
 
@@ -212,6 +213,34 @@ describe("staging promote web exact byte identity", () => {
   it("generic HTML fallback removed", () => {
     const src = readFileSync(join(repoRoot, "scripts/staging-promote.mjs"), "utf8");
     expect(src).not.toMatch(/includes\(["']<html/);
+  });
+});
+
+describe("staging promote API health wait", () => {
+  it("retries until 200 ok payload", async () => {
+    let n = 0;
+    const fetchImpl = async () => {
+      n += 1;
+      if (n < 3) return { status: 503, json: async () => ({}) };
+      return { status: 200, json: async () => ({ status: "ok" }) };
+    };
+    const r = await waitForApiHealth(
+      "example.cloudfront.net",
+      { STAGING_SMOKE_API_TIMEOUT_MS: "5000", STAGING_SMOKE_API_INTERVAL_MS: "5" },
+      fetchImpl as typeof fetch,
+    );
+    expect(r).toEqual({ status: 200, body: { status: "ok" } });
+    expect(n).toBe(3);
+  });
+
+  it("fails closed on timeout", async () => {
+    await expect(
+      waitForApiHealth(
+        "example.cloudfront.net",
+        { STAGING_SMOKE_API_TIMEOUT_MS: "25", STAGING_SMOKE_API_INTERVAL_MS: "5" },
+        (async () => ({ status: 502, json: async () => ({}) })) as typeof fetch,
+      ),
+    ).rejects.toMatchObject({ code: "API_HEALTH_HTTP_FAILED" });
   });
 });
 
