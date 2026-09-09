@@ -84,11 +84,19 @@ resource "aws_ecs_task_definition" "worker" {
   execution_role_arn       = var.ecs_execution_role_arn
   task_role_arn            = var.ecs_task_role_arn
 
+  # Canonical #19 worker image exits after Nest ApplicationContext bootstrap
+  # (no HTTP/timer keep-alive). Keep the Fargate task alive until SIGTERM without
+  # rebuilding the promote-only artifact; entrypoint remains distroless node.
   container_definitions = jsonencode([
     {
       name      = "cpy-worker"
       image     = local.runtime_images.worker
       essential = true
+      command = [
+        "--input-type=module",
+        "-e",
+        "setInterval(() => {}, 1 << 30); await import('/app/dist/main.js');"
+      ]
       environment = [
         { name = "APP_ENV", value = "staging" },
         { name = "SERVICE_NAME", value = "cpy-worker" },
@@ -122,11 +130,17 @@ resource "aws_ecs_task_definition" "scheduler" {
   execution_role_arn       = var.ecs_execution_role_arn
   task_role_arn            = var.ecs_task_role_arn
 
+  # Same promote-only keep-alive as cpy-worker (see worker task definition).
   container_definitions = jsonencode([
     {
       name      = "cpy-scheduler"
       image     = local.runtime_images.scheduler
       essential = true
+      command = [
+        "--input-type=module",
+        "-e",
+        "setInterval(() => {}, 1 << 30); await import('/app/dist/main.js');"
+      ]
       environment = [
         { name = "APP_ENV", value = "staging" },
         { name = "SERVICE_NAME", value = "cpy-scheduler" },

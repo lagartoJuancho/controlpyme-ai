@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
@@ -89,5 +89,30 @@ describe("scheduler process smoke", () => {
       encoding: "utf8",
     });
     expect(result.status, result.stderr || result.stdout).toBe(0);
+  });
+
+  it("main stays alive until SIGTERM", async () => {
+    const child = spawn(process.execPath, ["--import", "tsx", "src/main.ts"], {
+      cwd: schedulerRoot,
+      env: {
+        ...process.env,
+        APP_ENV: "test",
+        SERVICE_NAME: "controlpyme-scheduler",
+        TELEMETRY_MODE: "disabled",
+        ERROR_TRACKING_MODE: "disabled",
+      },
+      stdio: "ignore",
+    });
+
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    expect(child.exitCode).toBeNull();
+    expect(child.killed).toBe(false);
+
+    const exited = new Promise<number | null>((resolve) => {
+      child.once("exit", (code) => resolve(code));
+    });
+    child.kill("SIGTERM");
+    const code = await exited;
+    expect(code).toBe(0);
   });
 });

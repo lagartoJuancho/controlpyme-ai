@@ -157,6 +157,9 @@ if (!promote.includes("--password-stdin")) {
 if (!promote.includes("ECS_CURRENT_DEPLOYMENT_FAILURE")) {
   fail("ECS smoke must detect current-deployment task failures");
 }
+if (!readFileSync(join(root, "infra/staging/ecs.tf"), "utf8").includes("setInterval(() => {}, 1 << 30)")) {
+  fail("staging worker/scheduler must keep promote-only images alive until SIGTERM");
+}
 if (/failed:\s*\$\{result\.(stderr|stdout)/.test(promote)) {
   fail("staging-promote must not dump CLI stderr/stdout into errors");
 }
