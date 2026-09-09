@@ -203,7 +203,12 @@ describe("staging infra invariants", () => {
     expect(promote).toContain("/api/health");
     expect(promote).toContain("ALB_NO_HEALTHY_TARGETS");
     expect(promote).toContain("ECS_SERVICE_COUNTS");
+    expect(promote).toContain("ECS_CURRENT_DEPLOYMENT_FAILURE");
+    expect(promote).toContain("ECR_DIGEST_MISMATCH");
+    expect(promote).toContain("SHA256SUMS-${");
+    expect(promote).not.toMatch(/includes\(["']<html/);
     expect(promote).not.toMatch(/failed:\s*\$\{result\.(stderr|stdout)/);
+    expect(read(".github/workflows/staging-deploy.yml")).toContain("STAGING_RUNTIME_STARTED_AT");
   });
 
   it("canonical promotion helpers reject mutable authority", () => {

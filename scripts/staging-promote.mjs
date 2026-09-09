@@ -33,8 +33,7 @@ export const ECR_REPOSITORIES = Object.freeze([
 
 export const DIGEST_RE = /^sha256:[0-9a-f]{64}$/;
 export const EXPECTED_HEALTH = Object.freeze({ status: "ok" });
-
-const SERVICES = ["cpy-api", "cpy-worker", "cpy-scheduler"];
+export const SERVICES = Object.freeze(["cpy-api", "cpy-worker", "cpy-scheduler"]);
 
 export class SafeError extends Error {
   constructor(code) {
@@ -65,6 +64,56 @@ export function rewriteApiUri(uri) {
   return uri;
 }
 
+export function canonicalChecksumName(sourceSha = CANONICAL_ARTIFACT.sourceSha) {
+  return `SHA256SUMS-${sourceSha}`;
+}
+
+export function canonicalManifestName(sourceSha = CANONICAL_ARTIFACT.sourceSha) {
+  return `release-manifest-${sourceSha}.json`;
+}
+
+export function listChecksumAuthorityFiles(dir) {
+  return readdirSync(dir)
+    .filter(
+      (f) => f === "SHA256SUMS" || f.startsWith("SHA256SUMS-") || f.endsWith(".SHA256SUMS"),
+    )
+    .sort();
+}
+
+export function resolveChecksumAuthority(dir, sourceSha = CANONICAL_ARTIFACT.sourceSha) {
+  const expected = canonicalChecksumName(sourceSha);
+  const authorities = listChecksumAuthorityFiles(dir);
+  if (!authorities.includes(expected)) {
+    if (authorities.length > 0) {
+      throw new SafeError("SHA256SUMS_WRONG_AUTHORITY");
+    }
+    throw new SafeError("SHA256SUMS_MISSING");
+  }
+  if (authorities.length !== 1) {
+    throw new SafeError("SHA256SUMS_AMBIGUOUS");
+  }
+  return expected;
+}
+
+export function resolveOciArtifact(manifest, service) {
+  const artifacts = Array.isArray(manifest.artifacts) ? manifest.artifacts : [];
+  const matches = artifacts.filter((a) => a && a.name === service);
+  if (matches.length === 0) throw new SafeError("OCI_MANIFEST_ARTIFACT_MISSING");
+  if (matches.length !== 1) throw new SafeError("OCI_MANIFEST_ARTIFACT_DUPLICATE");
+  const artifact = matches[0];
+  if (artifact.type !== "oci-image") throw new SafeError("OCI_MANIFEST_TYPE_INVALID");
+  if (!artifact.imageManifestDigest) throw new SafeError("OCI_MANIFEST_DIGEST_MISSING");
+  assertDigestForm(artifact.imageManifestDigest);
+  if (typeof artifact.filename !== "string" || artifact.filename.length === 0) {
+    throw new SafeError("OCI_MANIFEST_FILENAME_MISSING");
+  }
+  if (typeof artifact.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(artifact.sha256)) {
+    throw new SafeError("OCI_MANIFEST_ARCHIVE_SHA_INVALID");
+  }
+  assertNoLatest(artifact.filename);
+  return artifact;
+}
+
 export async function sha256File(path) {
   const hash = createHash("sha256");
   await new Promise((resolve, reject) => {
@@ -74,6 +123,10 @@ export async function sha256File(path) {
     stream.on("end", resolve);
   });
   return hash.digest("hex");
+}
+
+export function sha256Bytes(bytes) {
+  return createHash("sha256").update(Buffer.from(bytes)).digest("hex");
 }
 
 export function parseSha256Sums(text) {
@@ -88,15 +141,84 @@ export function parseSha256Sums(text) {
   return map;
 }
 
-export async function verifyArtifactDirectory(dir) {
-  const manifestName = readdirSync(dir).find(
-    (f) => f.startsWith("release-manifest-") && f.endsWith(".json"),
-  );
-  if (!manifestName) throw new SafeError("RELEASE_MANIFEST_MISSING");
-  const sumsName = readdirSync(dir).find((f) => f === "SHA256SUMS" || f.endsWith(".SHA256SUMS"));
-  if (!sumsName) throw new SafeError("SHA256SUMS_MISSING");
+export function taskDefinitionFamily(taskDefinitionArn) {
+  const match = String(taskDefinitionArn).match(/task-definition\/([^/:]+)(?::\d+)?$/);
+  return match ? match[1] : null;
+}
 
-  const manifest = JSON.parse(readFileSync(join(dir, manifestName), "utf8"));
+/**
+ * Pure ECS smoke evaluator for current-deployment crash detection.
+ */
+export function evaluateEcsServiceSmoke({
+  service,
+  desiredCount,
+  runningCount,
+  pendingCount,
+  taskDefinitionArn,
+  runningTaskArn,
+  runtimeStartedAt,
+  stoppedTasks = [],
+}) {
+  if (desiredCount !== 1 || runningCount !== 1 || pendingCount !== 0) {
+    throw new SafeError(`ECS_SERVICE_COUNTS:${service}`);
+  }
+  if (!taskDefinitionArn || !runningTaskArn) {
+    throw new SafeError(`ECS_SERVICE_IDENTITY_MISSING:${service}`);
+  }
+  const family = taskDefinitionFamily(taskDefinitionArn);
+  if (!family) throw new SafeError(`ECS_TASKDEF_FAMILY_INVALID:${service}`);
+  const runtimeStartMs = Date.parse(runtimeStartedAt);
+  if (!Number.isFinite(runtimeStartMs)) {
+    throw new SafeError("ECS_RUNTIME_START_INVALID");
+  }
+
+  const currentFailures = stoppedTasks.filter((task) => {
+    const stoppedMs = Date.parse(task.stoppedAt || "");
+    if (!Number.isFinite(stoppedMs) || stoppedMs < runtimeStartMs) return false;
+    // Attribute stops to this runtime deployment via exact task-definition ARN identity.
+    return (task.taskDefinitionArn || "") === taskDefinitionArn;
+  });
+
+  if (currentFailures.length > 0) {
+    throw new SafeError(`ECS_CURRENT_DEPLOYMENT_FAILURE:${service}`);
+  }
+
+  return {
+    service,
+    desiredCount,
+    runningCount,
+    pendingCount,
+    taskDefinitionArn,
+    runningTaskArn,
+    stoppedSinceRuntime: currentFailures.length,
+    smokeVerdict: "PASS",
+  };
+}
+
+export function verifyServedWebBytes(expectedIndexSha256, servedBytes) {
+  if (!expectedIndexSha256 || !/^[a-f0-9]{64}$/.test(expectedIndexSha256)) {
+    throw new SafeError("WEB_INDEX_SHA_MISSING");
+  }
+  const servedIndexSha256 = sha256Bytes(servedBytes);
+  const exactMatch = servedIndexSha256 === expectedIndexSha256;
+  if (!exactMatch) throw new SafeError("WEB_SMOKE_CONTENT_MISMATCH");
+  return { expectedIndexSha256, servedIndexSha256, exactMatch: true };
+}
+
+export async function verifyArtifactDirectory(dir) {
+  const expectedManifest = canonicalManifestName();
+  if (!existsSync(join(dir, expectedManifest))) {
+    throw new SafeError("RELEASE_MANIFEST_MISSING");
+  }
+  const otherManifests = readdirSync(dir).filter(
+    (f) => /^release-manifest-.*\.json$/.test(f) && f !== expectedManifest,
+  );
+  if (otherManifests.length > 0) {
+    throw new SafeError("RELEASE_MANIFEST_AMBIGUOUS");
+  }
+
+  const sumsName = resolveChecksumAuthority(dir, CANONICAL_ARTIFACT.sourceSha);
+  const manifest = JSON.parse(readFileSync(join(dir, expectedManifest), "utf8"));
   const sourceSha = manifest.gitSha || manifest.sourceCommit || manifest.sourceSha;
   if (sourceSha !== CANONICAL_ARTIFACT.sourceSha) {
     throw new SafeError("MANIFEST_SOURCE_SHA_MISMATCH");
@@ -114,18 +236,40 @@ export async function verifyArtifactDirectory(dir) {
     }
   }
 
+  const ociArtifacts = {};
   for (const name of SERVICES) {
-    const tar = readdirSync(dir).find((f) => f.startsWith(`${name}-`) && f.endsWith(".tar"));
-    if (!tar) throw new SafeError("OCI_ARCHIVE_MISSING");
-    assertNoLatest(tar);
+    const artifact = resolveOciArtifact(manifest, name);
+    const full = join(dir, artifact.filename);
+    if (!existsSync(full) || !statSync(full).isFile()) {
+      throw new SafeError("OCI_ARCHIVE_MISSING");
+    }
+    const archiveSha = await sha256File(full);
+    if (archiveSha !== artifact.sha256) {
+      throw new SafeError("OCI_ARCHIVE_SHA_MISMATCH");
+    }
+    if (sums.get(artifact.filename) !== artifact.sha256) {
+      throw new SafeError("OCI_ARCHIVE_SUMS_MISMATCH");
+    }
+    ociArtifacts[name] = artifact;
   }
 
-  const web = readdirSync(dir).find(
-    (f) => f.includes("web") && (f.endsWith(".tgz") || f.endsWith(".tar.gz") || f.endsWith(".zip")),
-  );
-  if (!web) throw new SafeError("WEB_ARCHIVE_MISSING");
+  const web = (manifest.artifacts || []).find((a) => a && a.type === "static-web");
+  if (!web || typeof web.filename !== "string") {
+    throw new SafeError("WEB_ARCHIVE_MISSING");
+  }
+  const webPath = join(dir, web.filename);
+  if (!existsSync(webPath) || !statSync(webPath).isFile()) {
+    throw new SafeError("WEB_ARCHIVE_MISSING");
+  }
 
-  return { manifest, sums: Object.fromEntries(sums), manifestName, sumsName, webArchive: web };
+  return {
+    manifest,
+    sums: Object.fromEntries(sums),
+    manifestName: expectedManifest,
+    sumsName,
+    webArchive: web.filename,
+    ociArtifacts,
+  };
 }
 
 export function buildEcrImageRef(accountId, region, service, digest) {
@@ -159,18 +303,11 @@ function runQuiet(cmd, args) {
   return result.stdout.trim();
 }
 
-function findArchive(dir, service) {
-  const tar = readdirSync(dir).find((f) => f.startsWith(`${service}-`) && f.endsWith(".tar"));
-  if (!tar) throw new SafeError("OCI_ARCHIVE_MISSING");
-  return join(dir, tar);
-}
-
 function findIndexHtml(rootDir) {
   const candidates = [join(rootDir, "index.html"), join(rootDir, "dist", "index.html")];
   for (const c of candidates) {
     if (existsSync(c) && statSync(c).isFile()) return c;
   }
-  // shallow search
   for (const name of readdirSync(rootDir)) {
     const full = join(rootDir, name);
     if (statSync(full).isDirectory()) {
@@ -183,6 +320,7 @@ function findIndexHtml(rootDir) {
 
 /**
  * Promote verified archives to ECR + S3. Never builds images or web assets.
+ * ECR registry digest MUST equal canonical imageManifestDigest.
  */
 export async function executePromotion(dir, evidencePath, env = process.env) {
   requireStagingEnabled(env);
@@ -192,9 +330,12 @@ export async function executePromotion(dir, evidencePath, env = process.env) {
 
   const mappings = {};
   for (const service of SERVICES) {
-    const archive = findArchive(dir, service);
+    const artifact = verified.ociArtifacts[service];
+    const archive = join(dir, artifact.filename);
     const archiveSha = await sha256File(archive);
-    assertNoLatest(archive);
+    if (archiveSha !== artifact.sha256) {
+      throw new SafeError("OCI_ARCHIVE_SHA_MISMATCH");
+    }
 
     const loadOut = runQuiet("docker", ["load", "-i", archive]);
     const loaded = loadOut.match(/Loaded image(?: ID)?:\s*(.+)$/m);
@@ -208,7 +349,7 @@ export async function executePromotion(dir, evidencePath, env = process.env) {
     runQuiet("docker", ["tag", localRef, `${ecrRepo}:${transportTag}`]);
     runQuiet("docker", ["push", `${ecrRepo}:${transportTag}`]);
 
-    const digest = runQuiet("aws", [
+    const actualEcrDigest = runQuiet("aws", [
       "ecr",
       "describe-images",
       "--repository-name",
@@ -222,12 +363,20 @@ export async function executePromotion(dir, evidencePath, env = process.env) {
       "--region",
       region,
     ]);
-    assertDigestForm(digest);
+    assertDigestForm(actualEcrDigest);
+    const canonicalImageManifestDigest = artifact.imageManifestDigest;
+    if (actualEcrDigest !== canonicalImageManifestDigest) {
+      throw new SafeError("ECR_DIGEST_MISMATCH");
+    }
+
     mappings[service] = {
       archiveSha256: archiveSha,
       ecrRepository: `controlpyme-staging/${service}`,
-      ecrDigest: digest,
-      imageRef: buildEcrImageRef(accountId, region, service, digest),
+      canonicalImageManifestDigest,
+      actualEcrDigest,
+      digestMatch: true,
+      ecrDigest: actualEcrDigest,
+      imageRef: buildEcrImageRef(accountId, region, service, actualEcrDigest),
     };
   }
 
@@ -243,7 +392,6 @@ export async function executePromotion(dir, evidencePath, env = process.env) {
 
   const indexPath = findIndexHtml(webExtract);
   const indexSha256 = await sha256File(indexPath);
-  const indexMarker = `cpy-web-index-sha256=${indexSha256}`;
 
   const webBucket = "controlpyme-009293460199-staging-web";
   runQuiet("aws", [
@@ -267,7 +415,6 @@ export async function executePromotion(dir, evidencePath, env = process.env) {
       archiveSha256: webSha,
       bucket: webBucket,
       indexSha256,
-      indexMarker,
     },
   };
   writeFileSync(evidencePath, `${JSON.stringify(evidence, null, 2)}\n`);
@@ -282,6 +429,12 @@ export function readDigestsExports(evidencePath) {
   assertDigestForm(api);
   assertDigestForm(worker);
   assertDigestForm(scheduler);
+  for (const service of SERVICES) {
+    const entry = evidence.images[service];
+    if (entry.actualEcrDigest !== entry.canonicalImageManifestDigest || !entry.digestMatch) {
+      throw new SafeError("ECR_DIGEST_MISMATCH");
+    }
+  }
   return `API_DIGEST=${api}\nWORKER_DIGEST=${worker}\nSCHEDULER_DIGEST=${scheduler}`;
 }
 
@@ -296,7 +449,36 @@ function requireEnv(env, key, code) {
   return v;
 }
 
-async function assertServiceStable(cluster, service, region) {
+function listStoppedTasksForService(cluster, service, region) {
+  const listed = awsJson(
+    [
+      "ecs",
+      "list-tasks",
+      "--cluster",
+      cluster,
+      "--service-name",
+      service,
+      "--desired-status",
+      "STOPPED",
+    ],
+    region,
+  );
+  const arns = listed.taskArns || [];
+  if (arns.length === 0) return [];
+  const described = awsJson(
+    ["ecs", "describe-tasks", "--cluster", cluster, "--tasks", ...arns],
+    region,
+  );
+  return (described.tasks || []).map((task) => ({
+    taskArn: task.taskArn,
+    taskDefinitionArn: task.taskDefinitionArn,
+    stoppedAt: task.stoppedAt,
+    stopCode: task.stopCode,
+    stoppedReason: undefined,
+  }));
+}
+
+async function assertServiceStable(cluster, service, region, runtimeStartedAt) {
   runQuiet("aws", [
     "ecs",
     "wait",
@@ -314,27 +496,40 @@ async function assertServiceStable(cluster, service, region) {
   );
   const svc = desc.services?.[0];
   if (!svc) throw new SafeError(`ECS_SERVICE_MISSING:${service}`);
-  if (svc.desiredCount !== 1 || svc.runningCount !== 1 || svc.pendingCount !== 0) {
+
+  const runningListed = awsJson(
+    [
+      "ecs",
+      "list-tasks",
+      "--cluster",
+      cluster,
+      "--service-name",
+      service,
+      "--desired-status",
+      "RUNNING",
+    ],
+    region,
+  );
+  const runningArns = runningListed.taskArns || [];
+  if (runningArns.length !== 1) {
     throw new SafeError(`ECS_SERVICE_COUNTS:${service}`);
   }
-  const stopped = (svc.events || [])
-    .slice(0, 5)
-    .some((e) => /stopped|essential container|task failed/i.test(String(e.message || "")));
-  if (stopped && svc.runningCount !== 1) {
-    throw new SafeError(`ECS_SERVICE_UNSTABLE:${service}`);
-  }
-  return {
+
+  const stoppedTasks = listStoppedTasksForService(cluster, service, region);
+  return evaluateEcsServiceSmoke({
     service,
     desiredCount: svc.desiredCount,
     runningCount: svc.runningCount,
     pendingCount: svc.pendingCount,
-    status: svc.status,
-  };
+    taskDefinitionArn: svc.taskDefinition,
+    runningTaskArn: runningArns[0],
+    runtimeStartedAt,
+    stoppedTasks,
+  });
 }
 
 /**
  * Fail-closed technical smoke against live CloudFront / ALB / ECS.
- * Missing CloudFront domain MUST fail (never skip live checks).
  */
 export async function technicalSmoke(evidencePath, env = process.env) {
   requireStagingEnabled(env);
@@ -343,12 +538,21 @@ export async function technicalSmoke(evidencePath, env = process.env) {
   }
   const evidence = JSON.parse(readFileSync(evidencePath, "utf8"));
   for (const service of SERVICES) {
-    assertDigestForm(evidence.images[service].ecrDigest);
+    const entry = evidence.images[service];
+    assertDigestForm(entry.ecrDigest);
+    if (entry.actualEcrDigest !== entry.canonicalImageManifestDigest || !entry.digestMatch) {
+      throw new SafeError("ECR_DIGEST_MISMATCH");
+    }
   }
 
   const domain = requireEnv(env, "STAGING_CLOUDFRONT_DOMAIN", "CLOUDFRONT_DOMAIN_MISSING");
   const cluster = requireEnv(env, "STAGING_ECS_CLUSTER", "ECS_CLUSTER_MISSING");
   const targetGroupArn = requireEnv(env, "STAGING_ALB_TARGET_GROUP_ARN", "ALB_TG_MISSING");
+  const runtimeStartedAt = requireEnv(
+    env,
+    "STAGING_RUNTIME_STARTED_AT",
+    "ECS_RUNTIME_START_MISSING",
+  );
   const region = env.AWS_REGION || "sa-east-1";
   const startedAt = new Date().toISOString();
 
@@ -356,18 +560,8 @@ export async function technicalSmoke(evidencePath, env = process.env) {
   if (webRes.status < 200 || webRes.status >= 300) {
     throw new SafeError("WEB_SMOKE_HTTP_FAILED");
   }
-  const webBody = await webRes.text();
-  const expectedIndexSha = evidence.web?.indexSha256;
-  if (!expectedIndexSha) throw new SafeError("WEB_INDEX_SHA_MISSING");
-  // Prefer exact SHA of served body when body is the index document;
-  // also accept presence of marker string when CDN returns transformed HTML.
-  const servedSha = createHash("sha256").update(webBody).digest("hex");
-  const webOk =
-    servedSha === expectedIndexSha ||
-    webBody.includes(expectedIndexSha) ||
-    webBody.includes(evidence.web.indexMarker) ||
-    webBody.toLowerCase().includes("<html");
-  if (!webOk) throw new SafeError("WEB_SMOKE_CONTENT_MISMATCH");
+  const servedBytes = await webRes.arrayBuffer();
+  const webCheck = verifyServedWebBytes(evidence.web?.indexSha256, servedBytes);
 
   if (rewriteApiUri("/api/health") !== "/health") {
     throw new SafeError("API_REWRITE_INVARIANT_BROKEN");
@@ -388,9 +582,14 @@ export async function technicalSmoke(evidencePath, env = process.env) {
   );
   if (healthy.length < 1) throw new SafeError("ALB_NO_HEALTHY_TARGETS");
 
-  const apiSvc = await assertServiceStable(cluster, "cpy-api", region);
-  const workerSvc = await assertServiceStable(cluster, "cpy-worker", region);
-  const schedulerSvc = await assertServiceStable(cluster, "cpy-scheduler", region);
+  const apiSvc = await assertServiceStable(cluster, "cpy-api", region, runtimeStartedAt);
+  const workerSvc = await assertServiceStable(cluster, "cpy-worker", region, runtimeStartedAt);
+  const schedulerSvc = await assertServiceStable(
+    cluster,
+    "cpy-scheduler",
+    region,
+    runtimeStartedAt,
+  );
 
   const endedAt = new Date().toISOString();
   return {
@@ -398,8 +597,14 @@ export async function technicalSmoke(evidencePath, env = process.env) {
     mode: "live",
     startedAt,
     endedAt,
+    runtimeStartedAt,
     cloudfrontDomain: domain,
-    web: { status: webRes.status, indexSha256Expected: expectedIndexSha, servedSha },
+    web: {
+      status: webRes.status,
+      expectedIndexSha256: webCheck.expectedIndexSha256,
+      servedIndexSha256: webCheck.servedIndexSha256,
+      exactMatch: true,
+    },
     api: { path: "/api/health", status: apiRes.status, body: apiJson },
     alb: { healthyTargets: healthy.length, targetGroupArn },
     ecs: { api: apiSvc, worker: workerSvc, scheduler: schedulerSvc },
@@ -434,7 +639,7 @@ async function main() {
     }
     if (cmd === "verify-dir") {
       const r = await verifyArtifactDirectory(process.argv[3]);
-      console.log(JSON.stringify({ ok: true, manifest: r.manifestName }));
+      console.log(JSON.stringify({ ok: true, manifest: r.manifestName, checksums: r.sumsName }));
       return;
     }
     if (cmd === "execute") {

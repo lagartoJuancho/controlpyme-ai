@@ -128,11 +128,23 @@ if (!promote.includes("CLOUDFRONT_DOMAIN_MISSING")) {
   fail("smoke must fail closed without CloudFront domain");
 }
 if (!promote.includes("/api/health")) fail("smoke must call /api/health");
+if (/includes\(["']<html/.test(promote)) {
+  fail("web smoke must not accept generic HTML via includes(<html)");
+}
+if (!promote.includes("ECR_DIGEST_MISMATCH")) {
+  fail("promotion must fail closed when ECR digest != canonical imageManifestDigest");
+}
+if (!promote.includes("ECS_CURRENT_DEPLOYMENT_FAILURE")) {
+  fail("ECS smoke must detect current-deployment task failures");
+}
 if (/failed:\s*\$\{result\.(stderr|stdout)/.test(promote)) {
   fail("staging-promote must not dump CLI stderr/stdout into errors");
 }
 
 const deploy = readFileSync(join(root, ".github/workflows/staging-deploy.yml"), "utf8");
+if (!deploy.includes("STAGING_RUNTIME_STARTED_AT")) {
+  fail("deploy workflow must record STAGING_RUNTIME_STARTED_AT for ECS smoke window");
+}
 const foundationIdx = deploy.indexOf("Foundation apply");
 const promoteIdx = deploy.indexOf("Promote images and web");
 const runtimeIdx = deploy.indexOf("Runtime apply");

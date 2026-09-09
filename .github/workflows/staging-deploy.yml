@@ -133,6 +133,7 @@ jobs:
           set -euo pipefail
           DIGESTS="$(node ../../scripts/staging-promote.mjs read-digests ../../.artifact-stage/promote/evidence/promotion.json)"
           eval "$DIGESTS"
+          echo "STAGING_RUNTIME_STARTED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
           tofu apply -input=false -auto-approve \
             -var='runtime_enabled=true' \
             -var="image_digests={api=\"$API_DIGEST\",worker=\"$WORKER_DIGEST\",scheduler=\"$SCHEDULER_DIGEST\"}"
@@ -150,6 +151,7 @@ jobs:
           test -n "$DOMAIN"
           test -n "$CLUSTER"
           test -n "$TG"
+          test -n "${STAGING_RUNTIME_STARTED_AT:-}"
           echo "STAGING_CLOUDFRONT_DOMAIN=$DOMAIN" >> "$GITHUB_ENV"
           echo "STAGING_ECS_CLUSTER=$CLUSTER" >> "$GITHUB_ENV"
           echo "STAGING_ALB_TARGET_GROUP_ARN=$TG" >> "$GITHUB_ENV"
