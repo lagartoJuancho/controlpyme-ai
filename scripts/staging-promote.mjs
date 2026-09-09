@@ -94,6 +94,40 @@ export function rewriteApiUri(uri) {
   return uri;
 }
 
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * CloudFront + ECS/ALB need wall-clock time after tofu apply before /api/health is 200.
+ * Fail closed after timeout; do not treat a single early 5xx as permanent failure.
+ */
+export async function waitForApiHealth(domain, env = process.env, fetchImpl = fetch) {
+  const timeoutMs = Number(env.STAGING_SMOKE_API_TIMEOUT_MS || 300000);
+  const intervalMs = Number(env.STAGING_SMOKE_API_INTERVAL_MS || 10000);
+  if (!Number.isFinite(timeoutMs) || timeoutMs < 1) {
+    throw new SafeError("API_HEALTH_TIMEOUT_INVALID");
+  }
+  if (!Number.isFinite(intervalMs) || intervalMs < 1) {
+    throw new SafeError("API_HEALTH_INTERVAL_INVALID");
+  }
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const apiRes = await fetchImpl(`https://${domain}/api/health`);
+    if (apiRes.status === 200) {
+      const apiJson = await apiRes.json();
+      if (apiJson?.status === EXPECTED_HEALTH.status) {
+        return { status: apiRes.status, body: apiJson };
+      }
+    }
+    if (Date.now() >= deadline) {
+      throw new SafeError("API_HEALTH_HTTP_FAILED");
+    }
+    const remaining = deadline - Date.now();
+    await sleep(Math.min(intervalMs, remaining));
+  }
+}
+
 export function canonicalChecksumName(sourceSha = CANONICAL_ARTIFACT.sourceSha) {
   return `SHA256SUMS-${sourceSha}`;
 }
@@ -788,12 +822,8 @@ export async function technicalSmoke(evidencePath, env = process.env) {
   if (rewriteApiUri("/api/health") !== "/health") {
     throw new SafeError("API_REWRITE_INVARIANT_BROKEN");
   }
-  const apiRes = await fetch(`https://${domain}/api/health`);
-  if (apiRes.status !== 200) throw new SafeError("API_HEALTH_HTTP_FAILED");
-  const apiJson = await apiRes.json();
-  if (apiJson?.status !== EXPECTED_HEALTH.status) {
-    throw new SafeError("API_HEALTH_PAYLOAD_FAILED");
-  }
+  const api = await waitForApiHealth(domain, env);
+  const apiJson = api.body;
 
   const health = awsJson(
     ["elbv2", "describe-target-health", "--target-group-arn", targetGroupArn],
@@ -827,7 +857,7 @@ export async function technicalSmoke(evidencePath, env = process.env) {
       servedIndexSha256: webCheck.servedIndexSha256,
       exactMatch: true,
     },
-    api: { path: "/api/health", status: apiRes.status, body: apiJson },
+    api: { path: "/api/health", status: api.status, body: apiJson },
     alb: { healthyTargets: healthy.length, targetGroupArn },
     ecs: { api: apiSvc, worker: workerSvc, scheduler: schedulerSvc },
   };

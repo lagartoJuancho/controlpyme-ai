@@ -12,6 +12,8 @@
         "ec2:DescribeNetworkAcls",
         "ec2:DescribeNetworkInterfaces",
         "ec2:DescribePrefixLists",
+        "ec2:DescribeManagedPrefixLists",
+        "ec2:GetManagedPrefixListEntries",
         "ec2:DescribeRouteTables",
         "ec2:DescribeSecurityGroupRules",
         "ec2:DescribeSecurityGroups",
@@ -20,7 +22,9 @@
         "ec2:DescribeVpcAttribute",
         "ec2:DescribeVpcs"
       ],
-      "Resource": ["*"]
+      "Resource": [
+        "*"
+      ]
     },
     {
       "Sid": "VpcCreateTagged",
@@ -32,7 +36,9 @@
         "ec2:CreateSubnet",
         "ec2:CreateVpc"
       ],
-      "Resource": ["*"],
+      "Resource": [
+        "*"
+      ],
       "Condition": {
         "StringEquals": {
           "aws:RequestTag/Project": "ControlPyme",
@@ -42,10 +48,33 @@
       }
     },
     {
+      "Sid": "VpcCreateChildInTaggedVpc",
+      "Effect": "Allow",
+      "Action": [
+        "ec2:CreateRouteTable",
+        "ec2:CreateSecurityGroup",
+        "ec2:CreateSubnet"
+      ],
+      "Resource": [
+        "*"
+      ],
+      "Condition": {
+        "StringEquals": {
+          "aws:ResourceTag/Project": "ControlPyme",
+          "aws:ResourceTag/Environment": "staging",
+          "aws:ResourceTag/ManagedBy": "OpenTofu"
+        }
+      }
+    },
+    {
       "Sid": "VpcCreateTagsOnCreate",
       "Effect": "Allow",
-      "Action": ["ec2:CreateTags"],
-      "Resource": ["*"],
+      "Action": [
+        "ec2:CreateTags"
+      ],
+      "Resource": [
+        "*"
+      ],
       "Condition": {
         "StringEquals": {
           "aws:RequestTag/Project": "ControlPyme",
@@ -58,8 +87,30 @@
             "CreateSubnet",
             "CreateInternetGateway",
             "CreateRouteTable",
-            "CreateSecurityGroup"
+            "CreateSecurityGroup",
+            "AuthorizeSecurityGroupIngress",
+            "AuthorizeSecurityGroupEgress"
           ]
+        }
+      }
+    },
+    {
+      "Sid": "VpcAuthorizeSgRulesRequestTagged",
+      "Effect": "Allow",
+      "Action": [
+        "ec2:AuthorizeSecurityGroupEgress",
+        "ec2:AuthorizeSecurityGroupIngress",
+        "ec2:RevokeSecurityGroupEgress",
+        "ec2:RevokeSecurityGroupIngress"
+      ],
+      "Resource": [
+        "*"
+      ],
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestTag/Project": "ControlPyme",
+          "aws:RequestTag/Environment": "staging",
+          "aws:RequestTag/ManagedBy": "OpenTofu"
         }
       }
     },
@@ -87,7 +138,9 @@
         "ec2:RevokeSecurityGroupEgress",
         "ec2:RevokeSecurityGroupIngress"
       ],
-      "Resource": ["*"],
+      "Resource": [
+        "*"
+      ],
       "Condition": {
         "StringEquals": {
           "aws:ResourceTag/Project": "ControlPyme",
@@ -100,6 +153,7 @@
       "Sid": "AlbDiscovery",
       "Effect": "Allow",
       "Action": [
+        "elasticloadbalancing:DescribeListenerAttributes",
         "elasticloadbalancing:DescribeListeners",
         "elasticloadbalancing:DescribeLoadBalancerAttributes",
         "elasticloadbalancing:DescribeLoadBalancers",
@@ -109,13 +163,19 @@
         "elasticloadbalancing:DescribeTargetGroups",
         "elasticloadbalancing:DescribeTargetHealth"
       ],
-      "Resource": ["*"]
+      "Resource": [
+        "*"
+      ]
     },
     {
       "Sid": "AlbCreateInternal",
       "Effect": "Allow",
-      "Action": ["elasticloadbalancing:CreateLoadBalancer"],
-      "Resource": ["*"],
+      "Action": [
+        "elasticloadbalancing:CreateLoadBalancer"
+      ],
+      "Resource": [
+        "*"
+      ],
       "Condition": {
         "StringEquals": {
           "elasticloadbalancing:Scheme": "internal",
@@ -128,8 +188,13 @@
     {
       "Sid": "AlbCreateTagged",
       "Effect": "Allow",
-      "Action": ["elasticloadbalancing:CreateTargetGroup", "elasticloadbalancing:AddTags"],
-      "Resource": ["*"],
+      "Action": [
+        "elasticloadbalancing:CreateTargetGroup",
+        "elasticloadbalancing:AddTags"
+      ],
+      "Resource": [
+        "*"
+      ],
       "Condition": {
         "StringEquals": {
           "aws:RequestTag/Project": "ControlPyme",
@@ -146,7 +211,9 @@
         "elasticloadbalancing:DeleteListener",
         "elasticloadbalancing:ModifyListener"
       ],
-      "Resource": ["*"]
+      "Resource": [
+        "*"
+      ]
     },
     {
       "Sid": "AlbMutation",
@@ -163,7 +230,9 @@
         "elasticloadbalancing:SetSecurityGroups",
         "elasticloadbalancing:SetSubnets"
       ],
-      "Resource": ["*"],
+      "Resource": [
+        "*"
+      ],
       "Condition": {
         "StringEquals": {
           "aws:ResourceTag/Project": "ControlPyme",
@@ -175,8 +244,12 @@
     {
       "Sid": "DenyInternetFacingAlb",
       "Effect": "Deny",
-      "Action": ["elasticloadbalancing:CreateLoadBalancer"],
-      "Resource": ["*"],
+      "Action": [
+        "elasticloadbalancing:CreateLoadBalancer"
+      ],
+      "Resource": [
+        "*"
+      ],
       "Condition": {
         "StringEquals": {
           "elasticloadbalancing:Scheme": "internet-facing"
@@ -186,8 +259,13 @@
     {
       "Sid": "DenyNatAndEip",
       "Effect": "Deny",
-      "Action": ["ec2:CreateNatGateway", "ec2:AllocateAddress"],
-      "Resource": ["*"]
+      "Action": [
+        "ec2:CreateNatGateway",
+        "ec2:AllocateAddress"
+      ],
+      "Resource": [
+        "*"
+      ]
     }
   ]
 }

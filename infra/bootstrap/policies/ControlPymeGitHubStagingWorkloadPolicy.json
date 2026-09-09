@@ -55,7 +55,12 @@
     {
       "Sid": "EcsTaskDefinitionStar",
       "Effect": "Allow",
-      "Action": ["ecs:RegisterTaskDefinition", "ecs:DeregisterTaskDefinition"],
+      "Action": [
+        "ecs:RegisterTaskDefinition",
+        "ecs:DeregisterTaskDefinition",
+        "ecs:TagResource",
+        "ecs:UntagResource"
+      ],
       "Resource": ["*"]
     },
     {

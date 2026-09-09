@@ -127,7 +127,9 @@ if (promote.includes('mode: "evidence-only"') || promote.includes("mode: 'eviden
 if (!promote.includes("CLOUDFRONT_DOMAIN_MISSING")) {
   fail("smoke must fail closed without CloudFront domain");
 }
-if (!promote.includes("/api/health")) fail("smoke must call /api/health");
+if (!promote.includes("waitForApiHealth") || !promote.includes("API_HEALTH_HTTP_FAILED")) {
+  fail("smoke must wait/retry for /api/health and fail closed on timeout");
+}
 if (/includes\(["']<html/.test(promote)) {
   fail("web smoke must not accept generic HTML via includes(<html)");
 }
