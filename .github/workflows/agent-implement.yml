@@ -262,6 +262,7 @@ jobs:
           set -euo pipefail
           unset GITHUB_TOKEN GH_TOKEN || true
           BIN="$HOME/.local/cpy-cursor-cli/dist-package/cursor-agent"
+          # Prompt embeds context bundle; no GH_TOKEN/GITHUB_TOKEN and no persisted git credentials.
           "$BIN" -p --force --output-format json --workspace "$GITHUB_WORKSPACE" "$(cat /tmp/orch/prompt.txt)" \
             > /tmp/orch/agent-stdout.json
           node -e "const fs=require('fs');const k=process.env.CURSOR_API_KEY;let t=fs.readFileSync('/tmp/orch/agent-stdout.json','utf8');if(k)t=t.split(k).join('[REDACTED]');fs.writeFileSync('/tmp/orch/agent-stdout.redacted.json',t);"
@@ -358,6 +359,7 @@ jobs:
           BRANCH: ${{ steps.push.outputs.branch }}
         run: |
           set -euo pipefail
+          # GITHUB_TOKEN pushes do not trigger pull_request CI — dispatch exact-ref gates first.
           jq -n \
             --arg branch "$BRANCH" \
             --arg pr_number "$PR_NUMBER" \
