@@ -164,6 +164,18 @@ module.exports = {
       },
     },
     {
+      name: "no-domain-to-persistence",
+      comment:
+        "D-ARCH-004: Domain must not import the persistence adapter package. Use application/infrastructure ports instead.",
+      severity: "error",
+      from: {
+        path: "(?:^backend/|tests/architecture/fixtures/[^/]+/backend/)[^/]+/domain/",
+      },
+      to: {
+        path: "(^packages/persistence/|node_modules/@controlpyme/persistence|^@controlpyme/persistence)",
+      },
+    },
+    {
       name: "no-domain-to-external-provider",
       comment:
         "D-ARCH-004: Domain must not import AWS, DB/ORM, queues, storage, or external providers.",

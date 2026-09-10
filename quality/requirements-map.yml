@@ -72,6 +72,8 @@ requirements:
       - type: architecture-test
         ref: tests/architecture/fixtures/invalid-domain-config
       - type: architecture-test
+        ref: tests/architecture/fixtures/invalid-domain-persistence
+      - type: architecture-test
         ref: tests/architecture/boundaries.test.ts
     status: COVERED
 
@@ -255,10 +257,13 @@ requirements:
         ref: packages/persistence/src/package.test.ts
       - type: architecture-test
         ref: dependency-cruiser.cjs
+      - type: architecture-test
+        ref: tests/architecture/fixtures/invalid-domain-persistence
     status: COVERED
     notes: >
       Drizzle ORM + pg are the persistence stack. Explicit SQL helper is exported. Prisma/TypeORM
-      are rejected by package check. Domain remains forbidden from importing drizzle/pg.
+      are rejected by package check. Domain is forbidden from importing drizzle/pg and from
+      importing @controlpyme/persistence (no-domain-to-persistence).
 
   - id: D-ARCH-333
     source: CPY-BASE-13
