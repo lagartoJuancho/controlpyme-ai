@@ -122,6 +122,17 @@ No ejecutar migraciones de stack o código de producto dentro de EP-14-001.
 
 Los dos primeros ítems requieren configuración de administración de GitHub; este archivo es el manifiesto canónico para aplicarla sin decisiones adicionales.
 
+## Autonomous agent orchestration (issue #43)
+
+See [AGENT_ORCHESTRATION_RUNBOOK.md](./AGENT_ORCHESTRATION_RUNBOOK.md).
+
+After the orchestrator PR is merged, enable automation with exactly two manual repo settings (never paste secrets into chat/PR):
+
+1. Actions secret `CURSOR_API_KEY`
+2. Actions variable `CPY_AGENT_AUTOMATION_ENABLED=true`
+
+Until both are set, agent workflows remain fail-closed / no-op.
+
 ## Evidencia administrativa — EP-14-001
 
 Materialización aplicada contra `docs/governance/CURSOR_GITHUB_BOOTSTRAP_EXECUTION.md`. Sin secretos.

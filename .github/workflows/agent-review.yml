@@ -1,0 +1,208 @@
+name: Agent Independent Review
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize]
+    branches: [develop]
+
+permissions:
+  contents: read
+  pull-requests: write
+  checks: write
+  issues: write
+  actions: write
+
+concurrency:
+  group: agent-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  independent-review:
+    name: Independent Review
+    if: startsWith(github.head_ref, 'agent/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+      CPY_AGENT_AUTOMATION_ENABLED: ${{ vars.CPY_AGENT_AUTOMATION_ENABLED }}
+      CURSOR_API_KEY_PRESENT: ${{ secrets.CURSOR_API_KEY != '' }}
+
+    steps:
+      - name: Fail closed unless automation enabled
+        run: |
+          if [ "${CPY_AGENT_AUTOMATION_ENABLED}" != "true" ]; then
+            echo "AUTOMATION_DISABLED — Independent Review not executed"
+            exit 1
+          fi
+          if [ "${CURSOR_API_KEY_PRESENT}" != "true" ]; then
+            echo "CURSOR_API_KEY missing (existence=false)"
+            exit 1
+          fi
+
+      - name: Checkout exact PR HEAD
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+
+      - name: Setup Node.js 24 LTS
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Install JS/TS dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Create in-progress Independent Review check
+        id: check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          CHECK_ID=$(gh api -X POST "repos/${GITHUB_REPOSITORY}/check-runs" \
+            -f name='Independent Review' \
+            -f head_sha="$HEAD_SHA" \
+            -f status=in_progress \
+            -f started_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --jq .id)
+          echo "check_id=${CHECK_ID}" >> "$GITHUB_OUTPUT"
+
+      - name: Install pinned Cursor Agent CLI
+        run: |
+          set -euo pipefail
+          URL=$(node ./scripts/agent-orchestrator/cli.mjs cursor-contract | jq -r .url)
+          mkdir -p "$HOME/.local/cpy-cursor-cli"
+          curl -fsSL "$URL" -o "$HOME/.local/cpy-cursor-cli/agent-cli-package.tar.gz"
+          tar -xzf "$HOME/.local/cpy-cursor-cli/agent-cli-package.tar.gz" -C "$HOME/.local/cpy-cursor-cli"
+          test -x "$HOME/.local/cpy-cursor-cli/dist-package/cursor-agent"
+
+      - name: Resolve linked issue
+        id: issue
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          BODY=$(gh pr view ${{ github.event.pull_request.number }} --json body --jq .body)
+          ISSUE=$(echo "$BODY" | rg -o 'Closes #[0-9]+' | head -1 | rg -o '[0-9]+' || true)
+          if [ -z "$ISSUE" ]; then
+            ISSUE=$(echo "$BODY" | rg -o '#[0-9]+' | head -1 | rg -o '[0-9]+' || true)
+          fi
+          echo "issue_number=${ISSUE:-0}" >> "$GITHUB_OUTPUT"
+
+      - name: Run fresh Independent Review session
+        env:
+          CURSOR_API_KEY: ${{ secrets.CURSOR_API_KEY }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          ISSUE_NUMBER: ${{ steps.issue.outputs.issue_number }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/orch
+          jq -n \
+            --arg kind review \
+            --arg issue_number "$ISSUE_NUMBER" \
+            --arg pr_number "$PR_NUMBER" \
+            --arg head_sha "$HEAD_SHA" \
+            '{kind:$kind, vars:{issue_number:$issue_number, pr_number:$pr_number, head_sha:$head_sha}}' \
+            > /tmp/orch/prompt-input.json
+          AGENT_ORCHESTRATOR_INPUT=/tmp/orch/prompt-input.json \
+            AGENT_ORCHESTRATOR_OUTPUT=/tmp/orch/prompt-output.json \
+            node ./scripts/agent-orchestrator/cli.mjs render-prompt
+          jq -r .prompt /tmp/orch/prompt-output.json > /tmp/orch/prompt.txt
+
+          BIN="$HOME/.local/cpy-cursor-cli/dist-package/cursor-agent"
+          # Fresh process, ask/read-only mode — reviewer must not edit files.
+          "$BIN" -p --mode ask --output-format json --workspace "$GITHUB_WORKSPACE" "$(cat /tmp/orch/prompt.txt)" \
+            > /tmp/orch/review-raw.json
+
+          node -e "const fs=require('fs');const k=process.env.CURSOR_API_KEY;let t=fs.readFileSync('/tmp/orch/review-raw.json','utf8');if(k)t=t.split(k).join('[REDACTED]');fs.writeFileSync('/tmp/orch/review-raw.redacted.json',t);"
+
+          jq -n --rawfile raw /tmp/orch/review-raw.redacted.json --arg headSha "$HEAD_SHA" \
+            '{raw:$raw, headSha:$headSha}' > /tmp/orch/parse-input.json
+          AGENT_ORCHESTRATOR_INPUT=/tmp/orch/parse-input.json \
+            AGENT_ORCHESTRATOR_OUTPUT=/tmp/orch/parse-output.json \
+            node ./scripts/agent-orchestrator/cli.mjs review-parse
+
+          node ./scripts/agent-orchestrator/cli.mjs assert-clean-worktree
+
+      - name: Complete Independent Review check
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          CHECK_ID: ${{ steps.check.outputs.check_id }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          if [ ! -f /tmp/orch/parse-output.json ]; then
+            gh api -X PATCH "repos/${GITHUB_REPOSITORY}/check-runs/${CHECK_ID}" \
+              -f status=completed \
+              -f conclusion=failure \
+              -f completed_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+              -f output[title]='Independent Review failed' \
+              -f output[summary]='Review did not produce a parseable disposition for this HEAD.'
+            exit 1
+          fi
+          DISPOSITION=$(jq -r .disposition /tmp/orch/parse-output.json)
+          CONCLUSION=$(jq -r .checkConclusion /tmp/orch/parse-output.json)
+          SUMMARY=$(jq -r .summary /tmp/orch/parse-output.json)
+          gh api -X PATCH "repos/${GITHUB_REPOSITORY}/check-runs/${CHECK_ID}" \
+            -f status=completed \
+            -f conclusion="$CONCLUSION" \
+            -f completed_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            -f output[title]="Independent Review ${DISPOSITION}" \
+            -f output[summary]="$SUMMARY"
+
+          jq -n \
+            --arg kind review \
+            --argjson pr "$PR_NUMBER" \
+            --arg reviewerRunId "$GITHUB_RUN_ID" \
+            --arg headSha "$HEAD_SHA" \
+            --arg disposition "$DISPOSITION" \
+            '{kind:$kind,pr:($pr|tonumber),reviewerRunId:$reviewerRunId,exactHead:$headSha,disposition:$disposition,cursorApiKeyPresent:true}' \
+            > /tmp/orch/evidence.json
+          AGENT_ORCHESTRATOR_INPUT=/tmp/orch/evidence.json \
+            AGENT_ORCHESTRATOR_OUTPUT=/tmp/orch/evidence-out.json \
+            node ./scripts/agent-orchestrator/cli.mjs evidence
+          BODY=$(jq -r .body /tmp/orch/evidence-out.json)
+          gh api "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" --jq '.[] | select(.body|contains("cpy-agent:evidence:review")) | .id' \
+            | while read -r id; do gh api -X DELETE "repos/${GITHUB_REPOSITORY}/issues/comments/${id}"; done
+          gh pr comment "$PR_NUMBER" --body "$BODY"
+
+          echo "disposition=${DISPOSITION}" >> "$GITHUB_STEP_SUMMARY"
+          echo "exact_head=${HEAD_SHA}" >> "$GITHUB_STEP_SUMMARY"
+          echo "reviewer_run=${GITHUB_RUN_ID}" >> "$GITHUB_STEP_SUMMARY"
+
+          # Drive remediation loop (bounded) without sharing review transcript — findings only.
+          LABELS=$(gh pr view "$PR_NUMBER" --json labels --jq '[.labels[].name]')
+          jq -n --arg disposition "$DISPOSITION" --argjson labels "$LABELS" \
+            '{disposition:$disposition, labels:$labels}' > /tmp/orch/rem-input.json
+          set +e
+          AGENT_ORCHESTRATOR_INPUT=/tmp/orch/rem-input.json \
+            AGENT_ORCHESTRATOR_OUTPUT=/tmp/orch/rem-output.json \
+            node ./scripts/agent-orchestrator/cli.mjs plan-remediation
+          REM_STATUS=$?
+          set -e
+          ACTION=$(jq -r .action /tmp/orch/rem-output.json)
+          if [ "$ACTION" = "REMEDIATE" ]; then
+            NEXT_LABEL=$(jq -r .nextLabel /tmp/orch/rem-output.json)
+            ISSUE=${{ steps.issue.outputs.issue_number }}
+            FINDINGS=$(jq -c .findings /tmp/orch/parse-output.json)
+            gh pr edit "$PR_NUMBER" --add-label "$NEXT_LABEL" || true
+            gh workflow run agent-implement.yml \
+              -f issue_number="$ISSUE" \
+              -f mode=remediate \
+              -f pr_number="$PR_NUMBER" \
+              -f findings_json="$FINDINGS"
+          elif [ "$ACTION" = "STOP" ]; then
+            STATUS=$(jq -r .status /tmp/orch/rem-output.json)
+            gh pr edit "$PR_NUMBER" --add-label "automation:$(echo "$STATUS" | tr '[:upper:]' '[:lower:]' | tr '_' '-')" || true
+            echo "stop_status=${STATUS}" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [ "$DISPOSITION" != "PASS" ]; then
+            exit 1
+          fi
