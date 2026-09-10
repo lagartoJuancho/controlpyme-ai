@@ -7,7 +7,10 @@ const implementWorkflow = readFileSync(
   join(repoRoot, ".github/workflows/agent-implement.yml"),
   "utf8",
 );
-const reviewWorkflow = readFileSync(join(repoRoot, ".github/workflows/agent-review.yml"), "utf8");
+const reviewWorkflow = readFileSync(
+  join(repoRoot, ".github/workflows/agent-review.yml"),
+  "utf8",
+);
 
 describe("agent bootstrap hardening", () => {
   it("does not depend on ripgrep being installed on the hosted runner", () => {
@@ -27,7 +30,9 @@ describe("agent bootstrap hardening", () => {
     expect(push).toBeGreaterThan(format);
     expect(implementWorkflow.slice(format, push)).toContain("pnpm format:write");
     expect(implementWorkflow.slice(format, push)).toContain("pnpm format");
-    expect(implementWorkflow.slice(format, push)).toContain("unset GITHUB_TOKEN GH_TOKEN CURSOR_API_KEY");
+    expect(implementWorkflow.slice(format, push)).toContain(
+      "unset GITHUB_TOKEN GH_TOKEN CURSOR_API_KEY",
+    );
   });
 
   it("turns completed required-CI failure into bounded remediation without reviewer Cursor", () => {
