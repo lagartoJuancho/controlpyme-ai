@@ -602,11 +602,11 @@ requirements:
         ref: scripts/staging-promote.mjs
       - type: staging-smoke
         ref: quality/evidence/ep-14-002-staging/promotion-digests.json
-    status: COVERED
+    status: IMPLEMENTED_UNVERIFIED
     notes: >
       Live promote of immutable #19 archives to ECR (digest-pinned ECS) verified on run
-      34402399778 with promotionAction reuse and no rebuild. Continuous rolling-update policy
-      beyond this technical cycle is out of evidence scope.
+      34402399778 with promotionAction reuse and no rebuild. Rolling replacement / continuous
+      rolling-update policy was not exercised. Not COVERED until that path is proven.
 
   - id: D-ARCH-311
     source: CPY-BASE-13
@@ -1195,7 +1195,9 @@ requirements:
         ref: quality/evidence/ep-14-002-staging/smoke.json
       - type: staging-smoke
         ref: quality/evidence/ep-14-002-staging/convergence.json
-    status: COVERED
+    status: IMPLEMENTED_UNVERIFIED
     notes: >
-      Staging pre-release verification completed: #19 identity promote, smoke PASS, Option-D
-      teardown, convergence NO_CHANGES (run 34402399778).
+      Staging technical pre-release path exercised on run 34402399778 (#19 identity promote,
+      smoke PASS, Option-D teardown, convergence NO_CHANGES). Full BASE-13 RC gate still depends
+      on later browser/golden/RLS/migration/performance/integrity/backup and related gates.
+      Not COVERED.
