@@ -1,17 +1,16 @@
-import { bigint, pgSchema, text, timestamp } from "drizzle-orm/pg-core";
-
-/**
- * Logical schema for persistence foundation markers only.
- * Product module schemas (sales, expenses, …) are out of #36 scope.
- */
-export const persistenceSchema = pgSchema("persistence");
-
-/**
- * Harness probe table — not a product entity.
- * Exists so migration apply + real SQL round-trip can be proven against PostgreSQL 18.
- */
-export const harnessProbe = persistenceSchema.table("harness_probe", {
-  id: bigint("id", { mode: "bigint" }).primaryKey().generatedAlwaysAsIdentity(),
-  note: text("note").notNull(),
-  createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
-});
+export { harnessProbe, persistenceSchema } from "./harness.js";
+export {
+  isLogicalSchemaName,
+  isPlatformSchemaName,
+  LOGICAL_SCHEMAS,
+  PLATFORM_SCHEMAS,
+  TENANT_OWNED_OWNERSHIP,
+  type LogicalSchemaName,
+  type PlatformSchemaName,
+} from "./logical-schemas.js";
+export { tenancyChild, tenancyParent } from "./tenancy-fixtures.js";
+export {
+  tenantLeadingIndex,
+  tenantOwnedForeignKey,
+  tenantOwnedPrimaryKey,
+} from "./tenant-owned.js";

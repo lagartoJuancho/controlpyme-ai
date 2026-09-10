@@ -9,3 +9,5 @@ export const sharedKernelPackage = {
   ownership: "platform",
   policy: "minimum",
 } as const;
+
+export { assertUuidV7, isUuidV7, newMaterialId } from "./ids.js";

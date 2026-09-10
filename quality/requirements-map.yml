@@ -291,6 +291,25 @@ requirements:
       runs drizzle-kit check and a no-op generate drift gate. drizzle-kit push is not wired.
       Fresh+upgrade suite remains #40 / D-ARCH-396.
 
+  - id: D-ARCH-037
+    source: CPY-BASE-13
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-003]
+    vertical_slices: []
+    implementation:
+      modules: [persistence]
+      issue: "#37"
+    verification:
+      - type: unit-test
+        ref: packages/persistence/src/schema/logical-schemas.test.ts
+      - type: unit-test
+        ref: packages/persistence/src/schema/logical-schemas.ts
+    status: COVERED
+    notes: >
+      Executable LOGICAL_SCHEMAS map matches D-ARCH-414. Product schemas are not created empty;
+      technical fixtures remain under persistence until vertical slices own tables.
+
   - id: D-ARCH-038
     source: CPY-BASE-13
     criticality: CRITICAL
@@ -298,11 +317,19 @@ requirements:
     epics: [EP-14-003, EP-14-004]
     vertical_slices: []
     implementation:
-      modules: [persistence, access]
+      modules: [persistence]
+      issue: "#37"
     verification:
+      - type: postgresql-integration
+        ref: packages/persistence/src/tenancy.integration.test.ts
+      - type: ci-gate
+        ref: packages/persistence/migrations/0001_tenancy_fixtures.sql
       - type: rls-test
-        ref: planned/workspace-id-required
-    status: PLANNED
+        ref: planned/workspace-id-required-via-rls
+    status: COVERED
+    notes: >
+      Fixture tenant-owned tables require workspace_id NOT NULL; proven against PostgreSQL 18.
+      RLS / TenantDbContext (D-ARCH-411) remain EP-14-004 — not claimed here.
 
   - id: D-ARCH-039
     source: CPY-BASE-13
@@ -311,13 +338,54 @@ requirements:
     epics: [EP-14-003, EP-14-004]
     vertical_slices: []
     implementation:
-      modules: [persistence, access]
+      modules: [persistence]
+      issue: "#37"
     verification:
       - type: postgresql-integration
-        ref: planned/tenant-safe-foreign-keys
+        ref: packages/persistence/src/tenancy.integration.test.ts
+      - type: ci-gate
+        ref: packages/persistence/migrations/0001_tenancy_fixtures.sql
       - type: rls-test
-        ref: planned/cross-workspace-relations-rejected
-    status: PLANNED
+        ref: planned/cross-workspace-relations-rejected-via-rls
+    status: COVERED
+    notes: >
+      Composite FK (workspace_id, parent_id) rejects cross-workspace inserts at PostgreSQL.
+      Same-workspace FK accepted. RLS adversarial coverage remains EP-14-004.
+
+  - id: D-ARCH-040
+    source: CPY-BASE-13
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-003]
+    vertical_slices: []
+    implementation:
+      modules: [shared-kernel, persistence]
+      issue: "#37"
+    verification:
+      - type: unit-test
+        ref: packages/shared-kernel/src/ids.test.ts
+      - type: postgresql-integration
+        ref: packages/persistence/src/tenancy.integration.test.ts
+    status: COVERED
+    notes: >
+      newMaterialId() uses Node crypto.randomUUIDv7. Round-trip stored on tenancy fixtures.
+      Explicitly documented that ID is not authorization.
+
+  - id: D-ARCH-414
+    source: CPY-BASE-13
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-003]
+    vertical_slices: []
+    implementation:
+      modules: [persistence]
+      issue: "#37"
+    verification:
+      - type: unit-test
+        ref: packages/persistence/src/schema/logical-schemas.test.ts
+    status: COVERED
+    notes: >
+      LOGICAL_SCHEMAS constant is the executable final schema map. No premature product DDL.
 
   - id: D-ARCH-041
     source: CPY-BASE-13

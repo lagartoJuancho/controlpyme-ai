@@ -1,6 +1,6 @@
 # @controlpyme/persistence
 
-PostgreSQL 18 persistence foundation for ControlPyme AI (EP-14-003 / #36).
+PostgreSQL 18 persistence foundation for ControlPyme AI (EP-14-003).
 
 ## Stack
 
@@ -18,13 +18,29 @@ pnpm persistence:harness
 
 `check` includes `drizzle-kit check` plus a no-op generate drift gate. `drizzle-kit push` is intentionally **not** a package script (D-ARCH-333).
 
-Harness Compose is standalone (`compose.persistence-harness.yaml`): host port **54329** only; no `container_name: controlpyme-postgres`.
+Harness Compose is standalone (`compose.persistence-harness.yaml`): host port **54329** only; no `container_name: controlpyme-postgres`. The harness also runs tenant-safe constraint integration tests (`PERSISTENCE_INTEGRATION=1`).
+
+## Logical schemas and ownership (D-ARCH-037 / 038 / 039 / 414)
+
+Executable map: `LOGICAL_SCHEMAS` / `PLATFORM_SCHEMAS` in `src/schema/logical-schemas.ts`.
+
+Tenant-owned convention (fixtures prove it; product tables inherit later):
+
+- `workspace_id` **NOT NULL** on every tenant-owned row
+- composite PK `(workspace_id, id)`
+- composite FK including `workspace_id` so PostgreSQL rejects cross-workspace relations
+- tenant-leading indexes for expected access paths
+- UUIDv7 material IDs from `@controlpyme/shared-kernel` (`newMaterialId`); **ID ≠ authorization**
+- `TenantDbContext` / RLS deferred to EP-14-004 (D-ARCH-411)
+
+Technical fixtures `persistence.tenancy_parent` / `persistence.tenancy_child` are **not** product authority.
 
 ## Scope
 
-- Connection client, migration apply, explicit SQL helper, harness probe table.
-- **No** product tables, RLS, Auth, Commands, or financial semantics.
+- Connection client, migration apply, explicit SQL helper, harness probe, tenant-safe key fixtures.
+- **No** product tables, RLS, Auth, Commands, Money semantics, or RDS.
 
 ## Boundaries
 
 Domain and Shared Kernel must not import `@controlpyme/persistence`, `drizzle-orm`, or `pg`.
+Shared Kernel may export ID helpers; persistence may depend on Shared Kernel for IDs only.
