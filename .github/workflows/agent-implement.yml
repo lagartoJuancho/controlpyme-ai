@@ -189,9 +189,9 @@ jobs:
           COMMENTS=$(gh api "repos/${GITHUB_REPOSITORY}/issues/${ISSUE_NUMBER}/comments" \
             --jq '[.[] | {id, author:.user.login, body, created_at}]')
           BODY=$(echo "$ISSUE_JSON" | jq -r .body)
-          EPIC_NUM=$(echo "$BODY" | rg -o 'Epic:[^\n]*#([0-9]+)' -r '$1' | head -1 || true)
+          EPIC_NUM=$(printf '%s\n' "$BODY" | sed -nE 's/^Epic:.*#([0-9]+).*/\1/p' | head -1 || true)
           if [ -z "$EPIC_NUM" ]; then
-            EPIC_NUM=$(echo "$BODY" | rg -o 'Parent[^\n]*#([0-9]+)' -r '$1' | head -1 || true)
+            EPIC_NUM=$(printf '%s\n' "$BODY" | sed -nE 's/^Parent.*#([0-9]+).*/\1/p' | head -1 || true)
           fi
           if [ -n "$EPIC_NUM" ]; then
             EPIC_JSON=$(gh api "repos/${GITHUB_REPOSITORY}/issues/${EPIC_NUM}" \
@@ -250,24 +250,31 @@ jobs:
             AGENT_ORCHESTRATOR_OUTPUT=/tmp/orch/prompt-output.json \
             node ./scripts/agent-orchestrator/cli.mjs render-prompt
           jq -r .prompt /tmp/orch/prompt-output.json > /tmp/orch/prompt.txt
-          # Ensure the real prompt consumed by Cursor contains issue/acceptance/baseline material.
           jq -e '.containsIssueBody == true' /tmp/orch/prompt-output.json >/dev/null
 
       - name: Run Cursor Agent CLI (headless)
         env:
           CURSOR_API_KEY: ${{ secrets.CURSOR_API_KEY }}
           MODE: ${{ inputs.mode }}
-          # Strip Actions default token so Cursor cannot use GitHub write authority.
           GITHUB_TOKEN: ""
           GH_TOKEN: ""
         run: |
           set -euo pipefail
           unset GITHUB_TOKEN GH_TOKEN || true
           BIN="$HOME/.local/cpy-cursor-cli/dist-package/cursor-agent"
-          # Prompt embeds context bundle; no GH_TOKEN/GITHUB_TOKEN and no persisted git credentials.
           "$BIN" -p --force --output-format json --workspace "$GITHUB_WORKSPACE" "$(cat /tmp/orch/prompt.txt)" \
             > /tmp/orch/agent-stdout.json
           node -e "const fs=require('fs');const k=process.env.CURSOR_API_KEY;let t=fs.readFileSync('/tmp/orch/agent-stdout.json','utf8');if(k)t=t.split(k).join('[REDACTED]');fs.writeFileSync('/tmp/orch/agent-stdout.redacted.json',t);"
+
+      - name: Normalize formatting before trusted commit
+        env:
+          GITHUB_TOKEN: ""
+          GH_TOKEN: ""
+        run: |
+          set -euo pipefail
+          unset GITHUB_TOKEN GH_TOKEN CURSOR_API_KEY || true
+          pnpm format:write
+          pnpm format
 
       - name: Commit, push, upsert managed PR
         id: push
@@ -278,7 +285,7 @@ jobs:
           PR_NUMBER: ${{ inputs.pr_number }}
         run: |
           set -euo pipefail
-          # Re-authenticate git for write ONLY after Cursor has finished (persist-credentials was false).
+          # Re-authenticate git for write ONLY after Cursor has finished and formatting is verified.
           gh auth setup-git
           git config user.name "controlpyme-agent"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -351,7 +358,6 @@ jobs:
           BRANCH: ${{ steps.push.outputs.branch }}
         run: |
           set -euo pipefail
-          # GITHUB_TOKEN pushes do not trigger pull_request CI — dispatch exact-ref gates first.
           jq -n \
             --arg branch "$BRANCH" \
             --arg pr_number "$PR_NUMBER" \
@@ -367,7 +373,6 @@ jobs:
             gh workflow run "$wf" --ref "$BRANCH"
           done < <(jq -r '.ci[].workflow' /tmp/orch/dispatch-plan.json)
 
-          # Reviewer waits for exact-head required contexts; do not rely on PR event recursion.
           gh workflow run agent-review.yml \
             -f pr_number="$PR_NUMBER" \
             -f head_sha="$HEAD_SHA"
