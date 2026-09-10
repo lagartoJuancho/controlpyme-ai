@@ -122,11 +122,14 @@ requirements:
       - type: ci-gate
         ref: .github/workflows/staging-deploy.yml
       - type: staging-smoke
-        ref: planned/staging-semantic-replica
-    status: IMPLEMENTED_UNVERIFIED
+        ref: quality/evidence/ep-14-002-staging/smoke.json
+      - type: staging-smoke
+        ref: https://github.com/lagartoJuancho/controlpyme-ai/actions/runs/34402399778
+    status: COVERED
     notes: >
-      Staging IaC and fail-closed OIDC workflows exist for a technical path. No AWS apply/smoke
-      evidence yet. Not COVERED.
+      Technical staging path exercised in AWS 009293460199/sa-east-1: promote #19 digests, smoke
+      (web exact match, /api/health, ALB healthy, ECS api/worker/scheduler stable), Option-D
+      teardown, convergence NO_CHANGES. Evidence under quality/evidence/ep-14-002-staging/.
 
   - id: D-ARCH-314
     source: CPY-BASE-13
@@ -551,10 +554,13 @@ requirements:
         ref: tests/infra/staging-invariants.test.ts
       - type: ci-gate
         ref: infra/staging/ecs.tf
-    status: IMPLEMENTED_UNVERIFIED
+      - type: staging-smoke
+        ref: quality/evidence/ep-14-002-staging/smoke.json
+    status: COVERED
     notes: >
-      ECS Fargate cluster/task definitions/services are defined in staging OpenTofu (runtime gated).
-      No AWS apply evidence yet. Not COVERED.
+      ECS Fargate api/worker/scheduler applied and smoke-stable (desired=running=1,
+      stoppedSinceRuntime=0) on run 34402399778; promote-only #19 digests. Teardown returned to
+      runtime_enabled=false.
 
   - id: D-ARCH-303
     source: CPY-BASE-13
@@ -594,10 +600,13 @@ requirements:
         ref: tests/infra/staging-invariants.test.ts
       - type: ci-gate
         ref: scripts/staging-promote.mjs
+      - type: staging-smoke
+        ref: quality/evidence/ep-14-002-staging/promotion-digests.json
     status: IMPLEMENTED_UNVERIFIED
     notes: >
-      Immutable #19 artifact promotion path is coded (digest-pinned ECS). Live rolling deploy not
-      verified in AWS. Not COVERED.
+      Live promote of immutable #19 archives to ECR (digest-pinned ECS) verified on run
+      34402399778 with promotionAction reuse and no rebuild. Rolling replacement / continuous
+      rolling-update policy was not exercised. Not COVERED until that path is proven.
 
   - id: D-ARCH-311
     source: CPY-BASE-13
@@ -735,11 +744,11 @@ requirements:
       - type: ci-gate
         ref: infra/staging/cloudfront.tf
       - type: staging-smoke
-        ref: planned/s3-cloudfront-alb
-    status: IMPLEMENTED_UNVERIFIED
+        ref: quality/evidence/ep-14-002-staging/smoke.json
+    status: COVERED
     notes: >
-      Private web S3, CloudFront OAC, VPC Origin to internal ALB, and /api/* behavior are defined in
-      staging IaC. No AWS apply/smoke evidence. Not COVERED.
+      Private S3 + CloudFront web exact index match and ALB-backed /api/health verified on run
+      34402399778 (smoke.json).
 
   - id: D-ARCH-348
     source: CPY-BASE-13
@@ -788,10 +797,13 @@ requirements:
         ref: .github/workflows/staging-deploy.yml
       - type: unit-test
         ref: tests/infra/staging-invariants.test.ts
-    status: IMPLEMENTED_UNVERIFIED
+      - type: staging-smoke
+        ref: https://github.com/lagartoJuancho/controlpyme-ai/actions/runs/34402399778
+    status: COVERED
     notes: >
-      Artifact CI plus fail-closed staging OIDC workflows are in-repo. First cloud assumption still
-      gated by CPY_STAGING_ENABLED (not created by this PR). Not COVERED.
+      GitHub Actions OIDC staging deploy assumed ControlPymeGitHubStagingDeployRole and promoted
+      immutable #19 artifacts on run 34402399778. Gate CPY_STAGING_ENABLED reset to false after
+      verification.
 
   - id: D-ARCH-396
     source: CPY-BASE-13
@@ -1116,9 +1128,12 @@ requirements:
         ref: .github/workflows/infra-validate.yml
       - type: unit-test
         ref: tests/infra/staging-invariants.test.ts
-    status: IMPLEMENTED_UNVERIFIED
+      - type: staging-smoke
+        ref: quality/evidence/ep-14-002-staging/convergence.json
+    status: COVERED
     notes: >
-      OpenTofu bootstrap + staging stacks committed with fmt/validate CI. No AWS apply yet.
+      OpenTofu bootstrap + staging stacks applied in AWS; post-teardown convergence NO_CHANGES
+      (detailedExitCode 0) on run 34402399778.
 
   - id: D-ARCH-342
     source: CPY-BASE-13
@@ -1134,9 +1149,11 @@ requirements:
         ref: infra/README.md
       - type: unit-test
         ref: tests/infra/staging-invariants.test.ts
-    status: IMPLEMENTED_UNVERIFIED
+      - type: staging-smoke
+        ref: quality/evidence/ep-14-002-staging/README.md
+    status: COVERED
     notes: >
-      Staging delivery path targets AWS account 009293460199 / sa-east-1. Live account evidence pending.
+      Live staging delivery evidence in AWS account 009293460199 / sa-east-1 (run 34402399778).
 
   - id: D-ARCH-360
     source: CPY-BASE-13
@@ -1154,9 +1171,11 @@ requirements:
         ref: infra/bootstrap/.terraform.lock.hcl
       - type: ci-gate
         ref: .github/workflows/infra-validate.yml
-    status: IMPLEMENTED_UNVERIFIED
+      - type: staging-smoke
+        ref: https://github.com/lagartoJuancho/controlpyme-ai/actions/runs/34402399778
+    status: COVERED
     notes: >
-      OpenTofu 1.10.6 pinned; AWS provider locked. Cloud apply not yet authorized.
+      OpenTofu 1.10.6 applied staging foundation/runtime/teardown in AWS on run 34402399778.
 
   - id: D-ARCH-406
     source: CPY-BASE-13
@@ -1172,7 +1191,13 @@ requirements:
         ref: .github/workflows/staging-deploy.yml
       - type: unit-test
         ref: tests/infra/staging-invariants.test.ts
+      - type: staging-smoke
+        ref: quality/evidence/ep-14-002-staging/smoke.json
+      - type: staging-smoke
+        ref: quality/evidence/ep-14-002-staging/convergence.json
     status: IMPLEMENTED_UNVERIFIED
     notes: >
-      Release-candidate style promotion gates (#19 artifact identity, no rebuild) are encoded for
-      staging deploy. Not exercised against AWS. Not COVERED.
+      Staging technical pre-release path exercised on run 34402399778 (#19 identity promote,
+      smoke PASS, Option-D teardown, convergence NO_CHANGES). Full BASE-13 RC gate still depends
+      on later browser/golden/RLS/migration/performance/integrity/backup and related gates.
+      Not COVERED.
