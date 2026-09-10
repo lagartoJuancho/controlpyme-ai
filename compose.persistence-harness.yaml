@@ -1,0 +1,6 @@
+# Host port override for scripts/persistence-harness.mjs only.
+# Avoids colliding with a developer PostgreSQL already bound to 5432.
+services:
+  postgres:
+    ports:
+      - "54329:5432"

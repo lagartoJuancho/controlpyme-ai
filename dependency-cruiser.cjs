@@ -29,7 +29,7 @@ module.exports = {
         "Legacy @controlpyme/shared is retired. Canonical packages, backend, and the web SPA must not depend on it.",
       severity: "error",
       from: {
-        path: "^(packages/(contracts|shared-kernel|config|observability)|apps/(scheduler|api|worker|web)|backend|tests/architecture/fixtures)/",
+        path: "^(packages/(contracts|shared-kernel|config|observability|persistence)|apps/(scheduler|api|worker|web)|backend|tests/architecture/fixtures)/",
       },
       to: {
         path: "(^packages/shared/|node_modules/@controlpyme/shared|^@controlpyme/shared)",
@@ -149,6 +149,18 @@ module.exports = {
       },
       to: {
         path: "(^packages/config/|node_modules/@controlpyme/config|^@controlpyme/config)",
+      },
+    },
+    {
+      name: "no-shared-kernel-to-persistence",
+      comment:
+        "Shared Kernel must not depend on persistence/ORM. Persistence is a platform adapter.",
+      severity: "error",
+      from: {
+        path: "^packages/shared-kernel/",
+      },
+      to: {
+        path: "(^packages/persistence/|node_modules/@controlpyme/persistence|^@controlpyme/persistence|(^|/)(node_modules/)?(drizzle-orm|pg)(/|$))",
       },
     },
     {

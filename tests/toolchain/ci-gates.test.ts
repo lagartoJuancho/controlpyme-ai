@@ -72,6 +72,10 @@ describe("CI PR gates", () => {
     );
     expect(read(".github/workflows/infra-validate.yml")).not.toMatch(/continue-on-error:/);
     expect(read("quality/pr-gates.yml")).toMatch(/when_real_iac:[\s\S]*status:\s*active/);
+    expect(read("quality/pr-gates.yml")).toMatch(
+      /when_persistence_harness_exists:[\s\S]*status:\s*active/,
+    );
+    expect(read(".github/workflows/ci.yml")).toContain("persistence:harness");
     expect(read(".github/workflows/artifacts.yml")).not.toMatch(/continue-on-error:/);
     expect(read(".github/workflows/artifacts.yml")).not.toMatch(/@v\d+\s*$/m);
   });

@@ -226,10 +226,61 @@ requirements:
     vertical_slices: []
     implementation:
       modules: [persistence]
+      issue: "#36"
     verification:
       - type: postgresql-integration
-        ref: planned/postgresql-authority
-    status: PLANNED
+        ref: scripts/persistence-harness.mjs
+      - type: unit-test
+        ref: tests/persistence/harness.test.ts
+      - type: ci-gate
+        ref: .github/workflows/ci.yml
+    status: COVERED
+    notes: >
+      PostgreSQL is the sole MVP DB authority via @controlpyme/persistence (Drizzle + pg).
+      Harness runs real SQL against PostgreSQL 18. No product modules or parallel ORMs.
+
+  - id: D-ARCH-332
+    source: CPY-BASE-13
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-003]
+    vertical_slices: []
+    implementation:
+      modules: [persistence]
+      issue: "#36"
+    verification:
+      - type: unit-test
+        ref: tests/persistence/harness.test.ts
+      - type: unit-test
+        ref: packages/persistence/src/package.test.ts
+      - type: architecture-test
+        ref: dependency-cruiser.cjs
+    status: COVERED
+    notes: >
+      Drizzle ORM + pg are the persistence stack. Explicit SQL helper is exported. Prisma/TypeORM
+      are rejected by package check. Domain remains forbidden from importing drizzle/pg.
+
+  - id: D-ARCH-333
+    source: CPY-BASE-13
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-003]
+    vertical_slices: []
+    implementation:
+      modules: [persistence]
+      issue: "#36"
+    verification:
+      - type: unit-test
+        ref: tests/persistence/harness.test.ts
+      - type: ci-gate
+        ref: packages/persistence/migrations/0000_harness_probe.sql
+      - type: ci-gate
+        ref: packages/persistence/package.json
+    status: COVERED
+    notes: >
+      Versioned SQL migrations under packages/persistence/migrations with journal. Package scripts
+      expose generate/migrate/check; drizzle-kit push is not wired as ordinary authority.
+      Fresh+upgrade suite remains #40 / D-ARCH-396.
 
   - id: D-ARCH-038
     source: CPY-BASE-13
@@ -694,14 +745,20 @@ requirements:
     vertical_slices: []
     implementation:
       modules: [persistence]
+      issue: "#36"
     verification:
-      - type: migration-test
-        ref: planned/postgresql-18
       - type: compose-smoke
         ref: compose.yaml
       - type: compose-smoke
         ref: scripts/postgres-smoke.mjs
-    status: PLANNED
+      - type: postgresql-integration
+        ref: scripts/persistence-harness.mjs
+      - type: ci-gate
+        ref: .github/workflows/ci.yml
+    status: COVERED
+    notes: >
+      Compose and harness reject non-18 majors. CI Local PostgreSQL 18 job runs smoke +
+      persistence:harness.
 
   - id: D-ARCH-336
     source: CPY-BASE-13
@@ -813,10 +870,14 @@ requirements:
     vertical_slices: []
     implementation:
       modules: [persistence]
+      issue: "#40"
     verification:
       - type: migration-test
         ref: planned/fresh-and-upgrade
     status: PLANNED
+    notes: >
+      #36 delivers migration tooling and a reviewed initial SQL migration. Fresh + upgrade
+      verification suite is owned by #40.
 
   - id: D-ARCH-400
     source: CPY-BASE-13

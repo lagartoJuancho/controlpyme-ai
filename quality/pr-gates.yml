@@ -25,6 +25,12 @@ when_real_iac:
     - iac-validation
   workflow: .github/workflows/infra-validate.yml
 
+when_persistence_harness_exists:
+  status: active
+  gates:
+    - postgresql-persistence-harness
+  workflow: .github/workflows/ci.yml
+
 when_domain_db_exists:
   status: deferred_no_domain_db
   gates:
