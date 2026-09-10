@@ -332,6 +332,9 @@ importers:
 
   packages/persistence:
     dependencies:
+      '@controlpyme/shared-kernel':
+        specifier: workspace:*
+        version: link:../shared-kernel
       drizzle-orm:
         specifier: 0.45.2
         version: 0.45.2(@opentelemetry/api@1.9.0)(@types/pg@8.23.1)(pg@8.23.0)
@@ -363,12 +366,18 @@ importers:
 
   packages/shared-kernel:
     devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 24.13.3
       prettier:
         specifier: 'catalog:'
         version: 3.9.6
       typescript:
         specifier: 'catalog:'
         version: 6.0.3
+      vitest:
+        specifier: 'catalog:'
+        version: 5.0.0(@opentelemetry/api@1.9.0)(@types/node@24.13.3)(@vitest/coverage-v8@5.0.0)(happy-dom@20.14.0)(vite@8.2.2(@types/node@24.13.3)(esbuild@0.28.2)(tsx@4.22.4))
 
 packages:
 

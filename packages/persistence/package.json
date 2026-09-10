@@ -23,6 +23,7 @@
     "check": "tsx src/cli-check.ts && tsx src/cli-migration-drift.ts"
   },
   "dependencies": {
+    "@controlpyme/shared-kernel": "workspace:*",
     "drizzle-orm": "0.45.2",
     "pg": "8.23.0"
   },

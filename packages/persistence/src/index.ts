@@ -19,5 +19,20 @@ export {
   type PersistenceClient,
   type PersistenceConnectionOptions,
 } from "./client.js";
-export { harnessProbe, persistenceSchema } from "./schema/index.js";
+export {
+  harnessProbe,
+  isLogicalSchemaName,
+  isPlatformSchemaName,
+  LOGICAL_SCHEMAS,
+  PLATFORM_SCHEMAS,
+  persistenceSchema,
+  TENANT_OWNED_OWNERSHIP,
+  tenancyChild,
+  tenancyParent,
+  tenantLeadingIndex,
+  tenantOwnedForeignKey,
+  tenantOwnedPrimaryKey,
+  type LogicalSchemaName,
+  type PlatformSchemaName,
+} from "./schema/index.js";
 export { resolveHarnessConnectionString } from "./connection.js";

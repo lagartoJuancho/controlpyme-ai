@@ -110,10 +110,13 @@ describe("negative architecture fixtures", () => {
 });
 
 describe("shared-kernel minimality", () => {
-  it("does not host legacy document, review, extraction or financial rule files", () => {
+  it("only hosts approved minimum primitives (IDs) and forbids financial rule files", () => {
     const kernelSrc = join(repoRoot, "packages/shared-kernel/src");
-    const files = readdirSync(kernelSrc, { recursive: true }).map(String);
-    expect(files).toEqual(["index.ts"]);
+    const files = readdirSync(kernelSrc, { recursive: true })
+      .map(String)
+      .filter((name) => !name.endsWith(".test.ts"))
+      .sort();
+    expect(files).toEqual(["ids.ts", "index.ts"]);
     expect(existsSync(join(repoRoot, "packages/shared-kernel/src/money.ts"))).toBe(false);
     expect(existsSync(join(repoRoot, "packages/shared-kernel/src/workspace-context.ts"))).toBe(
       false,

@@ -46,17 +46,17 @@ try {
     throw new Error(`Expected PostgreSQL 18.x, received ${raw}`);
   }
 
+  const pgEnv = {
+    ...process.env,
+    POSTGRES_HOST: "127.0.0.1",
+    POSTGRES_PORT: hostPort,
+    POSTGRES_DB: "controlpyme",
+    POSTGRES_USER: "controlpyme",
+    POSTGRES_PASSWORD: "controlpyme",
+  };
+
   run("pnpm", ["--filter", "@controlpyme/persistence", "check"]);
-  run("pnpm", ["--filter", "@controlpyme/persistence", "migrate"], {
-    env: {
-      ...process.env,
-      POSTGRES_HOST: "127.0.0.1",
-      POSTGRES_PORT: hostPort,
-      POSTGRES_DB: "controlpyme",
-      POSTGRES_USER: "controlpyme",
-      POSTGRES_PASSWORD: "controlpyme",
-    },
-  });
+  run("pnpm", ["--filter", "@controlpyme/persistence", "migrate"], { env: pgEnv });
 
   const probe = run("docker", [
     "compose",
@@ -79,6 +79,24 @@ try {
   if (!probe.stdout.includes("harness")) {
     throw new Error(`expected harness probe insert, got: ${probe.stdout}`);
   }
+
+  run(
+    "pnpm",
+    [
+      "--filter",
+      "@controlpyme/persistence",
+      "exec",
+      "vitest",
+      "run",
+      "src/tenancy.integration.test.ts",
+    ],
+    {
+      env: {
+        ...pgEnv,
+        PERSISTENCE_INTEGRATION: "1",
+      },
+    },
+  );
 
   console.log("persistence_harness_ok");
 } finally {

@@ -25,17 +25,32 @@ describe("persistence harness foundation", () => {
     expect(pkg.scripts?.check).toContain("cli-migration-drift");
   });
 
-  it("ships a drizzle-kit generated SQL+journal+snapshot chain for harness probe only", () => {
+  it("ships a drizzle-kit generated SQL+journal+snapshot chain for harness + tenancy fixtures", () => {
     const sql = read("packages/persistence/migrations/0000_harness_probe.sql");
     expect(sql).toContain("CREATE SCHEMA");
     expect(sql).toContain("harness_probe");
     expect(sql).not.toMatch(/\b(sales|expenses|treasury|invoices)\b/i);
+    const tenancySql = read("packages/persistence/migrations/0001_tenancy_fixtures.sql");
+    expect(tenancySql).toContain("tenancy_parent");
+    expect(tenancySql).toContain("tenancy_child");
+    expect(tenancySql).toContain("tenancy_child_parent_workspace_fk");
+    expect(tenancySql).not.toMatch(/\b(sales|expenses|treasury|invoices)\b/i);
     const journal = read("packages/persistence/migrations/meta/_journal.json");
     expect(journal).toContain("0000_harness_probe");
+    expect(journal).toContain("0001_tenancy_fixtures");
     const snapshot = JSON.parse(
-      read("packages/persistence/migrations/meta/0000_snapshot.json"),
+      read("packages/persistence/migrations/meta/0001_snapshot.json"),
     ) as { tables: Record<string, unknown> };
-    expect(Object.keys(snapshot.tables)).toEqual(["persistence.harness_probe"]);
+    expect(Object.keys(snapshot.tables).sort()).toEqual([
+      "persistence.harness_probe",
+      "persistence.tenancy_child",
+      "persistence.tenancy_parent",
+    ]);
+  });
+
+  it("runs tenant-safe integration tests inside the persistence harness", () => {
+    expect(read("scripts/persistence-harness.mjs")).toContain("PERSISTENCE_INTEGRATION");
+    expect(read("scripts/persistence-harness.mjs")).toContain("tenancy.integration.test.ts");
   });
 
   it("wires CI and root scripts to a non-empty PostgreSQL harness gate", () => {
