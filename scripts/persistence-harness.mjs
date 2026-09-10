@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 const project = "controlpyme-persistence-harness";
-const composeFiles = ["-f", "compose.yaml", "-f", "compose.persistence-harness.yaml"];
+const composeFiles = ["-f", "compose.persistence-harness.yaml"];
 const hostPort = "54329";
 
 function run(command, args, options = {}) {

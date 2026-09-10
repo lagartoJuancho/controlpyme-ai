@@ -275,11 +275,15 @@ requirements:
       - type: ci-gate
         ref: packages/persistence/migrations/0000_harness_probe.sql
       - type: ci-gate
+        ref: packages/persistence/migrations/meta/0000_snapshot.json
+      - type: ci-gate
+        ref: packages/persistence/src/cli-migration-drift.ts
+      - type: ci-gate
         ref: packages/persistence/package.json
     status: COVERED
     notes: >
-      Versioned SQL migrations under packages/persistence/migrations with journal. Package scripts
-      expose generate/migrate/check; drizzle-kit push is not wired as ordinary authority.
+      Drizzle-kit generated SQL + journal + 0000_snapshot.json for harness_probe. Package check
+      runs drizzle-kit check and a no-op generate drift gate. drizzle-kit push is not wired.
       Fresh+upgrade suite remains #40 / D-ARCH-396.
 
   - id: D-ARCH-038

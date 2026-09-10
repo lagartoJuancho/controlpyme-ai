@@ -1,6 +1,22 @@
-# Host port override for scripts/persistence-harness.mjs only.
-# Avoids colliding with a developer PostgreSQL already bound to 5432.
+# Standalone Compose definition for scripts/persistence-harness.mjs.
+# Intentionally does NOT extend compose.yaml so the harness never publishes
+# developer host port 5432 or reuses container_name: controlpyme-postgres.
 services:
   postgres:
+    image: postgres:18.1-alpine
     ports:
       - "54329:5432"
+    environment:
+      POSTGRES_DB: controlpyme
+      POSTGRES_USER: controlpyme
+      POSTGRES_PASSWORD: controlpyme
+    volumes:
+      - postgres_harness_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U controlpyme -d controlpyme"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+volumes:
+  postgres_harness_data:
