@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { configPackage } from "@controlpyme/config";
 import { contractsPackage } from "@controlpyme/contracts";
 import { observabilityPackage } from "@controlpyme/observability";
+import { persistencePackage } from "@controlpyme/persistence";
 import { sharedKernelPackage } from "@controlpyme/shared-kernel";
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -19,6 +20,7 @@ describe("canonical package public entrypoints", () => {
     ["packages/shared-kernel/package.json", "@controlpyme/shared-kernel", sharedKernelPackage],
     ["packages/config/package.json", "@controlpyme/config", configPackage],
     ["packages/observability/package.json", "@controlpyme/observability", observabilityPackage],
+    ["packages/persistence/package.json", "@controlpyme/persistence", persistencePackage],
   ] as const)("%s exports only the root entrypoint", (manifest, name, imported) => {
     const pkg = readJson(manifest);
     expect(pkg.name).toBe(name);

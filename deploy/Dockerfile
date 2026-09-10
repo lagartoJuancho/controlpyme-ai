@@ -21,6 +21,7 @@ COPY packages/config/package.json packages/config/package.json
 COPY packages/observability/package.json packages/observability/package.json
 COPY packages/contracts/package.json packages/contracts/package.json
 COPY packages/shared-kernel/package.json packages/shared-kernel/package.json
+COPY packages/persistence/package.json packages/persistence/package.json
 RUN pnpm install --frozen-lockfile --ignore-scripts
 
 FROM deps AS compiled
@@ -29,6 +30,9 @@ ENV SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH}
 COPY tsconfig.base.json ./
 COPY packages/config packages/config
 COPY packages/observability packages/observability
+COPY packages/contracts packages/contracts
+COPY packages/shared-kernel packages/shared-kernel
+COPY packages/persistence packages/persistence
 COPY apps/api apps/api
 COPY apps/worker apps/worker
 COPY apps/scheduler apps/scheduler
