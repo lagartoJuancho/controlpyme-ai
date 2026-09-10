@@ -89,6 +89,7 @@ try {
       "vitest",
       "run",
       "src/tenancy.integration.test.ts",
+      "src/money.integration.test.ts",
     ],
     {
       env: {

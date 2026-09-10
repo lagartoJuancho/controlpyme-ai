@@ -18,7 +18,7 @@ pnpm persistence:harness
 
 `check` includes `drizzle-kit check` plus a no-op generate drift gate. `drizzle-kit push` is intentionally **not** a package script (D-ARCH-333).
 
-Harness Compose is standalone (`compose.persistence-harness.yaml`): host port **54329** only; no `container_name: controlpyme-postgres`. The harness also runs tenant-safe constraint integration tests (`PERSISTENCE_INTEGRATION=1`).
+Harness Compose is standalone (`compose.persistence-harness.yaml`): host port **54329** only; no `container_name: controlpyme-postgres`. The harness also runs tenant-safe constraint and Money/rate exact-persistence integration tests (`PERSISTENCE_INTEGRATION=1`).
 
 ## Logical schemas and ownership (D-ARCH-037 / 038 / 039 / 414)
 
@@ -33,14 +33,24 @@ Tenant-owned convention (fixtures prove it; product tables inherit later):
 - UUIDv7 material IDs from `@controlpyme/shared-kernel` (`newMaterialId`); **ID ≠ authorization**
 - `TenantDbContext` / RLS deferred to EP-14-004 (D-ARCH-411)
 
-Technical fixtures `persistence.tenancy_parent` / `persistence.tenancy_child` are **not** product authority.
+Technical fixtures `persistence.tenancy_parent` / `persistence.tenancy_child` / `persistence.money_rate_probe` are **not** product authority.
+
+## Money / rate persistence primitives (D-ARCH-041 / 042 / 334 / 335)
+
+Neutral helpers in `src/schema/money-columns.ts`:
+
+- `amount_minor BIGINT` with Drizzle `{ mode: "bigint" }`
+- `currency CHAR(3)` **NOT NULL**, no default
+- rates as unconstrained `NUMERIC` with `{ mode: "string" }` (exact decimal; no float authority)
+
+Domain Money/ExactRate types live in `@controlpyme/shared-kernel`. This package only adapts physical persistence.
 
 ## Scope
 
-- Connection client, migration apply, explicit SQL helper, harness probe, tenant-safe key fixtures.
-- **No** product tables, RLS, Auth, Commands, Money semantics, or RDS.
+- Connection client, migration apply, explicit SQL helper, harness probe, tenant-safe key fixtures, Money/rate column helpers + probe.
+- **No** product tables, RLS, Auth, Commands, tax/commission business rules, or RDS.
 
 ## Boundaries
 
 Domain and Shared Kernel must not import `@controlpyme/persistence`, `drizzle-orm`, or `pg`.
-Shared Kernel may export ID helpers; persistence may depend on Shared Kernel for IDs only.
+Shared Kernel may export ID and Money/rate primitives; persistence may depend on Shared Kernel for those types/helpers.
