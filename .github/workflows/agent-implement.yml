@@ -62,6 +62,8 @@ jobs:
         with:
           ref: develop
           fetch-depth: 0
+          # Do not leave GITHUB_TOKEN in .git/config for Cursor to harvest.
+          persist-credentials: false
 
       - name: Setup Node.js 24 LTS
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -164,7 +166,9 @@ jobs:
               exit 1
             fi
             BRANCH=$(gh pr view "$PR_NUMBER" --json headRefName --jq .headRefName)
-            git fetch origin "$BRANCH"
+            # Ephemeral read auth via -c (does not persist credentials into .git/config).
+            AUTH_HEADER="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')"
+            git -c "http.https://github.com/.extraheader=${AUTH_HEADER}" fetch origin "$BRANCH"
             git checkout "$BRANCH"
           else
             git checkout -B "$BRANCH"
@@ -253,10 +257,14 @@ jobs:
         env:
           CURSOR_API_KEY: ${{ secrets.CURSOR_API_KEY }}
           MODE: ${{ inputs.mode }}
+          # Strip Actions default token so Cursor cannot use GitHub write authority.
+          GITHUB_TOKEN: ""
+          GH_TOKEN: ""
         run: |
           set -euo pipefail
+          unset GITHUB_TOKEN GH_TOKEN || true
           BIN="$HOME/.local/cpy-cursor-cli/dist-package/cursor-agent"
-          # Prompt already embeds context bundle; GH_TOKEN is intentionally absent from this env.
+          # Prompt embeds context bundle; no GH_TOKEN/GITHUB_TOKEN and no persisted git credentials.
           "$BIN" -p --force --output-format json --workspace "$GITHUB_WORKSPACE" "$(cat /tmp/orch/prompt.txt)" \
             > /tmp/orch/agent-stdout.json
           node -e "const fs=require('fs');const k=process.env.CURSOR_API_KEY;let t=fs.readFileSync('/tmp/orch/agent-stdout.json','utf8');if(k)t=t.split(k).join('[REDACTED]');fs.writeFileSync('/tmp/orch/agent-stdout.redacted.json',t);"
@@ -270,6 +278,8 @@ jobs:
           PR_NUMBER: ${{ inputs.pr_number }}
         run: |
           set -euo pipefail
+          # Re-authenticate git for write ONLY after Cursor has finished (persist-credentials was false).
+          gh auth setup-git
           git config user.name "controlpyme-agent"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           if [ -n "$(git status --porcelain)" ]; then

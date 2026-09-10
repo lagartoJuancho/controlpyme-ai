@@ -63,7 +63,7 @@ Before Cursor runs, trusted orchestration (with `GH_TOKEN`) builds a **data-only
 - Implement/remediate: issue body, relevant comments/contracts, parent Epic when resolvable, baseline IDs
 - Review: the above plus PR body, diff vs `develop`, and exact-HEAD checks summary
 
-The bundle is injected into the real Cursor prompt (and written under `/tmp/orch/context-bundle.json`). **`GH_TOKEN` is never passed into the Cursor process env.** `CURSOR_API_KEY` remains only on the trusted `cursor-agent` invocation.
+The bundle is injected into the real Cursor prompt (and written under `/tmp/orch/context-bundle.json`). **`GH_TOKEN` / `GITHUB_TOKEN` are never passed into the Cursor process env**, and checkouts use `persist-credentials: false` so the token is not left in `.git/config`. `CURSOR_API_KEY` remains only on the trusted `cursor-agent` invocation.
 
 ## Reviewer secret boundary
 
@@ -71,6 +71,19 @@ The bundle is injected into the real Cursor prompt (and written under `/tmp/orch
 - PR HEAD is checked out to a **separate data worktree**; never run its package lifecycle / helper scripts while `CURSOR_API_KEY` is present.
 - The secret is exposed only to the pinned trusted `cursor-agent` reviewer process (ask mode, workspace = PR data tree).
 - After the agent returns, `CURSOR_API_KEY` is unset before further orchestration parsing.
+
+## Git credential boundary (no persisted token for Cursor)
+
+`actions/checkout` defaults to persisting `GITHUB_TOKEN` in `.git/config`. That is a credential channel even when `GH_TOKEN` is absent from the Cursor process env.
+
+Invariant for all agent workflows (`agent-implement`, `agent-review`, `agent-merge`, `agent-continue`):
+
+1. Every `actions/checkout` sets **`persist-credentials: false`**.
+2. Cursor steps unset / blank `GITHUB_TOKEN` and `GH_TOKEN` so the agent cannot use Actions default token env or harvested git credentials.
+3. **Implementer** re-authenticates git for write **only after** Cursor finishes, inside the commit/push step (`gh auth setup-git` with step-scoped `GH_TOKEN`), then push/PR upsert.
+4. **Reviewer** never needs persisted git credentials; later GitHub mutations use step-scoped `GH_TOKEN` only in those orchestration steps.
+
+"No `GH_TOKEN` to Cursor" therefore means: no token in Cursor env **and** no token left in checkout git config.
 
 ## Exact-head Independent Review
 

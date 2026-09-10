@@ -45,6 +45,9 @@ import {
 import {
   assertNoUntrustedExecutionWithSecret,
   assertReviewerTrustBoundary,
+  assertCheckoutsDisablePersistedCredentials,
+  assertImplementWriteAuthAfterCursor,
+  AGENT_WORKFLOW_FILES,
   envForUntrustedPrScripts,
 } from "../../scripts/agent-orchestrator/trust-boundary.mjs";
 import {
@@ -648,10 +651,12 @@ describe("trusted context bundle in real Cursor prompts", () => {
     const review = readFileSync(join(repoRoot, ".github/workflows/agent-review.yml"), "utf8");
     expect(implement).toContain("build-context-bundle");
     expect(implement).toContain("containsIssueBody");
-    expect(implement).toContain("GH_TOKEN is intentionally absent");
+    expect(implement).toContain("no GH_TOKEN/GITHUB_TOKEN and no persisted git credentials");
+    expect(implement).toContain("persist-credentials: false");
     expect(review).toContain("build trusted review context bundle");
     expect(review).toContain("containsIssueBody");
     expect(review).toContain("GH_TOKEN intentionally absent");
+    expect(review).toContain("persist-credentials: false");
     // Cursor steps must not receive GH_TOKEN in their env block.
     expect(implement).not.toMatch(
       /Run Cursor Agent CLI[\s\S]{0,400}GH_TOKEN:\s*\$\{\{\s*secrets\.GITHUB_TOKEN/,
@@ -710,6 +715,67 @@ describe("reviewer trust boundary", () => {
     expect(review).toContain('--workspace "$PR_HEAD_PATH"');
     expect(review).toContain("unset CURSOR_API_KEY");
     expect(review).toContain("Assert trust boundary");
+  });
+
+  it("fails when a pre-agent checkout omits persist-credentials: false", () => {
+    const bad = `
+jobs:
+  x:
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: develop
+`;
+    expect(() => assertCheckoutsDisablePersistedCredentials(bad, "bad.yml")).toThrow(
+      /persist-credentials: false/,
+    );
+
+    const good = `
+jobs:
+  x:
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: develop
+          persist-credentials: false
+`;
+    expect(assertCheckoutsDisablePersistedCredentials(good, "good.yml").checkoutCount).toBe(1);
+
+    for (const file of AGENT_WORKFLOW_FILES) {
+      const yaml = readFileSync(join(repoRoot, file), "utf8");
+      expect(assertCheckoutsDisablePersistedCredentials(yaml, file).ok).toBe(true);
+    }
+  });
+
+  it("requires implementer write auth only after Cursor (gh auth setup-git in push step)", () => {
+    const implement = readFileSync(join(repoRoot, ".github/workflows/agent-implement.yml"), "utf8");
+    expect(assertImplementWriteAuthAfterCursor(implement).ok).toBe(true);
+    expect(implement).toContain("gh auth setup-git");
+    expect(implement).toMatch(
+      /Run Cursor Agent CLI[\s\S]*GITHUB_TOKEN:\s*""[\s\S]*Commit, push, upsert managed PR[\s\S]*gh auth setup-git/,
+    );
+
+    const inverted = `
+      - name: Commit, push, upsert managed PR
+        run: |
+          gh auth setup-git
+          git push
+      - name: Run Cursor Agent CLI
+        env:
+          GITHUB_TOKEN: ""
+        run: cursor-agent
+`;
+    expect(() => assertImplementWriteAuthAfterCursor(inverted)).toThrow(/must precede/);
+
+    const missingAuth = `
+      - name: Run Cursor Agent CLI
+        env:
+          GITHUB_TOKEN: ""
+        run: unset GITHUB_TOKEN; cursor-agent
+      - name: Commit, push, upsert managed PR
+        run: git push
+`;
+    expect(() => assertImplementWriteAuthAfterCursor(missingAuth)).toThrow(/gh auth setup-git/);
   });
 });
 

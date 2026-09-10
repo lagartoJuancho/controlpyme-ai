@@ -89,6 +89,8 @@ jobs:
           ref: develop
           fetch-depth: 0
           path: trusted
+          # Reviewer must not inherit persisted GITHUB_TOKEN in .git/config.
+          persist-credentials: false
 
       - name: Checkout PR HEAD as data-only worktree (no install/lifecycle)
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
@@ -96,6 +98,7 @@ jobs:
           ref: ${{ steps.target.outputs.head_sha }}
           fetch-depth: 0
           path: pr-head
+          persist-credentials: false
 
       - name: Setup Node.js 24 LTS
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -269,9 +272,13 @@ jobs:
           PR_NUMBER: ${{ steps.target.outputs.pr_number }}
           ISSUE_NUMBER: ${{ steps.issue.outputs.issue_number }}
           PR_HEAD_PATH: ${{ github.workspace }}/pr-head
+          GITHUB_TOKEN: ""
+          GH_TOKEN: ""
         run: |
           set -euo pipefail
+          unset GITHUB_TOKEN GH_TOKEN || true
           # GH_TOKEN intentionally absent — Cursor consumes the trusted context bundle only.
+          # Checkouts used persist-credentials: false (no token in .git/config).
           jq -n \
             --arg kind review \
             --arg head_sha "$HEAD_SHA" \
