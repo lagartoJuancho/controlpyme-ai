@@ -17,6 +17,7 @@ export default defineConfig({
       "tests/artifacts/**/*.test.ts",
       "tests/infra/**/*.test.ts",
       "tests/persistence/**/*.test.ts",
+      "tests/agent-orchestrator/**/*.test.ts",
     ],
     exclude: ["tests/coverage/fixtures/**"],
   },

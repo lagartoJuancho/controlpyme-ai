@@ -1,0 +1,170 @@
+name: Agent Exact-Head Merge
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: PR number to evaluate for exact-head merge
+        required: true
+        type: string
+  # Optional compatibility only — chaining MUST use workflow_dispatch after review PASS.
+  check_run:
+    types: [completed]
+
+permissions:
+  contents: write
+  pull-requests: write
+  checks: read
+  issues: write
+  actions: write
+
+concurrency:
+  group: agent-merge-${{ inputs.pr_number || github.event.check_run.pull_requests[0].number || 'none' }}
+  cancel-in-progress: false
+
+jobs:
+  merge:
+    name: Exact-head auto-merge
+    runs-on: ubuntu-latest
+    # Primary path is workflow_dispatch from reviewer. check_run is ignored for chaining.
+    if: github.event_name == 'workflow_dispatch'
+    env:
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+      CPY_AGENT_AUTOMATION_ENABLED: ${{ vars.CPY_AGENT_AUTOMATION_ENABLED }}
+
+    steps:
+      - name: Fail closed unless automation enabled
+        run: |
+          if [ "${CPY_AGENT_AUTOMATION_ENABLED}" != "true" ]; then
+            echo "AUTOMATION_DISABLED"
+            exit 1
+          fi
+
+      - name: Checkout develop (trusted orchestration)
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: develop
+          persist-credentials: false
+
+      - name: Setup Node.js 24 LTS
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Install JS/TS dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Resolve PR number
+        id: pr
+        run: echo "number=${{ inputs.pr_number }}" >> "$GITHUB_OUTPUT"
+
+      - name: Evaluate exact-head merge gate
+        id: gate
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/orch
+          PR_JSON=$(gh pr view "$PR_NUMBER" --json number,state,isDraft,mergeable,headRefName,headRefOid,labels,body)
+          HEAD=$(echo "$PR_JSON" | jq -r .headRefOid)
+          LABELS=$(echo "$PR_JSON" | jq '[.labels[].name]')
+          BODY=$(echo "$PR_JSON" | jq -r .body)
+          ISSUE=$(echo "$BODY" | rg -o 'Closes #[0-9]+' | head -1 | rg -o '[0-9]+' || true)
+          ISSUE_OPEN=true
+          if [ -n "$ISSUE" ]; then
+            IST=$(gh api "repos/${GITHUB_REPOSITORY}/issues/${ISSUE}" --jq .state)
+            if [ "$IST" != "open" ]; then ISSUE_OPEN=false; fi
+          fi
+
+          gh api "repos/${GITHUB_REPOSITORY}/commits/${HEAD}/check-runs" --paginate \
+            --jq '[.check_runs[] | {name, headSha:.head_sha, conclusion, status}]' \
+            > /tmp/orch/checks.json
+
+          DECISION=false
+          BLOCKED=false
+          echo "$LABELS" | jq -e 'index("automation:decision-required")' >/dev/null && DECISION=true || true
+          echo "$LABELS" | jq -e 'index("automation:automation-blocked")' >/dev/null && BLOCKED=true || true
+
+          echo "$(jq -n --argjson labels "$LABELS" '{labels:$labels}')" > /tmp/orch/labels-only.json
+          ATTEMPT_COUNT=$(node --input-type=module -e "
+            import { readFileSync } from 'node:fs';
+            import { remediationAttemptsFromLabels } from './scripts/agent-orchestrator/remediation.mjs';
+            const labels = JSON.parse(readFileSync('/tmp/orch/labels-only.json','utf8')).labels;
+            process.stdout.write(String(remediationAttemptsFromLabels(labels)));
+          ")
+
+          IR=$(jq '[.[] | select(.name=="Independent Review" and .headSha=="'"$HEAD"'" and .conclusion=="success")] | .[0] // null' /tmp/orch/checks.json)
+          if [ "$IR" = "null" ]; then
+            IND='null'
+          else
+            IND=$(jq -n --arg sha "$HEAD" '{headSha:$sha, disposition:"PASS"}')
+          fi
+
+          jq -n \
+            --argjson pr "$(echo "$PR_JSON" | jq '{state:(.state|ascii_upcase), draft:.isDraft, mergeable:(.mergeable=="MERGEABLE"), headRefName, headSha:.headRefOid, labels:[.labels[].name]}')" \
+            --slurpfile checks /tmp/orch/checks.json \
+            --argjson independentReview "${IND}" \
+            --argjson remediationAttempts "$ATTEMPT_COUNT" \
+            --argjson issueOpen "$ISSUE_OPEN" \
+            --argjson decisionRequired "$DECISION" \
+            --argjson automationBlocked "$BLOCKED" \
+            --arg liveHeadSha "$HEAD" \
+            '{
+              pr:$pr,
+              checkRuns:$checks[0],
+              independentReview:$independentReview,
+              remediationAttempts:$remediationAttempts,
+              issueOpen:$issueOpen,
+              decisionRequired:$decisionRequired,
+              automationBlocked:$automationBlocked,
+              liveHeadSha:$liveHeadSha
+            }' > /tmp/orch/merge-input.json
+
+          AGENT_ORCHESTRATOR_INPUT=/tmp/orch/merge-input.json \
+            AGENT_ORCHESTRATOR_OUTPUT=/tmp/orch/merge-output.json \
+            node ./scripts/agent-orchestrator/cli.mjs merge-gate
+
+          echo "ok=$(jq -r .ok /tmp/orch/merge-output.json)" >> "$GITHUB_OUTPUT"
+          echo "head=$(jq -r '.headSha // empty' /tmp/orch/merge-output.json)" >> "$GITHUB_OUTPUT"
+          echo "issue=${ISSUE}" >> "$GITHUB_OUTPUT"
+          cat /tmp/orch/merge-output.json >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Merge with SHA guard and explicitly dispatch continue
+        if: steps.gate.outputs.ok == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ steps.pr.outputs.number }}
+          EXPECTED_SHA: ${{ steps.gate.outputs.head }}
+        run: |
+          set -euo pipefail
+          LIVE=$(gh pr view "$PR_NUMBER" --json headRefOid --jq .headRefOid)
+          if [ "$LIVE" != "$EXPECTED_SHA" ]; then
+            echo "HEAD_DRIFT: verified=${EXPECTED_SHA} live=${LIVE}"
+            exit 1
+          fi
+          gh pr merge "$PR_NUMBER" --merge --match-head-commit "$EXPECTED_SHA"
+          MERGED=$(gh pr view "$PR_NUMBER" --json mergeCommit --jq .mergeCommit.oid)
+          echo "merge_sha=${MERGED}" >> "$GITHUB_STEP_SUMMARY"
+          echo "exact_head_merged=${EXPECTED_SHA}" >> "$GITHUB_STEP_SUMMARY"
+          echo "chain=explicit_workflow_dispatch" >> "$GITHUB_STEP_SUMMARY"
+
+          jq -n \
+            --arg kind merge \
+            --argjson pr "$PR_NUMBER" \
+            --arg mergeSha "$MERGED" \
+            --arg headSha "$EXPECTED_SHA" \
+            --arg runId "$GITHUB_RUN_ID" \
+            '{kind:$kind,pr:($pr|tonumber),mergeSha:$mergeSha,exactHead:$headSha,mergeRunId:$runId,cursorApiKeyPresent:true,chain:"explicit_workflow_dispatch"}' \
+            > /tmp/orch/evidence.json
+          AGENT_ORCHESTRATOR_INPUT=/tmp/orch/evidence.json \
+            AGENT_ORCHESTRATOR_OUTPUT=/tmp/orch/evidence-out.json \
+            node ./scripts/agent-orchestrator/cli.mjs evidence
+          gh pr comment "$PR_NUMBER" --body "$(jq -r .body /tmp/orch/evidence-out.json)"
+
+          # Do not rely on pull_request closed from GITHUB_TOKEN merge — dispatch explicitly.
+          gh workflow run agent-continue.yml -f reason=post-merge
+          echo "dispatched_continue=true" >> "$GITHUB_STEP_SUMMARY"

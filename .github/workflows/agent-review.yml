@@ -1,0 +1,398 @@
+name: Agent Independent Review
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Managed agent PR number to review
+        required: true
+        type: string
+      head_sha:
+        description: Exact HEAD SHA to review (required for exact-head binding)
+        required: true
+        type: string
+  # Optional compatibility only — chaining MUST use workflow_dispatch (GITHUB_TOKEN suppresses PR events).
+  pull_request:
+    types: [opened, reopened, synchronize]
+    branches: [develop]
+
+permissions:
+  contents: read
+  pull-requests: write
+  checks: write
+  issues: write
+  actions: write
+
+concurrency:
+  group: agent-review-${{ inputs.pr_number || github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  independent-review:
+    name: Independent Review
+    if: >
+      github.event_name == 'workflow_dispatch' ||
+      startsWith(github.head_ref, 'agent/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+      CPY_AGENT_AUTOMATION_ENABLED: ${{ vars.CPY_AGENT_AUTOMATION_ENABLED }}
+      CURSOR_API_KEY_PRESENT: ${{ secrets.CURSOR_API_KEY != '' }}
+      TRUSTED_REF: develop
+      PR_DATA_DIR: /tmp/cpy-pr-head
+
+    steps:
+      - name: Fail closed unless automation enabled
+        run: |
+          if [ "${CPY_AGENT_AUTOMATION_ENABLED}" != "true" ]; then
+            echo "AUTOMATION_DISABLED — Independent Review not executed"
+            exit 1
+          fi
+          if [ "${CURSOR_API_KEY_PRESENT}" != "true" ]; then
+            echo "CURSOR_API_KEY missing (existence=false)"
+            exit 1
+          fi
+
+      - name: Resolve PR number and exact HEAD
+        id: target
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            PR="${{ inputs.pr_number }}"
+            HEAD="${{ inputs.head_sha }}"
+          else
+            PR="${{ github.event.pull_request.number }}"
+            HEAD="${{ github.event.pull_request.head.sha }}"
+          fi
+          LIVE=$(gh pr view "$PR" --json headRefOid,headRefName,labels --jq '{sha:.headRefOid,ref:.headRefName,labels:[.labels[].name]}')
+          LIVE_SHA=$(echo "$LIVE" | jq -r .sha)
+          REF=$(echo "$LIVE" | jq -r .ref)
+          if [[ "$REF" != agent/* ]]; then
+            echo "PR_NOT_AGENT_BRANCH: ${REF}"
+            exit 1
+          fi
+          echo "$LIVE" | jq -e '(.labels|index("automation:managed")) != null' >/dev/null
+          if [ "$HEAD" != "$LIVE_SHA" ]; then
+            echo "HEAD_DRIFT_AT_START: requested=${HEAD} live=${LIVE_SHA}"
+            exit 1
+          fi
+          echo "pr_number=${PR}" >> "$GITHUB_OUTPUT"
+          echo "head_sha=${HEAD}" >> "$GITHUB_OUTPUT"
+          echo "head_ref=${REF}" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout trusted orchestrator code from develop
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: develop
+          fetch-depth: 0
+          path: trusted
+          # Reviewer must not inherit persisted GITHUB_TOKEN in .git/config.
+          persist-credentials: false
+
+      - name: Checkout PR HEAD as data-only worktree (no install/lifecycle)
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: ${{ steps.target.outputs.head_sha }}
+          fetch-depth: 0
+          path: pr-head
+          persist-credentials: false
+
+      - name: Setup Node.js 24 LTS
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Install dependencies from trusted develop only
+        working-directory: trusted
+        # Intentionally no CURSOR_API_KEY here — package lifecycle must not see the secret.
+        run: pnpm install --frozen-lockfile
+
+      - name: Assert trust boundary (trusted ≠ PR HEAD; no secret during PR scripts)
+        working-directory: trusted
+        env:
+          # Presence boolean only for this assertion step.
+          CURSOR_API_KEY_PRESENT: ${{ secrets.CURSOR_API_KEY != '' }}
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import {
+            assertReviewerTrustBoundary,
+            assertNoUntrustedExecutionWithSecret,
+            envForUntrustedPrScripts,
+          } from "./scripts/agent-orchestrator/trust-boundary.mjs";
+
+          const trusted = `${process.env.GITHUB_WORKSPACE}/trusted`;
+          const prHead = `${process.env.GITHUB_WORKSPACE}/pr-head`;
+          assertReviewerTrustBoundary({
+            trustedCheckoutPath: trusted,
+            prHeadCheckoutPath: prHead,
+            commandCwd: process.cwd(),
+            env: process.env,
+          });
+          // Simulate forbidden pattern: PR-HEAD pnpm with secret must throw.
+          let threw = false;
+          try {
+            assertNoUntrustedExecutionWithSecret(["pnpm install --frozen-lockfile"], {
+              cwd: prHead,
+              prHeadCheckoutPath: prHead,
+              env: { CURSOR_API_KEY: "dummy-for-assertion-only" },
+            });
+          } catch {
+            threw = true;
+          }
+          if (!threw) {
+            throw new Error("expected PR-HEAD+secret install to be rejected");
+          }
+          const scrubbed = envForUntrustedPrScripts({ CURSOR_API_KEY: "x", PATH: "/usr/bin" });
+          if ("CURSOR_API_KEY" in scrubbed) {
+            throw new Error("envForUntrustedPrScripts must strip CURSOR_API_KEY");
+          }
+          console.log(JSON.stringify({ trust_boundary_ok: true, cursorApiKeyPresent: process.env.CURSOR_API_KEY_PRESENT === "true" }));
+          NODE
+
+      - name: Create in-progress Independent Review check
+        id: check
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HEAD_SHA: ${{ steps.target.outputs.head_sha }}
+        run: |
+          set -euo pipefail
+          CHECK_ID=$(gh api -X POST "repos/${GITHUB_REPOSITORY}/check-runs" \
+            -f name='Independent Review' \
+            -f head_sha="$HEAD_SHA" \
+            -f status=in_progress \
+            -f started_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --jq .id)
+          echo "check_id=${CHECK_ID}" >> "$GITHUB_OUTPUT"
+
+      - name: Wait for required CI checks on exact HEAD (except Independent Review)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HEAD_SHA: ${{ steps.target.outputs.head_sha }}
+        working-directory: trusted
+        run: |
+          set -euo pipefail
+          REQUIRED=$(node --input-type=module -e "import { loadOrchestrationManifest } from './scripts/agent-orchestrator/manifest.mjs'; console.log(loadOrchestrationManifest().required_status_contexts.filter(c=>c!=='Independent Review').join('\n'));")
+          for i in $(seq 1 60); do
+            gh api "repos/${GITHUB_REPOSITORY}/commits/${HEAD_SHA}/check-runs" --paginate \
+              --jq '[.check_runs[] | {name, head_sha, status, conclusion}]' > /tmp/checks.json
+            OK=1
+            while IFS= read -r name; do
+              [ -z "$name" ] && continue
+              HIT=$(jq -r --arg n "$name" --arg h "$HEAD_SHA" \
+                '[.[] | select(.name==$n and .head_sha==$h and .status=="completed" and .conclusion=="success")] | length' /tmp/checks.json)
+              if [ "$HIT" = "0" ]; then OK=0; fi
+            done <<< "$REQUIRED"
+            if [ "$OK" = "1" ]; then
+              echo "required_ci_green=true"
+              exit 0
+            fi
+            echo "waiting for required CI on ${HEAD_SHA} (attempt ${i})"
+            sleep 20
+          done
+          echo "Timed out waiting for required CI checks on ${HEAD_SHA}"
+          exit 1
+
+      - name: Install pinned Cursor Agent CLI from trusted develop contract
+        working-directory: trusted
+        run: |
+          set -euo pipefail
+          URL=$(node ./scripts/agent-orchestrator/cli.mjs cursor-contract | jq -r .url)
+          mkdir -p "$HOME/.local/cpy-cursor-cli"
+          curl -fsSL "$URL" -o "$HOME/.local/cpy-cursor-cli/agent-cli-package.tar.gz"
+          tar -xzf "$HOME/.local/cpy-cursor-cli/agent-cli-package.tar.gz" -C "$HOME/.local/cpy-cursor-cli"
+          test -x "$HOME/.local/cpy-cursor-cli/dist-package/cursor-agent"
+
+      - name: Resolve linked issue and build trusted review context bundle
+        id: issue
+        working-directory: trusted
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ steps.target.outputs.pr_number }}
+          HEAD_SHA: ${{ steps.target.outputs.head_sha }}
+          PR_HEAD_PATH: ${{ github.workspace }}/pr-head
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/orch
+          PR_META=$(gh pr view "$PR_NUMBER" --json body,title)
+          PR_BODY=$(echo "$PR_META" | jq -r .body)
+          PR_TITLE=$(echo "$PR_META" | jq -r .title)
+          ISSUE=$(echo "$PR_BODY" | rg -o 'Closes #[0-9]+' | head -1 | rg -o '[0-9]+' || true)
+          if [ -z "$ISSUE" ]; then
+            ISSUE=$(echo "$PR_BODY" | rg -o '#[0-9]+' | head -1 | rg -o '[0-9]+' || true)
+          fi
+          ISSUE=${ISSUE:-0}
+          echo "issue_number=${ISSUE}" >> "$GITHUB_OUTPUT"
+
+          ISSUE_JSON='{"number":0,"title":"","body":"","state":""}'
+          COMMENTS='[]'
+          EPIC_JSON='null'
+          if [ "$ISSUE" != "0" ]; then
+            ISSUE_JSON=$(gh api "repos/${GITHUB_REPOSITORY}/issues/${ISSUE}" --jq '{number, title, body, state}')
+            COMMENTS=$(gh api "repos/${GITHUB_REPOSITORY}/issues/${ISSUE}/comments" --jq '[.[] | {id, author:.user.login, body, created_at}]')
+            IBODY=$(echo "$ISSUE_JSON" | jq -r .body)
+            EPIC_NUM=$(echo "$IBODY" | rg -o 'Epic:[^\n]*#([0-9]+)' -r '$1' | head -1 || true)
+            if [ -n "$EPIC_NUM" ]; then
+              EPIC_JSON=$(gh api "repos/${GITHUB_REPOSITORY}/issues/${EPIC_NUM}" --jq '{number, title, body}')
+            fi
+          fi
+
+          git -C "$PR_HEAD_PATH" fetch origin develop --depth=1 >/dev/null 2>&1 || true
+          DIFF=$(git -C "$PR_HEAD_PATH" diff origin/develop...HEAD 2>/dev/null || true)
+          printf '%s' "$DIFF" > /tmp/orch/pr.diff
+          gh api "repos/${GITHUB_REPOSITORY}/commits/${HEAD_SHA}/check-runs" --paginate \
+            --jq '[.check_runs[] | {name, status, conclusion}]' > /tmp/orch/checks-summary.json
+
+          jq -n \
+            --arg kind review \
+            --argjson issue "$ISSUE_JSON" \
+            --argjson comments "$COMMENTS" \
+            --argjson parentEpic "$EPIC_JSON" \
+            --argjson pr "$(jq -n --argjson n "$PR_NUMBER" --arg title "$PR_TITLE" --arg body "$PR_BODY" --arg head "$HEAD_SHA" '{number:($n|tonumber), title:$title, body:$body, head_sha:$head, base:"develop"}')" \
+            --rawfile diff /tmp/orch/pr.diff \
+            --slurpfile checks /tmp/orch/checks-summary.json \
+            --arg output_path /tmp/orch/context-bundle.json \
+            '{kind:$kind, issue:$issue, comments:$comments, parentEpic:$parentEpic, pr:$pr, diff:$diff, checksSummary:$checks[0], output_path:$output_path}' \
+            > /tmp/orch/bundle-input.json
+          AGENT_ORCHESTRATOR_INPUT=/tmp/orch/bundle-input.json \
+            AGENT_ORCHESTRATOR_OUTPUT=/tmp/orch/bundle-output.json \
+            node ./scripts/agent-orchestrator/cli.mjs build-context-bundle
+
+      - name: Run fresh Independent Review (secret only for trusted cursor-agent)
+        working-directory: trusted
+        env:
+          CURSOR_API_KEY: ${{ secrets.CURSOR_API_KEY }}
+          HEAD_SHA: ${{ steps.target.outputs.head_sha }}
+          PR_NUMBER: ${{ steps.target.outputs.pr_number }}
+          ISSUE_NUMBER: ${{ steps.issue.outputs.issue_number }}
+          PR_HEAD_PATH: ${{ github.workspace }}/pr-head
+          GITHUB_TOKEN: ""
+          GH_TOKEN: ""
+        run: |
+          set -euo pipefail
+          unset GITHUB_TOKEN GH_TOKEN || true
+          # GH_TOKEN intentionally absent — Cursor consumes the trusted context bundle only.
+          # Checkouts used persist-credentials: false (no token in .git/config).
+          jq -n \
+            --arg kind review \
+            --arg head_sha "$HEAD_SHA" \
+            --slurpfile bundleOut /tmp/orch/bundle-output.json \
+            --slurpfile bundle /tmp/orch/context-bundle.json \
+            '{kind:$kind, bundle:$bundle[0], bundle_path:$bundleOut[0].path, vars:($bundleOut[0].promptVars + {head_sha:$head_sha})}' \
+            > /tmp/orch/prompt-input.json
+          AGENT_ORCHESTRATOR_INPUT=/tmp/orch/prompt-input.json \
+            AGENT_ORCHESTRATOR_OUTPUT=/tmp/orch/prompt-output.json \
+            node ./scripts/agent-orchestrator/cli.mjs render-prompt
+          jq -r .prompt /tmp/orch/prompt-output.json > /tmp/orch/prompt.txt
+          jq -e '.containsIssueBody == true' /tmp/orch/prompt-output.json >/dev/null
+
+          BIN="$HOME/.local/cpy-cursor-cli/dist-package/cursor-agent"
+          "$BIN" -p --mode ask --output-format json --workspace "$PR_HEAD_PATH" "$(cat /tmp/orch/prompt.txt)" \
+            > /tmp/orch/review-raw.json
+
+          node -e "const fs=require('fs');const k=process.env.CURSOR_API_KEY;let t=fs.readFileSync('/tmp/orch/review-raw.json','utf8');if(k)t=t.split(k).join('[REDACTED]');fs.writeFileSync('/tmp/orch/review-raw.redacted.json',t);"
+
+          unset CURSOR_API_KEY
+          jq -n --rawfile raw /tmp/orch/review-raw.redacted.json --arg headSha "$HEAD_SHA" \
+            '{raw:$raw, headSha:$headSha}' > /tmp/orch/parse-input.json
+          AGENT_ORCHESTRATOR_INPUT=/tmp/orch/parse-input.json \
+            AGENT_ORCHESTRATOR_OUTPUT=/tmp/orch/parse-output.json \
+            node ./scripts/agent-orchestrator/cli.mjs review-parse
+
+          git -C "$PR_HEAD_PATH" status --porcelain > /tmp/orch/pr-status.txt
+          if [ -s /tmp/orch/pr-status.txt ]; then
+            echo "REVIEW_MUTATION_FORBIDDEN"
+            cat /tmp/orch/pr-status.txt
+            exit 1
+          fi
+
+      - name: Complete check and explicitly dispatch next stage
+        if: always()
+        working-directory: trusted
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HEAD_SHA: ${{ steps.target.outputs.head_sha }}
+          CHECK_ID: ${{ steps.check.outputs.check_id }}
+          PR_NUMBER: ${{ steps.target.outputs.pr_number }}
+          ISSUE_NUMBER: ${{ steps.issue.outputs.issue_number }}
+        run: |
+          set -euo pipefail
+          if [ ! -f /tmp/orch/parse-output.json ]; then
+            gh api -X PATCH "repos/${GITHUB_REPOSITORY}/check-runs/${CHECK_ID}" \
+              -f status=completed \
+              -f conclusion=failure \
+              -f completed_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+              -f output[title]='Independent Review failed' \
+              -f output[summary]='Review did not produce a parseable disposition for this HEAD.'
+            exit 1
+          fi
+          DISPOSITION=$(jq -r .disposition /tmp/orch/parse-output.json)
+          CONCLUSION=$(jq -r .checkConclusion /tmp/orch/parse-output.json)
+          SUMMARY=$(jq -r .summary /tmp/orch/parse-output.json)
+          gh api -X PATCH "repos/${GITHUB_REPOSITORY}/check-runs/${CHECK_ID}" \
+            -f status=completed \
+            -f conclusion="$CONCLUSION" \
+            -f completed_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            -f output[title]="Independent Review ${DISPOSITION}" \
+            -f output[summary]="$SUMMARY"
+
+          jq -n \
+            --arg kind review \
+            --argjson pr "$PR_NUMBER" \
+            --arg reviewerRunId "$GITHUB_RUN_ID" \
+            --arg headSha "$HEAD_SHA" \
+            --arg disposition "$DISPOSITION" \
+            '{kind:$kind,pr:($pr|tonumber),reviewerRunId:$reviewerRunId,exactHead:$headSha,disposition:$disposition,cursorApiKeyPresent:true,chain:"explicit_workflow_dispatch",trustedRef:"develop"}' \
+            > /tmp/orch/evidence.json
+          AGENT_ORCHESTRATOR_INPUT=/tmp/orch/evidence.json \
+            AGENT_ORCHESTRATOR_OUTPUT=/tmp/orch/evidence-out.json \
+            node ./scripts/agent-orchestrator/cli.mjs evidence
+          BODY=$(jq -r .body /tmp/orch/evidence-out.json)
+          gh api "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" --jq '.[] | select(.body|contains("cpy-agent:evidence:review")) | .id' \
+            | while read -r id; do gh api -X DELETE "repos/${GITHUB_REPOSITORY}/issues/comments/${id}"; done
+          gh pr comment "$PR_NUMBER" --body "$BODY"
+
+          echo "disposition=${DISPOSITION}" >> "$GITHUB_STEP_SUMMARY"
+          echo "exact_head=${HEAD_SHA}" >> "$GITHUB_STEP_SUMMARY"
+          echo "reviewer_run=${GITHUB_RUN_ID}" >> "$GITHUB_STEP_SUMMARY"
+          echo "chain=explicit_workflow_dispatch" >> "$GITHUB_STEP_SUMMARY"
+
+          LABELS=$(gh pr view "$PR_NUMBER" --json labels --jq '[.labels[].name]')
+          jq -n --arg disposition "$DISPOSITION" --argjson labels "$LABELS" \
+            '{disposition:$disposition, labels:$labels}' > /tmp/orch/rem-input.json
+          set +e
+          AGENT_ORCHESTRATOR_INPUT=/tmp/orch/rem-input.json \
+            AGENT_ORCHESTRATOR_OUTPUT=/tmp/orch/rem-output.json \
+            node ./scripts/agent-orchestrator/cli.mjs plan-remediation
+          set -e
+          ACTION=$(jq -r .action /tmp/orch/rem-output.json)
+
+          # check_run is evidence only — continuation is always explicit workflow_dispatch.
+          if [ "$DISPOSITION" = "PASS" ]; then
+            gh workflow run agent-merge.yml -f pr_number="$PR_NUMBER"
+            echo "dispatched_merge=true" >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$ACTION" = "REMEDIATE" ]; then
+            NEXT_LABEL=$(jq -r .nextLabel /tmp/orch/rem-output.json)
+            FINDINGS=$(jq -c .findings /tmp/orch/parse-output.json)
+            gh pr edit "$PR_NUMBER" --add-label "$NEXT_LABEL" || true
+            gh workflow run agent-implement.yml \
+              -f issue_number="$ISSUE_NUMBER" \
+              -f mode=remediate \
+              -f pr_number="$PR_NUMBER" \
+              -f findings_json="$FINDINGS"
+            echo "dispatched_remediate=true" >> "$GITHUB_STEP_SUMMARY"
+          elif [ "$ACTION" = "STOP" ]; then
+            STATUS=$(jq -r .status /tmp/orch/rem-output.json)
+            gh pr edit "$PR_NUMBER" --add-label "automation:$(echo "$STATUS" | tr '[:upper:]' '[:lower:]' | tr '_' '-')" || true
+            echo "stop_status=${STATUS}" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+          if [ "$DISPOSITION" != "PASS" ]; then
+            exit 1
+          fi

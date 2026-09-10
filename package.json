@@ -23,6 +23,7 @@
     "persistence:check": "pnpm --filter @controlpyme/persistence check",
     "persistence:migrate": "pnpm --filter @controlpyme/persistence migrate",
     "persistence:harness": "node ./scripts/persistence-harness.mjs",
+    "agent:orchestrator": "node ./scripts/agent-orchestrator/cli.mjs",
     "build": "turbo run build",
     "security:secrets": "node ./scripts/secret-scan.mjs",
     "security:dependencies": "node ./scripts/dependency-audit.mjs",

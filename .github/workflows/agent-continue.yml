@@ -1,0 +1,131 @@
+name: Agent Continue
+
+on:
+  workflow_dispatch:
+    inputs:
+      reason:
+        description: Continuation reason
+        required: false
+        default: post-merge
+  # Optional compatibility only — chaining MUST use workflow_dispatch after merge.
+  pull_request:
+    types: [closed]
+    branches: [develop]
+
+permissions:
+  contents: read
+  pull-requests: read
+  issues: read
+  actions: write
+
+concurrency:
+  group: agent-continue
+  cancel-in-progress: false
+
+jobs:
+  continue:
+    name: Dispatch next executable issues
+    runs-on: ubuntu-latest
+    if: >
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.pull_request.merged == true && startsWith(github.event.pull_request.head.ref, 'agent/'))
+    env:
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+      CPY_AGENT_AUTOMATION_ENABLED: ${{ vars.CPY_AGENT_AUTOMATION_ENABLED }}
+
+    steps:
+      - name: Fail closed unless automation enabled
+        run: |
+          if [ "${CPY_AGENT_AUTOMATION_ENABLED}" != "true" ]; then
+            echo "AUTOMATION_DISABLED — no continuation dispatch"
+            exit 0
+          fi
+
+      - name: Checkout develop (trusted orchestration)
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: develop
+          persist-credentials: false
+
+      - name: Setup Node.js 24 LTS
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Install JS/TS dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Compute next issues and dispatch via workflow_dispatch
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/orch
+
+          CLOSED='[]'
+          for id in $(node --input-type=module -e "import { loadOrchestrationManifest } from './scripts/agent-orchestrator/manifest.mjs'; process.stdout.write(Object.keys(loadOrchestrationManifest().issues).join(' '));"); do
+            st=$(gh api "repos/${GITHUB_REPOSITORY}/issues/${id}" --jq .state)
+            if [ "$st" = "closed" ]; then
+              CLOSED=$(echo "$CLOSED" | jq --argjson n "$id" '. + [$n]')
+            fi
+          done
+
+          gh pr list --state open --label automation:managed --json number,headRefName,body,labels \
+            > /tmp/orch/open-managed.json
+
+          jq -n --argjson closed "$CLOSED" --slurpfile pulls /tmp/orch/open-managed.json \
+            '{closedIssueNumbers:$closed, pulls:$pulls[0]}' > /tmp/orch/raw.json
+
+          node --input-type=module <<'NODE'
+          import { readFileSync, writeFileSync } from "node:fs";
+          import {
+            loadOrchestrationManifest,
+            getIssuePlan,
+            listExecutableIssues,
+          } from "./scripts/agent-orchestrator/manifest.mjs";
+
+          const manifest = loadOrchestrationManifest();
+          const raw = JSON.parse(readFileSync("/tmp/orch/raw.json", "utf8"));
+          const openIssueNumbers = [];
+          const activeSerializationGroups = [];
+          for (const pr of raw.pulls) {
+            const m = String(pr.body || "").match(/Closes #(\d+)/i);
+            if (!m) continue;
+            const issue = Number(m[1]);
+            openIssueNumbers.push(issue);
+            const plan = getIssuePlan(manifest, issue);
+            if (plan.serialization_group) activeSerializationGroups.push(plan.serialization_group);
+          }
+          const nextIssues = listExecutableIssues(manifest, raw.closedIssueNumbers, {
+            openIssueNumbers,
+            activeSerializationGroups: [...new Set(activeSerializationGroups)],
+          });
+          const selected = [];
+          const usedGroups = new Set(activeSerializationGroups);
+          for (const n of nextIssues) {
+            const g = getIssuePlan(manifest, n).serialization_group;
+            if (g && usedGroups.has(g)) continue;
+            selected.push(n);
+            if (g) usedGroups.add(g);
+          }
+          writeFileSync(
+            "/tmp/orch/continue-output.json",
+            JSON.stringify({ nextIssues: selected, allReady: nextIssues }),
+          );
+          NODE
+
+          echo "continuation=$(cat /tmp/orch/continue-output.json)" >> "$GITHUB_STEP_SUMMARY"
+          echo "chain=explicit_workflow_dispatch" >> "$GITHUB_STEP_SUMMARY"
+          for issue in $(jq -r '.nextIssues[]' /tmp/orch/continue-output.json); do
+            echo "Dispatching implement for #${issue}"
+            gh workflow run agent-implement.yml \
+              -f issue_number="$issue" \
+              -f mode=implement
+          done
+
+          if [ "$(jq '.nextIssues | length' /tmp/orch/continue-output.json)" = "0" ]; then
+            echo "No executable next issues (dependencies, serialization, or empty ready set)." >> "$GITHUB_STEP_SUMMARY"
+          fi

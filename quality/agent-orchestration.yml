@@ -1,0 +1,45 @@
+version: 1
+# Machine-readable GitHub↔Cursor orchestration (issue #43).
+# Automation remains fail-closed until CPY_AGENT_AUTOMATION_ENABLED=true and CURSOR_API_KEY secret exist.
+
+kill_switch_variable: CPY_AGENT_AUTOMATION_ENABLED
+cursor_api_key_secret: CURSOR_API_KEY
+max_remediation_attempts: 3
+independent_review_check_name: Independent Review
+agent_branch_prefix: agent/issue-
+managed_label: automation:managed
+base_branch: develop
+
+# Pinned Cursor Agent CLI (verified 2026-09-10 against cursor.com/install + downloads.cursor.com).
+# Do not use mutable "latest". Binary: cursor-agent (also linked as agent).
+cursor_cli:
+  version: "2026.09.08-6caf4ff"
+  download_url_template: "https://downloads.cursor.com/lab/{version}/{os}/{arch}/agent-cli-package.tar.gz"
+  linux_x64_url: "https://downloads.cursor.com/lab/2026.09.08-6caf4ff/linux/x64/agent-cli-package.tar.gz"
+  binary_name: cursor-agent
+  # Official headless invocation (docs/cli/headless): print mode + force for edits; review uses --mode ask without --force.
+  implement_args: ["-p", "--force", "--output-format", "json"]
+  review_args: ["-p", "--mode", "ask", "--output-format", "json"]
+
+required_status_contexts:
+  - Quality
+  - Local PostgreSQL 18
+  - Artifacts / Immutable release
+  - Security / CodeQL
+  - Security / Dependencies
+  - Security / Secrets
+  - OpenTofu + policy invariants
+  - Independent Review
+
+issues:
+  "37":
+    depends_on: []
+  "38":
+    depends_on: [37]
+    serialization_group: drizzle-migrations
+  "39":
+    depends_on: [38]
+    serialization_group: drizzle-migrations
+  "40":
+    depends_on: [38, 39]
+    serialization_group: drizzle-migrations
