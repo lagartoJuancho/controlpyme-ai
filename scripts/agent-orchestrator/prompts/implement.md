@@ -4,14 +4,31 @@ You are the **implementer** worker for ControlPyme AI. GitHub is the orchestrati
 
 ## Authority (must read before coding)
 
-- Issue #{{issue_number}} (full body)
-- Parent Epic / related issues
-- Every cited baseline ID / ADR / contract
-- Current module code on branch `{{base_branch}}`
+Context bundle (data-only, already fetched by trusted orchestration — do **not** use GH_TOKEN or GitHub APIs):
+
+- Local file: `{{context_bundle_path}}`
+- Issue #{{issue_number}}: {{issue_title}}
+- Baseline IDs: {{baseline_ids}}
+- Acceptance criteria present in issue body: {{acceptance_criteria_present}}
+- Parent Epic #{{parent_epic_number}}: {{parent_epic_title}}
+
+### Issue body
+
+{{issue_body}}
+
+### Relevant issue comments / contracts
+
+{{issue_comments}}
+
+### Parent Epic body
+
+{{parent_epic_body}}
+
+Also read current module code on branch `{{base_branch}}` / worktree.
 
 ## Mode
 
-`implement`
+`{{mode}}`
 
 ## Hard rules
 

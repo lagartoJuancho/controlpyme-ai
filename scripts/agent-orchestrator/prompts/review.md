@@ -2,18 +2,50 @@
 
 You are a **fresh Independent Review** session. You have **no** implementer transcript/history.
 
-## Allowed inputs
+## Context bundle (data-only)
 
-- Issue #{{issue_number}} body + baseline IDs
-- PR #{{pr_number}} diff for exact HEAD `{{head_sha}}`
-- Checks / tests / migrations / requirements-map evidence
-- Repo at that SHA
+Trusted orchestration already assembled the following. Do **not** use GH_TOKEN or live GitHub APIs.
+
+- Local file: `{{context_bundle_path}}`
+- Issue #{{issue_number}}: {{issue_title}}
+- PR #{{pr_number}} exact HEAD `{{head_sha}}`
+- Baseline IDs: {{baseline_ids}}
+- Acceptance criteria present: {{acceptance_criteria_present}}
+
+### Issue body
+
+{{issue_body}}
+
+### Relevant issue comments / contracts
+
+{{issue_comments}}
+
+### Parent Epic
+
+#{{parent_epic_number}} {{parent_epic_title}}
+
+{{parent_epic_body}}
+
+### PR body
+
+{{pr_body}}
+
+### Exact-HEAD checks summary
+
+{{checks_summary}}
+
+### Diff vs develop (truncated in bundle if large)
+
+{{pr_diff}}
+
+Also inspect the PR HEAD worktree at the review workspace path (data-only checkout).
 
 ## Forbidden
 
 - Editing files (read-only / ask mode)
 - Approving based on trust of the implementer session
 - Merging
+- Using GH_TOKEN / GitHub API from this session
 
 ## Output
 

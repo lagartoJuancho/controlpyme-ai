@@ -39,12 +39,21 @@ import {
   dispatchAfterImplement,
   dispatchAfterMerge,
   dispatchAfterReview,
+  dispatchManagedCiGates,
+  REQUIRED_CI_WORKFLOWS,
 } from "../../scripts/agent-orchestrator/dispatch-chain.mjs";
 import {
   assertNoUntrustedExecutionWithSecret,
   assertReviewerTrustBoundary,
   envForUntrustedPrScripts,
 } from "../../scripts/agent-orchestrator/trust-boundary.mjs";
+import {
+  buildContextBundle,
+  bundleToPromptVars,
+  extractBaselineIds,
+  writeContextBundle,
+} from "../../scripts/agent-orchestrator/context-bundle.mjs";
+import { renderPrompt } from "../../scripts/agent-orchestrator/prompts.mjs";
 
 const repoRoot = join(import.meta.dirname, "../..");
 
@@ -323,16 +332,32 @@ describe("cursor CLI contract", () => {
 });
 
 describe("explicit dispatch chaining", () => {
-  it("maps implement→review, review PASS→merge, merge→continue without event recursion", () => {
+  it("maps implement→CI gates→review, review PASS→merge, merge→continue without event recursion", () => {
+    const head = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     const afterImpl = dispatchAfterImplement({
+      branch: "agent/issue-43-orch",
       pr_number: 44,
-      head_sha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      head_sha: head,
     });
-    expect(afterImpl.workflow).toBe("agent-review.yml");
-    expect(afterImpl.fields).toEqual({
+    expect(afterImpl.ci.map((c) => c.workflow)).toEqual([...REQUIRED_CI_WORKFLOWS]);
+    expect(afterImpl.ci.every((c) => c.ref === "agent/issue-43-orch")).toBe(true);
+    expect(afterImpl.review.workflow).toBe("agent-review.yml");
+    expect(afterImpl.review.fields).toEqual({
       pr_number: "44",
-      head_sha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      head_sha: head,
     });
+
+    const gates = dispatchManagedCiGates({ branch: "agent/issue-43-orch", head_sha: head });
+    expect(gates).toHaveLength(4);
+    expect(gates.map((g) => g.workflow)).toEqual([
+      "ci.yml",
+      "codeql.yml",
+      "artifacts.yml",
+      "infra-validate.yml",
+    ]);
+    expect(() => dispatchManagedCiGates({ branch: "feat/manual", head_sha: head })).toThrow(
+      /MANAGED_CI/,
+    );
 
     const afterPass = dispatchAfterReview({ disposition: "PASS", pr_number: 44 });
     expect(afterPass?.workflow).toBe("agent-merge.yml");
@@ -350,15 +375,22 @@ describe("explicit dispatch chaining", () => {
     expect(dispatchAfterMerge().workflow).toBe("agent-continue.yml");
   });
 
-  it("encodes explicit workflow_dispatch chain in YAML workflows", () => {
+  it("encodes explicit CI + review workflow_dispatch in YAML (no PR-event CI recursion)", () => {
     const implement = readFileSync(join(repoRoot, ".github/workflows/agent-implement.yml"), "utf8");
     const review = readFileSync(join(repoRoot, ".github/workflows/agent-review.yml"), "utf8");
     const merge = readFileSync(join(repoRoot, ".github/workflows/agent-merge.yml"), "utf8");
     const cont = readFileSync(join(repoRoot, ".github/workflows/agent-continue.yml"), "utf8");
 
+    expect(implement).toContain("plan-dispatch-after-implement");
+    expect(implement).toContain('gh workflow run "$wf" --ref "$BRANCH"');
     expect(implement).toContain("gh workflow run agent-review.yml");
-    expect(implement).toContain("Explicitly dispatch Independent Review");
+    expect(implement).toContain("Explicitly dispatch required CI on managed branch");
+    expect(implement).toContain("GITHUB_TOKEN pushes do not trigger pull_request CI");
     expect(implement).toContain("actions: write");
+    for (const wf of REQUIRED_CI_WORKFLOWS) {
+      expect(REQUIRED_CI_WORKFLOWS).toContain(wf);
+    }
+    expect(implement).toContain(".ci[].workflow");
 
     expect(review).toMatch(/workflow_dispatch:[\s\S]*pr_number:[\s\S]*head_sha:/);
     expect(review).toContain("gh workflow run agent-merge.yml");
@@ -366,6 +398,8 @@ describe("explicit dispatch chaining", () => {
     expect(review).toContain("ref: develop");
     expect(review).toContain("path: trusted");
     expect(review).toContain("path: pr-head");
+    expect(review).toContain("build-context-bundle");
+    expect(review).toContain("containsIssueBody");
 
     expect(merge).toContain("github.event_name == 'workflow_dispatch'");
     expect(merge).toContain("gh workflow run agent-continue.yml");
@@ -420,6 +454,211 @@ describe("explicit dispatch chaining", () => {
     );
     expect(fixed.status).toBe(0);
     expect(fixed.stdout.trim()).toBe("cccccccccccccccccccc");
+  });
+});
+
+describe("trusted context bundle in real Cursor prompts", () => {
+  const issueBody = [
+    "## Acceptance criteria",
+    "- Build a real context bundle with CPY-BASE-14 and D-PLAN-062.",
+    "- Do not pass GH_TOKEN to Cursor.",
+    "",
+    "Epic: parent planning #35",
+  ].join("\n");
+
+  it("extracts baseline IDs and embeds issue/acceptance/baseline into rendered prompts", () => {
+    expect(extractBaselineIds(issueBody)).toEqual(["CPY-BASE-14", "D-PLAN-062"]);
+
+    const dir = mkdtempSync(join(tmpdir(), "bundle-"));
+    const bundlePath = join(dir, "context-bundle.json");
+    const bundle = buildContextBundle({
+      kind: "implement",
+      issue: {
+        number: 43,
+        title: "Orchestration v1",
+        body: issueBody,
+        state: "OPEN",
+      },
+      comments: [
+        {
+          id: 5621066109,
+          author: "human",
+          body: "Remediate with D-ARCH-001 and keep kill switch.",
+          created_at: "2026-09-10T00:00:00Z",
+        },
+      ],
+      parentEpic: {
+        number: 35,
+        title: "Agent epic",
+        body: "Parent epic covering autonomous orchestration.",
+      },
+    });
+    expect(bundle.acceptance_criteria_present).toBe(true);
+    expect(bundle.baseline_ids).toEqual(
+      expect.arrayContaining(["CPY-BASE-14", "D-PLAN-062", "D-ARCH-001"]),
+    );
+    writeContextBundle(bundle, bundlePath);
+
+    const vars = {
+      ...bundleToPromptVars(bundle, bundlePath),
+      branch_name: "agent/issue-43-orch",
+      base_branch: "develop",
+      mode: "implement",
+    };
+    const implementPrompt = renderPrompt("implement", vars);
+    expect(implementPrompt).toContain("## Acceptance criteria");
+    expect(implementPrompt).toContain("CPY-BASE-14");
+    expect(implementPrompt).toContain("D-PLAN-062");
+    expect(implementPrompt).toContain(bundlePath);
+    expect(implementPrompt).toContain("Parent epic covering autonomous orchestration");
+    expect(implementPrompt).not.toMatch(/GH_TOKEN\s*=/);
+
+    const reviewBundle = buildContextBundle({
+      kind: "review",
+      issue: { number: 43, title: "Orchestration v1", body: issueBody, state: "OPEN" },
+      comments: [],
+      parentEpic: { number: 35, title: "Agent epic", body: "Epic body" },
+      pr: {
+        number: 44,
+        title: "agent: issue #43",
+        body: "Closes #43\n\nBaseline CPY-BASE-01",
+        head_sha: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        base: "develop",
+      },
+      diff: "diff --git a/x b/x\n+trusted bundle",
+      checksSummary: [{ name: "Quality", status: "completed", conclusion: "success" }],
+    });
+    const reviewVars = {
+      ...bundleToPromptVars(reviewBundle, bundlePath),
+      head_sha: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    };
+    const reviewPrompt = renderPrompt("review", reviewVars);
+    expect(reviewPrompt).toContain("## Acceptance criteria");
+    expect(reviewPrompt).toContain("Closes #43");
+    expect(reviewPrompt).toContain("trusted bundle");
+    expect(reviewPrompt).toContain("Quality: completed/success");
+    expect(reviewPrompt).toContain("Do **not** use GH_TOKEN");
+  });
+
+  it("cli build-context-bundle + render-prompt prove real prompt contains issue data", () => {
+    const dir = mkdtempSync(join(tmpdir(), "orch-bundle-"));
+    const bundleInput = join(dir, "bundle-in.json");
+    const bundleOutput = join(dir, "bundle-out.json");
+    const promptInput = join(dir, "prompt-in.json");
+    const promptOutput = join(dir, "prompt-out.json");
+    const bundlePath = join(dir, "context-bundle.json");
+
+    writeFileSync(
+      bundleInput,
+      JSON.stringify({
+        kind: "implement",
+        issue: { number: 43, title: "Orch", body: issueBody, state: "OPEN" },
+        comments: [{ id: 1, author: "a", body: "Contract D-PLAN-049", created_at: "t" }],
+        parentEpic: { number: 35, title: "Epic", body: "Epic text" },
+        output_path: bundlePath,
+      }),
+    );
+    const build = spawnSync(
+      process.execPath,
+      [join(repoRoot, "scripts/agent-orchestrator/cli.mjs"), "build-context-bundle"],
+      {
+        cwd: repoRoot,
+        env: {
+          ...process.env,
+          AGENT_ORCHESTRATOR_INPUT: bundleInput,
+          AGENT_ORCHESTRATOR_OUTPUT: bundleOutput,
+        },
+        encoding: "utf8",
+      },
+    );
+    expect(build.status).toBe(0);
+    const built = JSON.parse(readFileSync(bundleOutput, "utf8"));
+    expect(built.acceptance_criteria_present).toBe(true);
+    expect(built.baseline_ids).toEqual(expect.arrayContaining(["CPY-BASE-14", "D-PLAN-062"]));
+
+    writeFileSync(
+      promptInput,
+      JSON.stringify({
+        kind: "implement",
+        bundle: JSON.parse(readFileSync(bundlePath, "utf8")),
+        bundle_path: bundlePath,
+        vars: {
+          ...built.promptVars,
+          branch_name: "agent/issue-43-x",
+          base_branch: "develop",
+          mode: "implement",
+        },
+      }),
+    );
+    const rendered = spawnSync(
+      process.execPath,
+      [join(repoRoot, "scripts/agent-orchestrator/cli.mjs"), "render-prompt"],
+      {
+        cwd: repoRoot,
+        env: {
+          ...process.env,
+          AGENT_ORCHESTRATOR_INPUT: promptInput,
+          AGENT_ORCHESTRATOR_OUTPUT: promptOutput,
+        },
+        encoding: "utf8",
+      },
+    );
+    expect(rendered.status).toBe(0);
+    const out = JSON.parse(readFileSync(promptOutput, "utf8"));
+    expect(out.containsIssueBody).toBe(true);
+    expect(out.containsBaselineIds).toBe(true);
+    expect(out.prompt).toContain("Acceptance criteria");
+    expect(out.prompt).toContain("CPY-BASE-14");
+  });
+
+  it("cli plan-dispatch-after-implement lists required CI before review", () => {
+    const dir = mkdtempSync(join(tmpdir(), "orch-dispatch-"));
+    const input = join(dir, "in.json");
+    const output = join(dir, "out.json");
+    writeFileSync(
+      input,
+      JSON.stringify({
+        branch: "agent/issue-43-orch",
+        pr_number: "44",
+        head_sha: "cccccccccccccccccccccccccccccccccccccccc",
+      }),
+    );
+    const result = spawnSync(
+      process.execPath,
+      [join(repoRoot, "scripts/agent-orchestrator/cli.mjs"), "plan-dispatch-after-implement"],
+      {
+        cwd: repoRoot,
+        env: {
+          ...process.env,
+          AGENT_ORCHESTRATOR_INPUT: input,
+          AGENT_ORCHESTRATOR_OUTPUT: output,
+        },
+        encoding: "utf8",
+      },
+    );
+    expect(result.status).toBe(0);
+    const plan = JSON.parse(readFileSync(output, "utf8"));
+    expect(plan.requiredCiWorkflows).toEqual([...REQUIRED_CI_WORKFLOWS]);
+    expect(plan.ci).toHaveLength(4);
+    expect(plan.review.workflow).toBe("agent-review.yml");
+  });
+
+  it("implement and review workflows assert prompt contains issue body and omit GH_TOKEN from Cursor", () => {
+    const implement = readFileSync(join(repoRoot, ".github/workflows/agent-implement.yml"), "utf8");
+    const review = readFileSync(join(repoRoot, ".github/workflows/agent-review.yml"), "utf8");
+    expect(implement).toContain("build-context-bundle");
+    expect(implement).toContain("containsIssueBody");
+    expect(implement).toContain("GH_TOKEN is intentionally absent");
+    expect(review).toContain("build trusted review context bundle");
+    expect(review).toContain("containsIssueBody");
+    expect(review).toContain("GH_TOKEN intentionally absent");
+    // Cursor steps must not receive GH_TOKEN in their env block.
+    expect(implement).not.toMatch(
+      /Run Cursor Agent CLI[\s\S]{0,400}GH_TOKEN:\s*\$\{\{\s*secrets\.GITHUB_TOKEN/,
+    );
+    expect(review).not.toMatch(
+      /Run fresh Independent Review[\s\S]{0,500}GH_TOKEN:\s*\$\{\{\s*secrets\.GITHUB_TOKEN/,
+    );
   });
 });
 

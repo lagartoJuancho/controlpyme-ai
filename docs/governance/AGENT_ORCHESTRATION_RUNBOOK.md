@@ -49,12 +49,21 @@ GitHub suppresses most workflow triggers for events caused by `GITHUB_TOKEN` (e.
 
 Required chain (all `workflow_dispatch`):
 
-1. `agent-implement` → after push/PR upsert → `agent-review` (`pr_number`, `head_sha`)
-2. `agent-review` PASS → `agent-merge` (`pr_number`); CHANGES_REQUIRED → `agent-implement` remediate
+1. `agent-implement` → after push/PR upsert → **explicit CI on managed branch** (`ci.yml`, `codeql.yml`, `artifacts.yml`, `infra-validate.yml` via `gh workflow run <wf> --ref "$BRANCH"`) → then `agent-review` (`pr_number`, `head_sha`)
+2. `agent-review` waits for exact-head `required_status_contexts`, then PASS → `agent-merge` (`pr_number`); CHANGES_REQUIRED → `agent-implement` remediate
 3. `agent-merge` success → `agent-continue`
 4. `agent-continue` → `agent-implement` for next Ready issue(s)
 
-`pull_request` / `check_run` / `closed` remain optional compatibility only; Independent Review check runs are **evidence/gates**, not continuation triggers.
+Managed PRs **must not** depend on `pull_request` event recursion to materialize required CI contexts. Independent Review check runs are **evidence/gates**, not continuation triggers.
+
+## Trusted context bundles
+
+Before Cursor runs, trusted orchestration (with `GH_TOKEN`) builds a **data-only** context bundle:
+
+- Implement/remediate: issue body, relevant comments/contracts, parent Epic when resolvable, baseline IDs
+- Review: the above plus PR body, diff vs `develop`, and exact-HEAD checks summary
+
+The bundle is injected into the real Cursor prompt (and written under `/tmp/orch/context-bundle.json`). **`GH_TOKEN` is never passed into the Cursor process env.** `CURSOR_API_KEY` remains only on the trusted `cursor-agent` invocation.
 
 ## Reviewer secret boundary
 

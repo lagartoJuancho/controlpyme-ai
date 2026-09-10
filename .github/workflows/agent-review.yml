@@ -206,16 +206,60 @@ jobs:
           tar -xzf "$HOME/.local/cpy-cursor-cli/agent-cli-package.tar.gz" -C "$HOME/.local/cpy-cursor-cli"
           test -x "$HOME/.local/cpy-cursor-cli/dist-package/cursor-agent"
 
-      - name: Resolve linked issue
+      - name: Resolve linked issue and build trusted review context bundle
         id: issue
+        working-directory: trusted
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_NUMBER: ${{ steps.target.outputs.pr_number }}
+          HEAD_SHA: ${{ steps.target.outputs.head_sha }}
+          PR_HEAD_PATH: ${{ github.workspace }}/pr-head
         run: |
           set -euo pipefail
-          BODY=$(gh pr view "$PR_NUMBER" --json body --jq .body)
-          ISSUE=$(echo "$BODY" | rg -o 'Closes #[0-9]+' | head -1 | rg -o '[0-9]+' || true)
-          echo "issue_number=${ISSUE:-0}" >> "$GITHUB_OUTPUT"
+          mkdir -p /tmp/orch
+          PR_META=$(gh pr view "$PR_NUMBER" --json body,title)
+          PR_BODY=$(echo "$PR_META" | jq -r .body)
+          PR_TITLE=$(echo "$PR_META" | jq -r .title)
+          ISSUE=$(echo "$PR_BODY" | rg -o 'Closes #[0-9]+' | head -1 | rg -o '[0-9]+' || true)
+          if [ -z "$ISSUE" ]; then
+            ISSUE=$(echo "$PR_BODY" | rg -o '#[0-9]+' | head -1 | rg -o '[0-9]+' || true)
+          fi
+          ISSUE=${ISSUE:-0}
+          echo "issue_number=${ISSUE}" >> "$GITHUB_OUTPUT"
+
+          ISSUE_JSON='{"number":0,"title":"","body":"","state":""}'
+          COMMENTS='[]'
+          EPIC_JSON='null'
+          if [ "$ISSUE" != "0" ]; then
+            ISSUE_JSON=$(gh api "repos/${GITHUB_REPOSITORY}/issues/${ISSUE}" --jq '{number, title, body, state}')
+            COMMENTS=$(gh api "repos/${GITHUB_REPOSITORY}/issues/${ISSUE}/comments" --jq '[.[] | {id, author:.user.login, body, created_at}]')
+            IBODY=$(echo "$ISSUE_JSON" | jq -r .body)
+            EPIC_NUM=$(echo "$IBODY" | rg -o 'Epic:[^\n]*#([0-9]+)' -r '$1' | head -1 || true)
+            if [ -n "$EPIC_NUM" ]; then
+              EPIC_JSON=$(gh api "repos/${GITHUB_REPOSITORY}/issues/${EPIC_NUM}" --jq '{number, title, body}')
+            fi
+          fi
+
+          git -C "$PR_HEAD_PATH" fetch origin develop --depth=1 >/dev/null 2>&1 || true
+          DIFF=$(git -C "$PR_HEAD_PATH" diff origin/develop...HEAD 2>/dev/null || true)
+          printf '%s' "$DIFF" > /tmp/orch/pr.diff
+          gh api "repos/${GITHUB_REPOSITORY}/commits/${HEAD_SHA}/check-runs" --paginate \
+            --jq '[.check_runs[] | {name, status, conclusion}]' > /tmp/orch/checks-summary.json
+
+          jq -n \
+            --arg kind review \
+            --argjson issue "$ISSUE_JSON" \
+            --argjson comments "$COMMENTS" \
+            --argjson parentEpic "$EPIC_JSON" \
+            --argjson pr "$(jq -n --argjson n "$PR_NUMBER" --arg title "$PR_TITLE" --arg body "$PR_BODY" --arg head "$HEAD_SHA" '{number:($n|tonumber), title:$title, body:$body, head_sha:$head, base:"develop"}')" \
+            --rawfile diff /tmp/orch/pr.diff \
+            --slurpfile checks /tmp/orch/checks-summary.json \
+            --arg output_path /tmp/orch/context-bundle.json \
+            '{kind:$kind, issue:$issue, comments:$comments, parentEpic:$parentEpic, pr:$pr, diff:$diff, checksSummary:$checks[0], output_path:$output_path}' \
+            > /tmp/orch/bundle-input.json
+          AGENT_ORCHESTRATOR_INPUT=/tmp/orch/bundle-input.json \
+            AGENT_ORCHESTRATOR_OUTPUT=/tmp/orch/bundle-output.json \
+            node ./scripts/agent-orchestrator/cli.mjs build-context-bundle
 
       - name: Run fresh Independent Review (secret only for trusted cursor-agent)
         working-directory: trusted
@@ -227,28 +271,26 @@ jobs:
           PR_HEAD_PATH: ${{ github.workspace }}/pr-head
         run: |
           set -euo pipefail
-          mkdir -p /tmp/orch
-          # Orchestrator helpers run from trusted develop; PR HEAD is --workspace data only.
+          # GH_TOKEN intentionally absent — Cursor consumes the trusted context bundle only.
           jq -n \
             --arg kind review \
-            --arg issue_number "$ISSUE_NUMBER" \
-            --arg pr_number "$PR_NUMBER" \
             --arg head_sha "$HEAD_SHA" \
-            '{kind:$kind, vars:{issue_number:$issue_number, pr_number:$pr_number, head_sha:$head_sha}}' \
+            --slurpfile bundleOut /tmp/orch/bundle-output.json \
+            --slurpfile bundle /tmp/orch/context-bundle.json \
+            '{kind:$kind, bundle:$bundle[0], bundle_path:$bundleOut[0].path, vars:($bundleOut[0].promptVars + {head_sha:$head_sha})}' \
             > /tmp/orch/prompt-input.json
           AGENT_ORCHESTRATOR_INPUT=/tmp/orch/prompt-input.json \
             AGENT_ORCHESTRATOR_OUTPUT=/tmp/orch/prompt-output.json \
             node ./scripts/agent-orchestrator/cli.mjs render-prompt
           jq -r .prompt /tmp/orch/prompt-output.json > /tmp/orch/prompt.txt
+          jq -e '.containsIssueBody == true' /tmp/orch/prompt-output.json >/dev/null
 
           BIN="$HOME/.local/cpy-cursor-cli/dist-package/cursor-agent"
-          # Ask mode, no force. Workspace is PR HEAD data tree — never pnpm/node scripts from that tree here.
           "$BIN" -p --mode ask --output-format json --workspace "$PR_HEAD_PATH" "$(cat /tmp/orch/prompt.txt)" \
             > /tmp/orch/review-raw.json
 
           node -e "const fs=require('fs');const k=process.env.CURSOR_API_KEY;let t=fs.readFileSync('/tmp/orch/review-raw.json','utf8');if(k)t=t.split(k).join('[REDACTED]');fs.writeFileSync('/tmp/orch/review-raw.redacted.json',t);"
 
-          # Drop secret from environment before any further orchestration parsing.
           unset CURSOR_API_KEY
           jq -n --rawfile raw /tmp/orch/review-raw.redacted.json --arg headSha "$HEAD_SHA" \
             '{raw:$raw, headSha:$headSha}' > /tmp/orch/parse-input.json
@@ -256,7 +298,6 @@ jobs:
             AGENT_ORCHESTRATOR_OUTPUT=/tmp/orch/parse-output.json \
             node ./scripts/agent-orchestrator/cli.mjs review-parse
 
-          # Worktree cleanliness of PR HEAD data checkout.
           git -C "$PR_HEAD_PATH" status --porcelain > /tmp/orch/pr-status.txt
           if [ -s /tmp/orch/pr-status.txt ]; then
             echo "REVIEW_MUTATION_FORBIDDEN"

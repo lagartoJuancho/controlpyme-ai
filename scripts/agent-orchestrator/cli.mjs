@@ -28,6 +28,8 @@ import {
 } from "./remediation.mjs";
 import { renderPrompt } from "./prompts.mjs";
 import { isAutomationEnabled, redactSecrets, assertAutomationEnabled } from "./safety.mjs";
+import { buildContextBundle, writeContextBundle, bundleToPromptVars } from "./context-bundle.mjs";
+import { dispatchAfterImplement, REQUIRED_CI_WORKFLOWS } from "./dispatch-chain.mjs";
 
 const command = process.argv[2];
 
@@ -184,8 +186,45 @@ async function cmdAssertCleanWorktree() {
 
 async function cmdRenderPrompt() {
   const input = readJsonInput();
-  const text = renderPrompt(input.kind, input.vars ?? {});
-  writeJsonOutput({ prompt: text, promptPresent: text.length > 0 });
+  const vars = { ...(input.vars ?? {}) };
+  if (input.bundle && input.bundle_path) {
+    Object.assign(vars, bundleToPromptVars(input.bundle, input.bundle_path));
+  }
+  const text = renderPrompt(input.kind, vars);
+  writeJsonOutput({
+    prompt: text,
+    promptPresent: text.length > 0,
+    containsIssueBody:
+      Boolean(vars.issue_body) && text.includes(String(vars.issue_body).slice(0, 80)),
+    containsBaselineIds: Boolean(vars.baseline_ids) && text.includes(String(vars.baseline_ids)),
+    contextBundlePath: vars.context_bundle_path ?? null,
+  });
+}
+
+async function cmdBuildContextBundle() {
+  const input = readJsonInput();
+  const bundle = buildContextBundle(input);
+  const path = input.output_path ?? "/tmp/orch/context-bundle.json";
+  writeContextBundle(bundle, path);
+  writeJsonOutput({
+    path,
+    baseline_ids: bundle.baseline_ids,
+    acceptance_criteria_present: bundle.acceptance_criteria_present,
+    promptVars: bundleToPromptVars(bundle, path),
+  });
+}
+
+async function cmdPlanDispatchAfterImplement() {
+  const input = readJsonInput();
+  const plan = dispatchAfterImplement({
+    branch: input.branch,
+    pr_number: input.pr_number,
+    head_sha: input.head_sha,
+  });
+  writeJsonOutput({
+    ...plan,
+    requiredCiWorkflows: REQUIRED_CI_WORKFLOWS,
+  });
 }
 
 const handlers = {
@@ -198,6 +237,8 @@ const handlers = {
   "cursor-contract": cmdCursorDryContract,
   "assert-clean-worktree": cmdAssertCleanWorktree,
   "render-prompt": cmdRenderPrompt,
+  "build-context-bundle": cmdBuildContextBundle,
+  "plan-dispatch-after-implement": cmdPlanDispatchAfterImplement,
 };
 
 if (!command || !handlers[command]) {

@@ -2,24 +2,30 @@
 
 You are the **implementer** in remediation mode. You receive structured review findings only — not the reviewer's session transcript.
 
-## Context
+## Context bundle (data-only)
 
-- Issue #{{issue_number}}
+- Local file: `{{context_bundle_path}}`
+- Issue #{{issue_number}}: {{issue_title}}
 - PR #{{pr_number}}
-- Exact findings JSON:
+- Baseline IDs: {{baseline_ids}}
+- Remediation attempt {{attempt}} of {{max_attempts}}
+
+### Issue body
+
+{{issue_body}}
+
+### Findings JSON
 
 ```json
 {{findings_json}}
 ```
-
-- Remediation attempt {{attempt}} of {{max_attempts}}
 
 ## Hard rules
 
 - Fix only the findings and keep issue scope.
 - Do not merge. Do not declare Independent Review.
 - If a material decision is required, emit `DECISION_REQUIRED` and stop (no speculative fix).
-- Never print secrets.
+- Never print secrets. Do not use GH_TOKEN.
 
 ## Deliverable
 

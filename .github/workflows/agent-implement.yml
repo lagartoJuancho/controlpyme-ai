@@ -171,40 +171,83 @@ jobs:
           fi
           echo "branch=${BRANCH}" >> "$GITHUB_OUTPUT"
 
-      - name: Render prompt
+      - name: Build trusted context bundle and render Cursor prompt
         env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           MODE: ${{ inputs.mode }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}
           PR_NUMBER: ${{ inputs.pr_number }}
           FINDINGS_JSON: ${{ inputs.findings_json }}
         run: |
           set -euo pipefail
+          mkdir -p /tmp/orch
+          ISSUE_JSON=$(gh api "repos/${GITHUB_REPOSITORY}/issues/${ISSUE_NUMBER}")
+          COMMENTS=$(gh api "repos/${GITHUB_REPOSITORY}/issues/${ISSUE_NUMBER}/comments" \
+            --jq '[.[] | {id, author:.user.login, body, created_at}]')
+          BODY=$(echo "$ISSUE_JSON" | jq -r .body)
+          EPIC_NUM=$(echo "$BODY" | rg -o 'Epic:[^\n]*#([0-9]+)' -r '$1' | head -1 || true)
+          if [ -z "$EPIC_NUM" ]; then
+            EPIC_NUM=$(echo "$BODY" | rg -o 'Parent[^\n]*#([0-9]+)' -r '$1' | head -1 || true)
+          fi
+          if [ -n "$EPIC_NUM" ]; then
+            EPIC_JSON=$(gh api "repos/${GITHUB_REPOSITORY}/issues/${EPIC_NUM}" \
+              --jq '{number, title, body}')
+          else
+            EPIC_JSON='null'
+          fi
           KIND="$MODE"
+          jq -n \
+            --arg kind "$KIND" \
+            --argjson issue "$(echo "$ISSUE_JSON" | jq '{number, title, body, state}')" \
+            --argjson comments "$COMMENTS" \
+            --argjson parentEpic "$EPIC_JSON" \
+            --arg findings_json "${FINDINGS_JSON:-[]}" \
+            --arg output_path /tmp/orch/context-bundle.json \
+            '{
+              kind:$kind,
+              issue:$issue,
+              comments:$comments,
+              parentEpic:$parentEpic,
+              findings:($findings_json|fromjson? // $findings_json),
+              output_path:$output_path
+            }' > /tmp/orch/bundle-input.json
+          AGENT_ORCHESTRATOR_INPUT=/tmp/orch/bundle-input.json \
+            AGENT_ORCHESTRATOR_OUTPUT=/tmp/orch/bundle-output.json \
+            node ./scripts/agent-orchestrator/cli.mjs build-context-bundle
+
           jq -n \
             --arg kind "$KIND" \
             --arg issue_number "$ISSUE_NUMBER" \
             --arg pr_number "${PR_NUMBER:-}" \
             --arg branch_name "${{ steps.branch.outputs.branch }}" \
             --arg base_branch develop \
+            --arg mode "$MODE" \
             --arg findings_json "${FINDINGS_JSON:-[]}" \
             --arg attempt "1" \
             --arg max_attempts "3" \
+            --slurpfile bundleOut /tmp/orch/bundle-output.json \
+            --slurpfile bundle /tmp/orch/context-bundle.json \
             '{
               kind:$kind,
-              vars:{
+              bundle:$bundle[0],
+              bundle_path:$bundleOut[0].path,
+              vars:($bundleOut[0].promptVars + {
                 issue_number:$issue_number,
                 pr_number:$pr_number,
                 branch_name:$branch_name,
                 base_branch:$base_branch,
+                mode:$mode,
                 findings_json:$findings_json,
                 attempt:$attempt,
                 max_attempts:$max_attempts
-              }
+              })
             }' > /tmp/orch/prompt-input.json
           AGENT_ORCHESTRATOR_INPUT=/tmp/orch/prompt-input.json \
             AGENT_ORCHESTRATOR_OUTPUT=/tmp/orch/prompt-output.json \
             node ./scripts/agent-orchestrator/cli.mjs render-prompt
           jq -r .prompt /tmp/orch/prompt-output.json > /tmp/orch/prompt.txt
+          # Ensure the real prompt consumed by Cursor contains issue/acceptance/baseline material.
+          jq -e '.containsIssueBody == true' /tmp/orch/prompt-output.json >/dev/null
 
       - name: Run Cursor Agent CLI (headless)
         env:
@@ -213,6 +256,7 @@ jobs:
         run: |
           set -euo pipefail
           BIN="$HOME/.local/cpy-cursor-cli/dist-package/cursor-agent"
+          # Prompt already embeds context bundle; GH_TOKEN is intentionally absent from this env.
           "$BIN" -p --force --output-format json --workspace "$GITHUB_WORKSPACE" "$(cat /tmp/orch/prompt.txt)" \
             > /tmp/orch/agent-stdout.json
           node -e "const fs=require('fs');const k=process.env.CURSOR_API_KEY;let t=fs.readFileSync('/tmp/orch/agent-stdout.json','utf8');if(k)t=t.split(k).join('[REDACTED]');fs.writeFileSync('/tmp/orch/agent-stdout.redacted.json',t);"
@@ -255,6 +299,7 @@ jobs:
           fi
           echo "pr_number=${PR}" >> "$GITHUB_OUTPUT"
           echo "head_sha=${HEAD_SHA}" >> "$GITHUB_OUTPUT"
+          echo "branch=${BRANCH}" >> "$GITHUB_OUTPUT"
           echo "implementer_run=${GITHUB_RUN_ID}" >> "$GITHUB_STEP_SUMMARY"
           echo "issue=${ISSUE_NUMBER}" >> "$GITHUB_STEP_SUMMARY"
           echo "pr=${PR}" >> "$GITHUB_STEP_SUMMARY"
@@ -288,16 +333,35 @@ jobs:
             | while read -r id; do gh api -X DELETE "repos/${GITHUB_REPOSITORY}/issues/comments/${id}"; done
           gh pr comment "$PR_NUMBER" --body "$BODY"
 
-      - name: Explicitly dispatch Independent Review (no GITHUB_TOKEN event recursion)
+      - name: Explicitly dispatch required CI on managed branch, then Independent Review
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_NUMBER: ${{ steps.push.outputs.pr_number }}
           HEAD_SHA: ${{ steps.push.outputs.head_sha }}
+          BRANCH: ${{ steps.push.outputs.branch }}
         run: |
           set -euo pipefail
-          # Required: do not rely on pull_request synchronize from GITHUB_TOKEN pushes.
+          # GITHUB_TOKEN pushes do not trigger pull_request CI — dispatch exact-ref gates first.
+          jq -n \
+            --arg branch "$BRANCH" \
+            --arg pr_number "$PR_NUMBER" \
+            --arg head_sha "$HEAD_SHA" \
+            '{branch:$branch, pr_number:$pr_number, head_sha:$head_sha}' \
+            > /tmp/orch/dispatch-plan-input.json
+          AGENT_ORCHESTRATOR_INPUT=/tmp/orch/dispatch-plan-input.json \
+            AGENT_ORCHESTRATOR_OUTPUT=/tmp/orch/dispatch-plan.json \
+            node ./scripts/agent-orchestrator/cli.mjs plan-dispatch-after-implement
+
+          while IFS= read -r wf; do
+            echo "Dispatching ${wf} --ref ${BRANCH}"
+            gh workflow run "$wf" --ref "$BRANCH"
+          done < <(jq -r '.ci[].workflow' /tmp/orch/dispatch-plan.json)
+
+          # Reviewer waits for exact-head required contexts; do not rely on PR event recursion.
           gh workflow run agent-review.yml \
             -f pr_number="$PR_NUMBER" \
             -f head_sha="$HEAD_SHA"
+          echo "dispatched_ci=$(jq -c '.ci' /tmp/orch/dispatch-plan.json)" >> "$GITHUB_STEP_SUMMARY"
           echo "dispatched_review_for_pr=${PR_NUMBER}" >> "$GITHUB_STEP_SUMMARY"
           echo "dispatched_review_head=${HEAD_SHA}" >> "$GITHUB_STEP_SUMMARY"
+          echo "dispatched_review_ref=${BRANCH}" >> "$GITHUB_STEP_SUMMARY"
