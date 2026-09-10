@@ -48,6 +48,7 @@ export default defineConfig({
       "apps/worker/vitest.config.ts",
       "apps/scheduler/vitest.config.ts",
       "apps/web/vite.config.ts",
+      "packages/persistence",
     ],
     coverage: {
       provider: "v8",

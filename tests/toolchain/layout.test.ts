@@ -19,6 +19,7 @@ describe("canonical monorepo layout", () => {
     "packages/shared-kernel",
     "packages/config",
     "packages/observability",
+    "packages/persistence",
     "backend",
     "tests",
     "evals",
@@ -79,6 +80,7 @@ describe("TypeScript strict base", () => {
       "packages/shared-kernel/tsconfig.json",
       "packages/config/tsconfig.json",
       "packages/observability/tsconfig.json",
+      "packages/persistence/tsconfig.json",
     ]) {
       const tsconfig = readJson(relativePath);
       expect(tsconfig.extends).toBe("../../tsconfig.base.json");

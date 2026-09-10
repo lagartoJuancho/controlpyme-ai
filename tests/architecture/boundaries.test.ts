@@ -72,6 +72,12 @@ describe("negative architecture fixtures", () => {
     expect(violationNames(result)).toContain("no-domain-to-config");
   });
 
+  it("rejects Domain importing the persistence adapter package", () => {
+    const result = cruisePaths([join(fixtures, "invalid-domain-persistence")]);
+    expect(result.ok).toBe(false);
+    expect(violationNames(result)).toContain("no-domain-to-persistence");
+  });
+
   it("rejects new canonical use of the legacy shared package", () => {
     const result = cruisePaths([join(fixtures, "invalid-legacy-shared")]);
     expect(result.ok).toBe(false);

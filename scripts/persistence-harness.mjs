@@ -1,0 +1,90 @@
+#!/usr/bin/env node
+import { spawnSync } from "node:child_process";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
+const project = "controlpyme-persistence-harness";
+const composeFiles = ["-f", "compose.persistence-harness.yaml"];
+const hostPort = "54329";
+
+function run(command, args, options = {}) {
+  const result = spawnSync(command, args, {
+    cwd: repoRoot,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    ...options,
+  });
+  if (result.status !== 0) {
+    throw new Error(`${command} ${args.join(" ")}\n${result.stdout}\n${result.stderr}`);
+  }
+  return result;
+}
+
+try {
+  run("docker", ["compose", "-p", project, ...composeFiles, "up", "-d", "--wait", "postgres"]);
+
+  const version = run("docker", [
+    "compose",
+    "-p",
+    project,
+    ...composeFiles,
+    "exec",
+    "-T",
+    "postgres",
+    "psql",
+    "-U",
+    "controlpyme",
+    "-d",
+    "controlpyme",
+    "-tAc",
+    "SHOW server_version;",
+  ]);
+  const raw = version.stdout.trim();
+  console.log(`PostgreSQL server_version=${raw}`);
+  if (!raw.startsWith("18.")) {
+    throw new Error(`Expected PostgreSQL 18.x, received ${raw}`);
+  }
+
+  run("pnpm", ["--filter", "@controlpyme/persistence", "check"]);
+  run("pnpm", ["--filter", "@controlpyme/persistence", "migrate"], {
+    env: {
+      ...process.env,
+      POSTGRES_HOST: "127.0.0.1",
+      POSTGRES_PORT: hostPort,
+      POSTGRES_DB: "controlpyme",
+      POSTGRES_USER: "controlpyme",
+      POSTGRES_PASSWORD: "controlpyme",
+    },
+  });
+
+  const probe = run("docker", [
+    "compose",
+    "-p",
+    project,
+    ...composeFiles,
+    "exec",
+    "-T",
+    "postgres",
+    "psql",
+    "-U",
+    "controlpyme",
+    "-d",
+    "controlpyme",
+    "-v",
+    "ON_ERROR_STOP=1",
+    "-tAc",
+    "INSERT INTO persistence.harness_probe(note) VALUES ('harness') RETURNING note;",
+  ]);
+  if (!probe.stdout.includes("harness")) {
+    throw new Error(`expected harness probe insert, got: ${probe.stdout}`);
+  }
+
+  console.log("persistence_harness_ok");
+} finally {
+  spawnSync("docker", ["compose", "-p", project, ...composeFiles, "down", "-v"], {
+    cwd: repoRoot,
+    encoding: "utf8",
+    stdio: "inherit",
+  });
+}

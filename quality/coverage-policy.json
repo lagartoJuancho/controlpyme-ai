@@ -17,6 +17,7 @@
     "**/test-setup.ts",
     "**/fixtures/**",
     "packages/contracts/src/internal/**",
+    "packages/persistence/src/cli-*.ts",
     "apps/*/src/main.ts",
     "apps/web/src/main.tsx",
     "apps/*/src/smoke.ts"
