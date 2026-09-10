@@ -25,7 +25,7 @@ function listMigrationArtifacts() {
   return { sql, meta };
 }
 
-function runDrizzleKit(args) {
+function runDrizzleKit(args: string[]) {
   const result = spawnSync("pnpm", ["exec", "drizzle-kit", ...args], {
     cwd: packageRoot,
     encoding: "utf8",
