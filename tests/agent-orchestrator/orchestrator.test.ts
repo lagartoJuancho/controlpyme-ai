@@ -370,9 +370,56 @@ describe("explicit dispatch chaining", () => {
     expect(merge).toContain("github.event_name == 'workflow_dispatch'");
     expect(merge).toContain("gh workflow run agent-continue.yml");
     expect(merge).not.toMatch(/if:[\s\S]*check_run\.name == 'Independent Review'/);
+    // Quoted jq filter — unquoted `.headSha // empty` breaks under set -e.
+    expect(merge).toContain("jq -r '.headSha // empty'");
+    expect(merge).not.toMatch(/jq -r \.headSha \/\/ empty /);
 
     expect(cont).toContain("workflow_dispatch:");
     expect(cont).toContain("gh workflow run agent-implement.yml");
+  });
+
+  it("executes the real merge-gate headSha jq extraction used by agent-merge.yml", () => {
+    const merge = readFileSync(join(repoRoot, ".github/workflows/agent-merge.yml"), "utf8");
+    const match = merge.match(/jq -r '(\.headSha \/\/ empty)' \/tmp\/orch\/merge-output\.json/);
+    expect(match?.[1]).toBe(".headSha // empty");
+
+    const dir = mkdtempSync(join(tmpdir(), "merge-jq-"));
+    const okPath = join(dir, "ok.json");
+    const missingPath = join(dir, "missing.json");
+    writeFileSync(
+      okPath,
+      JSON.stringify({ ok: true, reason: "MERGE_GATE_OK", headSha: "cccccccccccccccccccc" }),
+    );
+    writeFileSync(
+      missingPath,
+      JSON.stringify({ ok: false, reason: "STALE_OR_MISSING_INDEPENDENT_REVIEW" }),
+    );
+
+    const extractOk = spawnSync("jq", ["-r", ".headSha // empty", okPath], { encoding: "utf8" });
+    expect(extractOk.status).toBe(0);
+    expect(extractOk.stdout.trim()).toBe("cccccccccccccccccccc");
+
+    const extractMissing = spawnSync("jq", ["-r", ".headSha // empty", missingPath], {
+      encoding: "utf8",
+    });
+    expect(extractMissing.status).toBe(0);
+    expect(extractMissing.stdout.trim()).toBe("");
+
+    // Reproduce the broken unquoted form: shell splits on // and jq fails under set -e.
+    const broken = spawnSync(
+      "bash",
+      ["-lc", `set -euo pipefail; jq -r .headSha // empty ${JSON.stringify(okPath)}`],
+      { encoding: "utf8" },
+    );
+    expect(broken.status).not.toBe(0);
+
+    const fixed = spawnSync(
+      "bash",
+      ["-lc", `set -euo pipefail; jq -r '.headSha // empty' ${JSON.stringify(okPath)}`],
+      { encoding: "utf8" },
+    );
+    expect(fixed.status).toBe(0);
+    expect(fixed.stdout.trim()).toBe("cccccccccccccccccccc");
   });
 });
 

@@ -128,7 +128,7 @@ jobs:
             node ./scripts/agent-orchestrator/cli.mjs merge-gate
 
           echo "ok=$(jq -r .ok /tmp/orch/merge-output.json)" >> "$GITHUB_OUTPUT"
-          echo "head=$(jq -r .headSha // empty /tmp/orch/merge-output.json)" >> "$GITHUB_OUTPUT"
+          echo "head=$(jq -r '.headSha // empty' /tmp/orch/merge-output.json)" >> "$GITHUB_OUTPUT"
           echo "issue=${ISSUE}" >> "$GITHUB_OUTPUT"
           cat /tmp/orch/merge-output.json >> "$GITHUB_STEP_SUMMARY"
 
