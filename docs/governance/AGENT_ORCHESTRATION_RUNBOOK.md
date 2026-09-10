@@ -43,12 +43,33 @@ Verified (2026-09-10):
 
 Do not use mutable `latest`.
 
+## Explicit dispatch chaining (GITHUB_TOKEN recursion)
+
+GitHub suppresses most workflow triggers for events caused by `GITHUB_TOKEN` (e.g. push/PR/check from Actions). v1 therefore **does not rely** on `pull_request`, `check_run`, or `pull_request:closed` for continuation.
+
+Required chain (all `workflow_dispatch`):
+
+1. `agent-implement` → after push/PR upsert → `agent-review` (`pr_number`, `head_sha`)
+2. `agent-review` PASS → `agent-merge` (`pr_number`); CHANGES_REQUIRED → `agent-implement` remediate
+3. `agent-merge` success → `agent-continue`
+4. `agent-continue` → `agent-implement` for next Ready issue(s)
+
+`pull_request` / `check_run` / `closed` remain optional compatibility only; Independent Review check runs are **evidence/gates**, not continuation triggers.
+
+## Reviewer secret boundary
+
+- Trusted orchestrator code + `pnpm install` run from **`develop`** checkout only.
+- PR HEAD is checked out to a **separate data worktree**; never run its package lifecycle / helper scripts while `CURSOR_API_KEY` is present.
+- The secret is exposed only to the pinned trusted `cursor-agent` reviewer process (ask mode, workspace = PR data tree).
+- After the agent returns, `CURSOR_API_KEY` is unset before further orchestration parsing.
+
 ## Exact-head Independent Review
 
 - New GitHub Actions job/process per review (no implementer transcript).
 - Check name: `Independent Review`, bound to the PR HEAD SHA.
 - A PASS on SHA A does not authorize SHA B (merge gate compares SHAs).
-- Reviewer must leave a clean worktree; mutation fails the review.
+- Reviewer must leave a clean PR worktree; mutation fails the review.
+- Review waits for required CI contexts on that HEAD before Cursor review.
 
 ## Remediation
 

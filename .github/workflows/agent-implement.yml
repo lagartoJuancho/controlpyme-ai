@@ -28,7 +28,7 @@ permissions:
   contents: write
   pull-requests: write
   issues: write
-  actions: read
+  actions: write
   checks: read
 
 concurrency:
@@ -43,7 +43,6 @@ jobs:
     env:
       COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
       CPY_AGENT_AUTOMATION_ENABLED: ${{ vars.CPY_AGENT_AUTOMATION_ENABLED }}
-      # Presence-only exposure for logs/summaries — never echo the secret value.
       CURSOR_API_KEY_PRESENT: ${{ secrets.CURSOR_API_KEY != '' }}
 
     steps:
@@ -139,8 +138,6 @@ jobs:
         run: node ./scripts/agent-orchestrator/cli.mjs preflight
 
       - name: Install pinned Cursor Agent CLI
-        env:
-          CURSOR_API_KEY: ${{ secrets.CURSOR_API_KEY }}
         run: |
           set -euo pipefail
           VERSION=$(node ./scripts/agent-orchestrator/cli.mjs cursor-contract | jq -r .version)
@@ -150,9 +147,7 @@ jobs:
           mkdir -p "$HOME/.local/cpy-cursor-cli"
           curl -fsSL "$URL" -o "$HOME/.local/cpy-cursor-cli/agent-cli-package.tar.gz"
           tar -xzf "$HOME/.local/cpy-cursor-cli/agent-cli-package.tar.gz" -C "$HOME/.local/cpy-cursor-cli"
-          echo "$HOME/.local/cpy-cursor-cli/dist-package" >> "$GITHUB_PATH"
           test -x "$HOME/.local/cpy-cursor-cli/dist-package/cursor-agent"
-          # Never print CURSOR_API_KEY; only boolean presence already exported.
 
       - name: Prepare branch
         id: branch
@@ -185,7 +180,6 @@ jobs:
         run: |
           set -euo pipefail
           KIND="$MODE"
-          if [ "$MODE" = "implement" ]; then KIND=implement; else KIND=remediate; fi
           jq -n \
             --arg kind "$KIND" \
             --arg issue_number "$ISSUE_NUMBER" \
@@ -219,17 +213,12 @@ jobs:
         run: |
           set -euo pipefail
           BIN="$HOME/.local/cpy-cursor-cli/dist-package/cursor-agent"
-          if [ "$MODE" = "review" ]; then
-            echo "implement workflow must not run review mode" >&2
-            exit 1
-          fi
-          # Official headless form: agent -p --force --output-format json (pinned binary).
           "$BIN" -p --force --output-format json --workspace "$GITHUB_WORKSPACE" "$(cat /tmp/orch/prompt.txt)" \
-            | tee /tmp/orch/agent-stdout.json >/dev/null
-          # Redact accidental secret leakage from summary file before upload-less logging.
+            > /tmp/orch/agent-stdout.json
           node -e "const fs=require('fs');const k=process.env.CURSOR_API_KEY;let t=fs.readFileSync('/tmp/orch/agent-stdout.json','utf8');if(k)t=t.split(k).join('[REDACTED]');fs.writeFileSync('/tmp/orch/agent-stdout.redacted.json',t);"
 
-      - name: Commit, push, and upsert managed PR
+      - name: Commit, push, upsert managed PR
+        id: push
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}
@@ -245,6 +234,7 @@ jobs:
           fi
           BRANCH="${{ steps.branch.outputs.branch }}"
           git push -u origin "HEAD:refs/heads/${BRANCH}"
+          HEAD_SHA=$(git rev-parse HEAD)
 
           if [ "$MODE" = "remediate" ]; then
             PR="$PR_NUMBER"
@@ -264,34 +254,50 @@ jobs:
             gh pr edit "$PR" --add-label "automation:managed" || true
           fi
           echo "pr_number=${PR}" >> "$GITHUB_OUTPUT"
+          echo "head_sha=${HEAD_SHA}" >> "$GITHUB_OUTPUT"
           echo "implementer_run=${GITHUB_RUN_ID}" >> "$GITHUB_STEP_SUMMARY"
           echo "issue=${ISSUE_NUMBER}" >> "$GITHUB_STEP_SUMMARY"
           echo "pr=${PR}" >> "$GITHUB_STEP_SUMMARY"
-          echo "head_sha=$(git rev-parse HEAD)" >> "$GITHUB_STEP_SUMMARY"
+          echo "head_sha=${HEAD_SHA}" >> "$GITHUB_STEP_SUMMARY"
           echo "mode=${MODE}" >> "$GITHUB_STEP_SUMMARY"
           echo "cursorApiKeyPresent=true" >> "$GITHUB_STEP_SUMMARY"
+          echo "chain=explicit_workflow_dispatch" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Publish idempotent evidence comment
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ISSUE_NUMBER: ${{ inputs.issue_number }}
+          PR_NUMBER: ${{ steps.push.outputs.pr_number }}
+          HEAD_SHA: ${{ steps.push.outputs.head_sha }}
         run: |
           set -euo pipefail
-          PR=$(gh pr list --head "${{ steps.branch.outputs.branch }}" --json number --jq '.[0].number')
           jq -n \
             --arg kind implement \
             --argjson issue "$ISSUE_NUMBER" \
-            --argjson pr "$PR" \
+            --argjson pr "$PR_NUMBER" \
             --arg implementerRunId "$GITHUB_RUN_ID" \
-            --arg headSha "$(git rev-parse HEAD)" \
+            --arg headSha "$HEAD_SHA" \
             --arg mode "${{ inputs.mode }}" \
-            '{kind:$kind,issue:($issue|tonumber),pr:($pr|tonumber),implementerRunId:$implementerRunId,exactHead:$headSha,mode:$mode,cursorApiKeyPresent:true}' \
+            '{kind:$kind,issue:($issue|tonumber),pr:($pr|tonumber),implementerRunId:$implementerRunId,exactHead:$headSha,mode:$mode,cursorApiKeyPresent:true,chain:"explicit_workflow_dispatch"}' \
             > /tmp/orch/evidence.json
           AGENT_ORCHESTRATOR_INPUT=/tmp/orch/evidence.json \
             AGENT_ORCHESTRATOR_OUTPUT=/tmp/orch/evidence-out.json \
             node ./scripts/agent-orchestrator/cli.mjs evidence
           BODY=$(jq -r .body /tmp/orch/evidence-out.json)
-          # Upsert: delete prior marker comments then create one.
-          gh api "repos/${GITHUB_REPOSITORY}/issues/${PR}/comments" --jq '.[] | select(.body|contains("cpy-agent:evidence:implement")) | .id' \
+          gh api "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" --jq '.[] | select(.body|contains("cpy-agent:evidence:implement")) | .id' \
             | while read -r id; do gh api -X DELETE "repos/${GITHUB_REPOSITORY}/issues/comments/${id}"; done
-          gh pr comment "$PR" --body "$BODY"
+          gh pr comment "$PR_NUMBER" --body "$BODY"
+
+      - name: Explicitly dispatch Independent Review (no GITHUB_TOKEN event recursion)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ steps.push.outputs.pr_number }}
+          HEAD_SHA: ${{ steps.push.outputs.head_sha }}
+        run: |
+          set -euo pipefail
+          # Required: do not rely on pull_request synchronize from GITHUB_TOKEN pushes.
+          gh workflow run agent-review.yml \
+            -f pr_number="$PR_NUMBER" \
+            -f head_sha="$HEAD_SHA"
+          echo "dispatched_review_for_pr=${PR_NUMBER}" >> "$GITHUB_STEP_SUMMARY"
+          echo "dispatched_review_head=${HEAD_SHA}" >> "$GITHUB_STEP_SUMMARY"

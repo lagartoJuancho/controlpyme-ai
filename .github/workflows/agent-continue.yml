@@ -1,15 +1,16 @@
 name: Agent Continue
 
 on:
-  pull_request:
-    types: [closed]
-    branches: [develop]
   workflow_dispatch:
     inputs:
       reason:
-        description: Manual continuation kick
+        description: Continuation reason
         required: false
-        default: manual
+        default: post-merge
+  # Optional compatibility only — chaining MUST use workflow_dispatch after merge.
+  pull_request:
+    types: [closed]
+    branches: [develop]
 
 permissions:
   contents: read
@@ -40,8 +41,10 @@ jobs:
             exit 0
           fi
 
-      - name: Checkout
+      - name: Checkout develop (trusted orchestration)
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: develop
 
       - name: Setup Node.js 24 LTS
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -54,7 +57,7 @@ jobs:
       - name: Install JS/TS dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Compute next issues and dispatch
+      - name: Compute next issues and dispatch via workflow_dispatch
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -114,6 +117,7 @@ jobs:
           NODE
 
           echo "continuation=$(cat /tmp/orch/continue-output.json)" >> "$GITHUB_STEP_SUMMARY"
+          echo "chain=explicit_workflow_dispatch" >> "$GITHUB_STEP_SUMMARY"
           for issue in $(jq -r '.nextIssues[]' /tmp/orch/continue-output.json); do
             echo "Dispatching implement for #${issue}"
             gh workflow run agent-implement.yml \
