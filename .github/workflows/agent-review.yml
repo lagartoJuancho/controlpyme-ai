@@ -307,6 +307,7 @@ jobs:
         run: |
           set -euo pipefail
           unset GITHUB_TOKEN GH_TOKEN || true
+          # GH_TOKEN intentionally absent — Cursor consumes the trusted context bundle only.
           jq -n \
             --arg kind review \
             --arg head_sha "$HEAD_SHA" \
@@ -429,6 +430,7 @@ jobs:
           set -e
           ACTION=$(jq -r .action /tmp/orch/rem-output.json)
 
+          # check_run is evidence only — continuation is always explicit workflow_dispatch.
           if [ "$DISPOSITION" = "PASS" ]; then
             gh workflow run agent-merge.yml -f pr_number="$PR_NUMBER"
             echo "dispatched_merge=true" >> "$GITHUB_STEP_SUMMARY"
