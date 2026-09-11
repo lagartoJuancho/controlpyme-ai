@@ -63,6 +63,7 @@ logs/
 .parcel-cache/
 .turbo/
 .vercel/
+.vitest/
 
 # IDE / editor
 .idea/
