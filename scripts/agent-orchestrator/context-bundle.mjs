@@ -7,16 +7,51 @@
 import { writeFileSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 
-const BASELINE_ID_RE =
-  /\b(?:D-ARCH|D-PLAN|D-UI|C-ARCH|NFR-[A-Z]+|INV-[A-Z]+|CPY-BASE)-\d+(?:\.\d+)?\b/g;
-
 /**
+ * Linear baseline ID extraction (avoids CodeQL ReDoS warning on \d+ with library input).
+ * Extracts D-ARCH-NNN, C-ARCH-NNN, NFR-NNN, INV-NNN, CPY-BASE-NNN (with optional .M minor).
  * @param {string} text
  * @returns {string[]}
  */
 export function extractBaselineIds(text) {
-  const matches = String(text ?? "").match(BASELINE_ID_RE) ?? [];
-  return [...new Set(matches)].sort();
+  const s = String(text ?? "");
+  const prefixes = ["D-ARCH-", "D-PLAN-", "D-UI-", "C-ARCH-", "NFR-", "INV-", "CPY-BASE-"];
+  const ids = [];
+  for (const prefix of prefixes) {
+    let idx = 0;
+    while (idx < s.length) {
+      idx = s.indexOf(prefix, idx);
+      if (idx === -1) break;
+      if (idx > 0 && /\w/.test(s[idx - 1])) {
+        idx += prefix.length;
+        continue;
+      }
+      let end = idx + prefix.length;
+      while (end < s.length && s[end] >= "0" && s[end] <= "9") {
+        end++;
+      }
+      if (end === idx + prefix.length) {
+        idx += prefix.length;
+        continue;
+      }
+      if (end < s.length && s[end] === ".") {
+        let dotEnd = end + 1;
+        while (dotEnd < s.length && s[dotEnd] >= "0" && s[dotEnd] <= "9") {
+          dotEnd++;
+        }
+        if (dotEnd > end + 1 && (dotEnd === s.length || !/\w/.test(s[dotEnd]))) {
+          ids.push(s.slice(idx, dotEnd));
+          idx = dotEnd;
+          continue;
+        }
+      }
+      if (end === s.length || !/\w/.test(s[end])) {
+        ids.push(s.slice(idx, end));
+      }
+      idx = end;
+    }
+  }
+  return [...new Set(ids)].sort();
 }
 
 /**
