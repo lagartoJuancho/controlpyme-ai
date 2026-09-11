@@ -48,7 +48,10 @@ describe("Cursor Independent Review output envelope", () => {
       /REVIEW_PARSE_ERROR/,
     );
     expect(() =>
-      parseReviewResult(JSON.stringify({ result: "The review passed. PASS for this change." }), HEAD),
+      parseReviewResult(
+        JSON.stringify({ result: "The review passed. PASS for this change." }),
+        HEAD,
+      ),
     ).toThrow(/REVIEW_PARSE_ERROR/);
   });
 
@@ -60,7 +63,9 @@ describe("Cursor Independent Review output envelope", () => {
     const ambiguous = JSON.stringify({
       result: `\`\`\`json\n${object}\n\`\`\`\n\n\`\`\`json\n${object}\n\`\`\``,
     });
-    expect(() => parseReviewResult(ambiguous, HEAD)).toThrow(/ambiguous multiple review code fences/);
+    expect(() => parseReviewResult(ambiguous, HEAD)).toThrow(
+      /ambiguous multiple review code fences/,
+    );
   });
 
   it("never authorizes a stale head from an otherwise valid envelope", () => {

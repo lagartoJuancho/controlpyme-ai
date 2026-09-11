@@ -62,7 +62,10 @@ function parseStructuredReviewString(text) {
     throw new Error("REVIEW_PARSE_ERROR: unterminated review code fence");
   }
 
-  const language = trimmed.slice(openFence + 3, openingLineEnd).trim().toLowerCase();
+  const language = trimmed
+    .slice(openFence + 3, openingLineEnd)
+    .trim()
+    .toLowerCase();
   if (language !== "" && language !== "json") {
     throw new Error(`REVIEW_PARSE_ERROR: unsupported review code fence language ${language}`);
   }
