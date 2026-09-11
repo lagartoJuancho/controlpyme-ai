@@ -18,7 +18,7 @@ pnpm persistence:harness
 
 `check` includes `drizzle-kit check` plus a no-op generate drift gate. `drizzle-kit push` is intentionally **not** a package script (D-ARCH-333).
 
-Harness Compose is standalone (`compose.persistence-harness.yaml`): host port **54329** only; no `container_name: controlpyme-postgres`. The harness also runs tenant-safe constraint and Money/rate exact-persistence integration tests (`PERSISTENCE_INTEGRATION=1`).
+Harness Compose is standalone (`compose.persistence-harness.yaml`): host port **54329** only; no `container_name: controlpyme-postgres`. The harness also runs tenant-safe constraint, Money/rate exact-persistence, and concurrency locking integration tests (`PERSISTENCE_INTEGRATION=1`).
 
 ## Logical schemas and ownership (D-ARCH-037 / 038 / 039 / 414)
 
@@ -45,12 +45,27 @@ Neutral helpers in `src/schema/money-columns.ts`:
 
 Domain Money/ExactRate types live in `@controlpyme/shared-kernel`. This package only adapts physical persistence via column helpers and `moneyToBind` / `moneyFromRow` / `exactRateToBind` / `exactRateFromRow` (string/bigint authority only).
 
+## Concurrency primitives (D-ARCH-049 / 050 / 051 / 052 / 332)
+
+Neutral helpers in `src/locking/` — **no financial / allocation / cash rules**:
+
+- `rowVersionColumn()` — reusable INTEGER `row_version` (default 1)
+- `updateWithExpectedRowVersion` — compare-and-swap; stale version → explicit `optimistic_lock_conflict` (never silent success)
+- `selectForUpdateByIds` — explicit `SELECT ... FOR UPDATE` on a dedicated transaction client
+- `canonicalLockOrder` / `applyCanonicalLockOrder` — deterministic multi-lock ID order
+  - policy `normalize` (default): reorder caller IDs
+  - policy `reject`: throw `NonCanonicalLockOrderError` if caller order is not already canonical
+- `beginReadCommitted` — isolation base is **READ COMMITTED**; no global SERIALIZABLE
+
+Technical fixture `persistence.concurrency_probe` proves the primitives against real PostgreSQL. Concurrent tests use `lock_timeout` (SQLSTATE `55P03`) and row counts as authority — not sleeps.
+
 ## Scope
 
-- Connection client, migration apply, explicit SQL helper, harness probe, tenant-safe key fixtures, Money/rate column helpers + probe.
+- Connection client, migration apply, explicit SQL helper, harness probe, tenant-safe key fixtures, Money/rate column helpers + probe, concurrency locking primitives + probe.
 - **No** product tables, RLS, Auth, Commands, tax/commission business rules, or RDS.
 
 ## Boundaries
 
 Domain and Shared Kernel must not import `@controlpyme/persistence`, `drizzle-orm`, or `pg`.
 Shared Kernel may export ID and Money/rate primitives; persistence may depend on Shared Kernel for those types/helpers.
+Concurrency helpers must not encode Sale/Cash/Allocation semantics — callers supply SET clauses and target relations.

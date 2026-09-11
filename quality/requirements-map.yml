@@ -261,9 +261,11 @@ requirements:
         ref: tests/architecture/fixtures/invalid-domain-persistence
     status: COVERED
     notes: >
-      Drizzle ORM + pg are the persistence stack. Explicit SQL helper is exported. Prisma/TypeORM
-      are rejected by package check. Domain is forbidden from importing drizzle/pg and from
-      importing @controlpyme/persistence (no-domain-to-persistence).
+      Drizzle ORM + pg are the persistence stack. Explicit SQL helper is exported for RLS,
+      FOR UPDATE, and advanced constraints (D-ARCH-332). Prisma/TypeORM are rejected by package
+      check. Domain is forbidden from importing drizzle/pg and from importing
+      @controlpyme/persistence (no-domain-to-persistence). Concurrency FOR UPDATE helpers land in
+      packages/persistence/src/locking (issue #39).
 
   - id: D-ARCH-333
     source: CPY-BASE-13
@@ -486,10 +488,19 @@ requirements:
     vertical_slices: []
     implementation:
       modules: [persistence, command-runtime]
+      issue: "#39"
     verification:
       - type: concurrency-test
-        ref: planned/optimistic-locking
-    status: PLANNED
+        ref: packages/persistence/src/concurrency.integration.test.ts
+      - type: unit-test
+        ref: packages/persistence/src/schema/row-version.test.ts
+      - type: unit-test
+        ref: packages/persistence/src/locking/locking.unit.test.ts
+    status: COVERED
+    notes: >
+      rowVersionColumn + updateWithExpectedRowVersion CAS. Concurrent writers with the same
+      version yield exactly one updated and one explicit optimistic_lock_conflict. No silent
+      overwrite. Command-runtime adoption remains EP-14-005.
 
   - id: D-ARCH-050
     source: CPY-BASE-13
@@ -499,10 +510,54 @@ requirements:
     vertical_slices: []
     implementation:
       modules: [persistence, command-runtime]
+      issue: "#39"
     verification:
       - type: concurrency-test
-        ref: planned/pessimistic-locking-primitives
-    status: PLANNED
+        ref: packages/persistence/src/concurrency.integration.test.ts
+      - type: unit-test
+        ref: packages/persistence/src/locking/locking.unit.test.ts
+    status: COVERED
+    notes: >
+      selectForUpdateByIds issues explicit SELECT ... FOR UPDATE. Blocking proven via
+      lock_timeout SQLSTATE 55P03 (not sleep authority). Allocation/cash usage remains EP-14-005+.
+
+  - id: D-ARCH-051
+    source: CPY-BASE-13
+    criticality: CRITICAL
+    milestone: M0
+    epics: [EP-14-003, EP-14-005]
+    vertical_slices: []
+    implementation:
+      modules: [persistence]
+      issue: "#39"
+    verification:
+      - type: unit-test
+        ref: packages/persistence/src/locking/locking.unit.test.ts
+      - type: concurrency-test
+        ref: packages/persistence/src/concurrency.integration.test.ts
+    status: COVERED
+    notes: >
+      canonicalLockOrder / applyCanonicalLockOrder. Default policy normalize; reject policy
+      throws NonCanonicalLockOrderError on reverse caller order.
+
+  - id: D-ARCH-052
+    source: CPY-BASE-13
+    criticality: CRITICAL
+    milestone: M0
+    epics: [EP-14-003, EP-14-005]
+    vertical_slices: []
+    implementation:
+      modules: [persistence]
+      issue: "#39"
+    verification:
+      - type: unit-test
+        ref: packages/persistence/src/locking/locking.unit.test.ts
+      - type: concurrency-test
+        ref: packages/persistence/src/concurrency.integration.test.ts
+    status: COVERED
+    notes: >
+      beginReadCommitted starts transactions at READ COMMITTED. No global SERIALIZABLE.
+      Explicit row locks provide concurrency control.
 
   - id: D-ARCH-057
     source: CPY-BASE-13

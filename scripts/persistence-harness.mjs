@@ -90,6 +90,7 @@ try {
       "run",
       "src/tenancy.integration.test.ts",
       "src/money.integration.test.ts",
+      "src/concurrency.integration.test.ts",
     ],
     {
       env: {
