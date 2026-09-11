@@ -7,12 +7,14 @@ const repoRoot = join(import.meta.dirname, "../..");
 
 describe("managed merge linked issue", () => {
   it("accepts exactly one explicit Closes #N reference", () => {
-    expect(linkedIssueNumberFromPrBody("Closes #39\n\nImplementation details.")) .toBe(39);
-    expect(linkedIssueNumberFromPrBody("closes   #40")) .toBe(40);
+    expect(linkedIssueNumberFromPrBody("Closes #39\n\nImplementation details.")).toBe(39);
+    expect(linkedIssueNumberFromPrBody("closes   #40")).toBe(40);
   });
 
   it("fails closed when linkage is missing, ambiguous, or invalid", () => {
-    expect(() => linkedIssueNumberFromPrBody("Implements issue #39")).toThrow(/expected exactly one/);
+    expect(() => linkedIssueNumberFromPrBody("Implements issue #39")).toThrow(
+      /expected exactly one/,
+    );
     expect(() => linkedIssueNumberFromPrBody("Closes #39\nCloses #40")).toThrow(/found 2/);
     expect(() => linkedIssueNumberFromPrBody("Closes #39 and closes #39")).toThrow(/found 2/);
     expect(() => linkedIssueNumberFromPrBody("Closes #0")).toThrow(/expected exactly one/);
@@ -25,7 +27,7 @@ describe("managed merge linked issue", () => {
     expect(workflow).not.toContain("rg -o 'Closes");
     expect(workflow).toContain("linkedIssueNumberFromPrBody");
     expect(workflow).toContain("ISSUE_OPEN=false");
-    expect(workflow).not.toContain("ISSUE_OPEN=true\n          if [ -n \"$ISSUE\" ]");
+    expect(workflow).not.toContain('ISSUE_OPEN=true\n          if [ -n "$ISSUE" ]');
     expect(workflow).toContain('gh issue close "$ISSUE_NUMBER" --reason completed');
     expect(workflow).toContain('if [ "$FINAL_ISSUE_STATE" != "closed" ]');
 
