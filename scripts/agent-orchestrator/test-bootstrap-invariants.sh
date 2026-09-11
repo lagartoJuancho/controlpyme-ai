@@ -236,6 +236,43 @@ fi
 
 pass "Finalization creates synthetic failure when trusted absent and parse-output missing"
 
+# Test 9: Secret-bearing reviewer workspace must be trusted, never PR HEAD
+echo
+echo "Test 9: Cursor reviewer must trust only the trusted checkout"
+
+CURSOR_REVIEW_STEP=$(awk '/name: Run fresh Independent Review/,/name: Complete check and explicitly dispatch next stage/' "$WORKFLOW_FILE")
+PROMPT_FILE="$REPO_ROOT/scripts/agent-orchestrator/prompts/review.md"
+
+if echo "$CURSOR_REVIEW_STEP" | grep -q -- '--workspace "\$PR_HEAD_PATH"'; then
+  fail "Secret-bearing Cursor reviewer must never use PR_HEAD_PATH as workspace"
+fi
+
+if ! echo "$CURSOR_REVIEW_STEP" | grep -q 'REVIEW_WORKSPACE="\$GITHUB_WORKSPACE/trusted"'; then
+  fail "Reviewer must bind REVIEW_WORKSPACE to the trusted checkout"
+fi
+
+if ! echo "$CURSOR_REVIEW_STEP" | grep -q 'assertTrustedReviewerWorkspace'; then
+  fail "Reviewer must enforce trusted workspace with runtime trust-boundary assertion"
+fi
+
+if ! echo "$CURSOR_REVIEW_STEP" | grep -q -- '--trust --workspace "\$REVIEW_WORKSPACE"'; then
+  fail "Non-interactive Cursor trust must apply only to REVIEW_WORKSPACE"
+fi
+
+if echo "$CURSOR_REVIEW_STEP" | grep -E -- '--trust.*PR_HEAD_PATH|PR_HEAD_PATH.*--trust' >/dev/null; then
+  fail "PR HEAD must never receive Cursor --trust"
+fi
+
+if grep -q 'inspect the PR HEAD worktree' "$PROMPT_FILE"; then
+  fail "Reviewer prompt must not instruct Cursor to inspect untrusted PR worktree"
+fi
+
+if ! grep -q 'untrusted, data-only input' "$PROMPT_FILE"; then
+  fail "Reviewer prompt must state that PR HEAD is untrusted data-only input"
+fi
+
+pass "Cursor reviewer trust is confined to trusted checkout; PR HEAD remains inert data"
+
 echo
 echo "==============================================="
 echo -e "${GREEN}All bootstrap invariant tests passed!${NC}"
