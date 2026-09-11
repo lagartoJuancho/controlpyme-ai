@@ -16,24 +16,127 @@ export function isReviewDisposition(value) {
   return REVIEW_DISPOSITIONS.includes(/** @type {any} */ (value));
 }
 
+/** @param {unknown} value */
+function isObjectRecord(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** @param {Record<string, unknown>} value */
+function looksLikeReviewObject(value) {
+  return "disposition" in value || "head_sha" in value || "headSha" in value;
+}
+
+/**
+ * Parse a string that must contain one structured review object, either as raw JSON
+ * or inside exactly one Markdown code fence. Free-form PASS/FAIL prose is never authority.
+ * Uses indexOf/slicing rather than arbitrary-input greedy regexes.
+ *
+ * @param {string} text
+ * @returns {Record<string, unknown>}
+ */
+function parseStructuredReviewString(text) {
+  const trimmed = text.trim();
+  if (trimmed.length === 0) {
+    throw new Error("REVIEW_PARSE_ERROR: empty structured review payload");
+  }
+
+  try {
+    const direct = JSON.parse(trimmed);
+    if (!isObjectRecord(direct)) {
+      throw new Error("REVIEW_PARSE_ERROR: structured review payload must be a JSON object");
+    }
+    return direct;
+  } catch (error) {
+    if (error instanceof Error && error.message.startsWith("REVIEW_PARSE_ERROR:")) {
+      throw error;
+    }
+  }
+
+  const openFence = trimmed.indexOf("```");
+  if (openFence === -1) {
+    throw new Error("REVIEW_PARSE_ERROR: no structured JSON review object");
+  }
+
+  const openingLineEnd = trimmed.indexOf("\n", openFence + 3);
+  if (openingLineEnd === -1) {
+    throw new Error("REVIEW_PARSE_ERROR: unterminated review code fence");
+  }
+
+  const language = trimmed
+    .slice(openFence + 3, openingLineEnd)
+    .trim()
+    .toLowerCase();
+  if (language !== "" && language !== "json") {
+    throw new Error(`REVIEW_PARSE_ERROR: unsupported review code fence language ${language}`);
+  }
+
+  const closeFence = trimmed.indexOf("```", openingLineEnd + 1);
+  if (closeFence === -1) {
+    throw new Error("REVIEW_PARSE_ERROR: unterminated review code fence");
+  }
+  if (trimmed.indexOf("```", closeFence + 3) !== -1) {
+    throw new Error("REVIEW_PARSE_ERROR: ambiguous multiple review code fences");
+  }
+
+  const fencedPayload = trimmed.slice(openingLineEnd + 1, closeFence).trim();
+  let parsed;
+  try {
+    parsed = JSON.parse(fencedPayload);
+  } catch {
+    throw new Error("REVIEW_PARSE_ERROR: fenced review payload is not valid JSON");
+  }
+  if (!isObjectRecord(parsed)) {
+    throw new Error("REVIEW_PARSE_ERROR: fenced review payload must be a JSON object");
+  }
+  return parsed;
+}
+
+/**
+ * Normalize the pinned Cursor CLI JSON envelope into one authoritative review object.
+ * Direct structured objects remain supported for tests/compatibility. If Cursor wraps
+ * the assistant response in `result`, that field must itself be an object or a string
+ * containing structured JSON. We never infer a disposition from prose.
+ *
+ * @param {string} raw
+ * @returns {Record<string, unknown>}
+ */
+function extractReviewObject(raw) {
+  let outer;
+  try {
+    outer = JSON.parse(raw);
+  } catch {
+    return parseStructuredReviewString(raw);
+  }
+
+  if (!isObjectRecord(outer)) {
+    throw new Error("REVIEW_PARSE_ERROR: Cursor output must be a JSON object");
+  }
+
+  if (looksLikeReviewObject(outer)) {
+    return outer;
+  }
+
+  const result = outer.result;
+  if (isObjectRecord(result)) {
+    return result;
+  }
+  if (typeof result === "string") {
+    return parseStructuredReviewString(result);
+  }
+
+  throw new Error("REVIEW_PARSE_ERROR: Cursor JSON envelope has no structured review result");
+}
+
 /**
  * Parse structured review result from agent JSON output.
  * @param {string} raw
  * @param {string} expectedHeadSha
  */
 export function parseReviewResult(raw, expectedHeadSha) {
-  let parsed;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    // Allow a trailing JSON object in mixed agent output.
-    const match = raw.match(/\{[\s\S]*"disposition"[\s\S]*\}/);
-    if (!match) throw new Error("REVIEW_PARSE_ERROR: no JSON object with disposition");
-    parsed = JSON.parse(match[0]);
-  }
+  const parsed = extractReviewObject(raw);
 
-  const disposition = parsed.disposition ?? parsed.result?.disposition;
-  const headSha = parsed.head_sha ?? parsed.headSha ?? parsed.result?.head_sha;
+  const disposition = parsed.disposition;
+  const headSha = parsed.head_sha ?? parsed.headSha;
   if (!isReviewDisposition(disposition)) {
     throw new Error(`REVIEW_PARSE_ERROR: invalid disposition ${String(disposition)}`);
   }
@@ -47,7 +150,7 @@ export function parseReviewResult(raw, expectedHeadSha) {
       expectedHeadSha,
       stale: true,
       summary: `Review head_sha ${headSha} does not match expected ${expectedHeadSha}`,
-      findings: parsed.findings ?? [],
+      findings: Array.isArray(parsed.findings) ? parsed.findings : [],
     };
   }
   return {
