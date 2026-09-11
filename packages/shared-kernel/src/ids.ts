@@ -8,7 +8,32 @@ type NodeCryptoWithUuidV7 = typeof nodeCrypto & {
   randomUUIDv7: () => string;
 };
 
-const UUID_V7_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+/**
+ * Safe linear-time UUIDv7 validator (avoids CodeQL ReDoS warnings).
+ * Format: xxxxxxxx-xxxx-7xxx-[89ab]xxx-xxxxxxxxxxxx (case-insensitive hex).
+ */
+function isHexChar(c: string): boolean {
+  return (c >= "0" && c <= "9") || (c >= "a" && c <= "f") || (c >= "A" && c <= "F");
+}
+
+function isUuidV7Format(value: string): boolean {
+  if (value.length !== 36) return false;
+  for (let i = 0; i < 36; i++) {
+    const c = value[i];
+    if (c === undefined) return false;
+    if (i === 8 || i === 13 || i === 18 || i === 23) {
+      if (c !== "-") return false;
+    } else if (i === 14) {
+      if (c !== "7") return false;
+    } else if (i === 19) {
+      const lower = c.toLowerCase();
+      if (lower !== "8" && lower !== "9" && lower !== "a" && lower !== "b") return false;
+    } else {
+      if (!isHexChar(c)) return false;
+    }
+  }
+  return true;
+}
 
 function randomUuidV7(): string {
   // Node 24+ provides randomUUIDv7; @types/node 24.x may lag the runtime API.
@@ -26,7 +51,7 @@ export function newMaterialId(): string {
 
 /** True when the string is a UUIDv7 (version nibble = 7). */
 export function isUuidV7(value: string): boolean {
-  return UUID_V7_RE.test(value);
+  return isUuidV7Format(value);
 }
 
 /**
