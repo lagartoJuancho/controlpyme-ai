@@ -291,3 +291,48 @@ describe("ISO-4217 Currency validation", () => {
     expect(typeof code).toBe("string");
   });
 });
+
+describe("ExactRate normalization - adversarial zero paths", () => {
+  it("handles long leading zero sequences in whole part without ReDoS", () => {
+    const longLeadingZeros = "0".repeat(10000) + "123.45";
+    const rate = exactRate(longLeadingZeros);
+    const normalized = exactRate("123.45");
+    expect(exactRatesEqual(rate, normalized)).toBe(true);
+  });
+
+  it("handles long trailing zero sequences in fraction part without ReDoS", () => {
+    const longTrailingZeros = "123.45" + "0".repeat(10000);
+    const rate = exactRate(longTrailingZeros);
+    const normalized = exactRate("123.45");
+    expect(exactRatesEqual(rate, normalized)).toBe(true);
+  });
+
+  it("handles all-zero whole part with long zero string", () => {
+    const allZeros = "0".repeat(10000);
+    const rate = exactRate(allZeros);
+    const zeroRate = exactRate("0");
+    expect(exactRatesEqual(rate, zeroRate)).toBe(true);
+  });
+
+  it("handles all-zero fraction with long zero string", () => {
+    const longZeroFraction = "1." + "0".repeat(10000);
+    const rate = exactRate(longZeroFraction);
+    const oneRate = exactRate("1");
+    expect(exactRatesEqual(rate, oneRate)).toBe(true);
+  });
+
+  it("handles combined leading and trailing zeros with long sequences", () => {
+    const complex = "0".repeat(5000) + "42." + "0".repeat(5000);
+    const rate = exactRate(complex);
+    const simple = exactRate("42");
+    expect(exactRatesEqual(rate, simple)).toBe(true);
+  });
+
+  it("preserves exact equality semantics across representations", () => {
+    expect(exactRatesEqual(exactRate("1"), exactRate("1.0"))).toBe(true);
+    expect(exactRatesEqual(exactRate("1.0"), exactRate("1.00"))).toBe(true);
+    expect(exactRatesEqual(exactRate("1"), exactRate("1.00"))).toBe(true);
+    expect(exactRatesEqual(exactRate("-0"), exactRate("0"))).toBe(true);
+    expect(exactRatesEqual(exactRate("-0.0"), exactRate("0"))).toBe(true);
+  });
+});

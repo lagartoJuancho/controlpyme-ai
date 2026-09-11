@@ -101,12 +101,36 @@ export function exactRatesEqual(a: ExactRate, b: ExactRate): boolean {
   return normalizeExactDecimal(a.decimal) === normalizeExactDecimal(b.decimal);
 }
 
+/**
+ * Linear trim of leading zeros from whole part, preserving at least one digit.
+ * "00123" → "123", "000" → "0", "0" → "0"
+ */
+function trimLeadingZeros(s: string): string {
+  let i = 0;
+  while (i < s.length - 1 && s[i] === "0") {
+    i++;
+  }
+  return s.slice(i);
+}
+
+/**
+ * Linear trim of trailing zeros from fraction part.
+ * "12300" → "123", "000" → "", "0" → ""
+ */
+function trimTrailingZeros(s: string): string {
+  let i = s.length - 1;
+  while (i >= 0 && s[i] === "0") {
+    i--;
+  }
+  return s.slice(0, i + 1);
+}
+
 function normalizeExactDecimal(decimal: string): string {
   const negative = decimal.startsWith("-");
   const raw = negative ? decimal.slice(1) : decimal;
   const [wholePart = "0", fractionPart = ""] = raw.split(".");
-  const whole = wholePart.replace(/^0+(?=\d)/, "") || "0";
-  const fraction = fractionPart.replace(/0+$/, "");
+  const whole = trimLeadingZeros(wholePart);
+  const fraction = trimTrailingZeros(fractionPart);
   const body = fraction.length > 0 ? `${whole}.${fraction}` : whole;
   if (body === "0") {
     return "0";
