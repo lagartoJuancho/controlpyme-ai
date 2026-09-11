@@ -67,7 +67,7 @@ jobs:
             PR="${{ github.event.pull_request.number }}"
             HEAD="${{ github.event.pull_request.head.sha }}"
           fi
-          LIVE=$(gh pr view "$PR" --json headRefOid,headRefName,labels --jq '{sha:.headRefOid,ref:.headRefName,labels:[.labels[].name]}')
+          LIVE=$(gh pr view "$PR" --repo "$GITHUB_REPOSITORY" --json headRefOid,headRefName,labels --jq '{sha:.headRefOid,ref:.headRefName,labels:[.labels[].name]}')
           LIVE_SHA=$(echo "$LIVE" | jq -r .sha)
           REF=$(echo "$LIVE" | jq -r .ref)
           if [[ "$REF" != agent/* ]]; then
@@ -249,7 +249,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p /tmp/orch
-          PR_META=$(gh pr view "$PR_NUMBER" --json body,title)
+          PR_META=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json body,title)
           PR_BODY=$(echo "$PR_META" | jq -r .body)
           PR_TITLE=$(echo "$PR_META" | jq -r .title)
           ISSUE=$(printf '%s\n' "$PR_BODY" | sed -nE 's/.*Closes[[:space:]]+#([0-9]+).*/\1/p' | head -1 || true)
@@ -343,7 +343,6 @@ jobs:
 
       - name: Complete check and explicitly dispatch next stage
         if: always()
-        working-directory: trusted
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           HEAD_SHA: ${{ steps.target.outputs.head_sha }}
@@ -357,7 +356,7 @@ jobs:
 
           RESOLVED_ISSUE="${ISSUE_NUMBER:-}"
           if [ -z "$RESOLVED_ISSUE" ] || [ "$RESOLVED_ISSUE" = "0" ]; then
-            PR_BODY=$(gh pr view "$PR_NUMBER" --json body --jq .body)
+            PR_BODY=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json body --jq .body)
             RESOLVED_ISSUE=$(printf '%s\n' "$PR_BODY" | sed -nE 's/.*Closes[[:space:]]+#([0-9]+).*/\1/p' | head -1 || true)
             if [ -z "$RESOLVED_ISSUE" ]; then
               RESOLVED_ISSUE=$(printf '%s\n' "$PR_BODY" | grep -oE '#[0-9]+' | head -1 | tr -d '#' || true)
@@ -395,21 +394,24 @@ jobs:
             -f output[title]="Independent Review ${DISPOSITION}" \
             -f output[summary]="$SUMMARY"
 
-          jq -n \
-            --arg kind review \
-            --argjson pr "$PR_NUMBER" \
-            --arg reviewerRunId "$GITHUB_RUN_ID" \
-            --arg headSha "$HEAD_SHA" \
-            --arg disposition "$DISPOSITION" \
-            '{kind:$kind,pr:($pr|tonumber),reviewerRunId:$reviewerRunId,exactHead:$headSha,disposition:$disposition,cursorApiKeyPresent:true,chain:"explicit_workflow_dispatch",trustedRef:"develop"}' \
-            > /tmp/orch/evidence.json
-          AGENT_ORCHESTRATOR_INPUT=/tmp/orch/evidence.json \
-            AGENT_ORCHESTRATOR_OUTPUT=/tmp/orch/evidence-out.json \
-            node ./scripts/agent-orchestrator/cli.mjs evidence
-          BODY=$(jq -r .body /tmp/orch/evidence-out.json)
-          gh api "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" --jq '.[] | select(.body|contains("cpy-agent:evidence:review")) | .id' \
-            | while read -r id; do gh api -X DELETE "repos/${GITHUB_REPOSITORY}/issues/comments/${id}"; done
-          gh pr comment "$PR_NUMBER" --body "$BODY"
+          if [ -d "$GITHUB_WORKSPACE/trusted" ]; then
+            cd "$GITHUB_WORKSPACE/trusted"
+            jq -n \
+              --arg kind review \
+              --argjson pr "$PR_NUMBER" \
+              --arg reviewerRunId "$GITHUB_RUN_ID" \
+              --arg headSha "$HEAD_SHA" \
+              --arg disposition "$DISPOSITION" \
+              '{kind:$kind,pr:($pr|tonumber),reviewerRunId:$reviewerRunId,exactHead:$headSha,disposition:$disposition,cursorApiKeyPresent:true,chain:"explicit_workflow_dispatch",trustedRef:"develop"}' \
+              > /tmp/orch/evidence.json
+            AGENT_ORCHESTRATOR_INPUT=/tmp/orch/evidence.json \
+              AGENT_ORCHESTRATOR_OUTPUT=/tmp/orch/evidence-out.json \
+              node ./scripts/agent-orchestrator/cli.mjs evidence
+            BODY=$(jq -r .body /tmp/orch/evidence-out.json)
+            gh api "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" --jq '.[] | select(.body|contains("cpy-agent:evidence:review")) | .id' \
+              | while read -r id; do gh api -X DELETE "repos/${GITHUB_REPOSITORY}/issues/comments/${id}"; done
+            gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body "$BODY"
+          fi
 
           echo "disposition=${DISPOSITION}" >> "$GITHUB_STEP_SUMMARY"
           echo "exact_head=${HEAD_SHA}" >> "$GITHUB_STEP_SUMMARY"
@@ -420,10 +422,13 @@ jobs:
             echo "pre_review_ci_remediation=true" >> "$GITHUB_STEP_SUMMARY"
           fi
 
-          LABELS=$(gh pr view "$PR_NUMBER" --json labels --jq '[.labels[].name]')
+          LABELS=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json labels --jq '[.labels[].name]')
           jq -n --arg disposition "$DISPOSITION" --argjson labels "$LABELS" \
             '{disposition:$disposition, labels:$labels}' > /tmp/orch/rem-input.json
           set +e
+          if [ -d "$GITHUB_WORKSPACE/trusted" ]; then
+            cd "$GITHUB_WORKSPACE/trusted"
+          fi
           AGENT_ORCHESTRATOR_INPUT=/tmp/orch/rem-input.json \
             AGENT_ORCHESTRATOR_OUTPUT=/tmp/orch/rem-output.json \
             node ./scripts/agent-orchestrator/cli.mjs plan-remediation
@@ -432,13 +437,13 @@ jobs:
 
           # check_run is evidence only — continuation is always explicit workflow_dispatch.
           if [ "$DISPOSITION" = "PASS" ]; then
-            gh workflow run agent-merge.yml -f pr_number="$PR_NUMBER"
+            gh workflow run agent-merge.yml --repo "$GITHUB_REPOSITORY" -f pr_number="$PR_NUMBER"
             echo "dispatched_merge=true" >> "$GITHUB_STEP_SUMMARY"
           elif [ "$ACTION" = "REMEDIATE" ]; then
             NEXT_LABEL=$(jq -r .nextLabel /tmp/orch/rem-output.json)
             FINDINGS=$(jq -c .findings /tmp/orch/parse-output.json)
-            gh pr edit "$PR_NUMBER" --add-label "$NEXT_LABEL" || true
-            gh workflow run agent-implement.yml \
+            gh pr edit "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --add-label "$NEXT_LABEL" || true
+            gh workflow run agent-implement.yml --repo "$GITHUB_REPOSITORY" \
               -f issue_number="$RESOLVED_ISSUE" \
               -f mode=remediate \
               -f pr_number="$PR_NUMBER" \
@@ -446,7 +451,7 @@ jobs:
             echo "dispatched_remediate=true" >> "$GITHUB_STEP_SUMMARY"
           elif [ "$ACTION" = "STOP" ]; then
             STATUS=$(jq -r .status /tmp/orch/rem-output.json)
-            gh pr edit "$PR_NUMBER" --add-label "automation:$(echo "$STATUS" | tr '[:upper:]' '[:lower:]' | tr '_' '-')" || true
+            gh pr edit "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --add-label "automation:$(echo "$STATUS" | tr '[:upper:]' '[:lower:]' | tr '_' '-')" || true
             echo "stop_status=${STATUS}" >> "$GITHUB_STEP_SUMMARY"
           fi
 
