@@ -920,7 +920,9 @@ describe("orchestrator workflows and runbook", () => {
     expect(completeStep[0]).toContain(
       'if [ -z "$RESOLVED_ISSUE" ] || [ "$RESOLVED_ISSUE" = "0" ]; then',
     );
-    expect(completeStep[0]).toContain('PR_BODY=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json body --jq .body)');
+    expect(completeStep[0]).toContain(
+      'PR_BODY=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json body --jq .body)',
+    );
     expect(completeStep[0]).toContain("Closes[[:space:]]+#([0-9]+)");
 
     // Assert remediation dispatch with mode=remediate
