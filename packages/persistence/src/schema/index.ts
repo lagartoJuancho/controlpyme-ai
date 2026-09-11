@@ -8,6 +8,8 @@ export {
   type LogicalSchemaName,
   type PlatformSchemaName,
 } from "./logical-schemas.js";
+export { amountMinorColumn, currencyColumn, exactRateColumn } from "./money-columns.js";
+export { moneyRateProbe } from "./money-rate-probe.js";
 export { tenancyChild, tenancyParent } from "./tenancy-fixtures.js";
 export {
   tenantLeadingIndex,

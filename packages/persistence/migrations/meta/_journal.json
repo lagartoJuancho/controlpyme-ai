@@ -15,6 +15,13 @@
       "when": 1789046101071,
       "tag": "0001_tenancy_fixtures",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1789067738781,
+      "tag": "0002_money_rate_probe",
+      "breakpoints": true
     }
   ]
 }

@@ -49,6 +49,7 @@ export default defineConfig({
       "apps/scheduler/vitest.config.ts",
       "apps/web/vite.config.ts",
       "packages/persistence",
+      "packages/shared-kernel",
     ],
     coverage: {
       provider: "v8",

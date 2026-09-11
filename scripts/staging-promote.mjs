@@ -210,16 +210,37 @@ export function parseSha256Sums(text) {
   for (const line of text.split(/\r?\n/)) {
     const trimmed = line.trim();
     if (!trimmed) continue;
-    const match = trimmed.match(/^([a-f0-9]{64})\s+\*?(.+)$/i);
-    if (!match) throw new SafeError("INVALID_SHA256SUMS_LINE");
-    map.set(match[2].trim(), match[1].toLowerCase());
+    // Linear parsing to avoid CodeQL ReDoS warning on .+ with library input
+    if (trimmed.length < 65) throw new SafeError("INVALID_SHA256SUMS_LINE");
+    const hash = trimmed.slice(0, 64).toLowerCase();
+    for (let i = 0; i < 64; i++) {
+      const c = hash[i];
+      if (c === undefined || !((c >= "0" && c <= "9") || (c >= "a" && c <= "f"))) {
+        throw new SafeError("INVALID_SHA256SUMS_LINE");
+      }
+    }
+    const rest = trimmed.slice(64).trim();
+    if (rest.length === 0) throw new SafeError("INVALID_SHA256SUMS_LINE");
+    const filename = rest.startsWith("*") ? rest.slice(1).trim() : rest;
+    if (filename.length === 0) throw new SafeError("INVALID_SHA256SUMS_LINE");
+    map.set(filename, hash);
   }
   return map;
 }
 
 export function taskDefinitionFamily(taskDefinitionArn) {
-  const match = String(taskDefinitionArn).match(/task-definition\/([^/:]+)(?::\d+)?$/);
-  return match ? match[1] : null;
+  // Linear parsing to avoid CodeQL ReDoS warning on \d+ with library input
+  const s = String(taskDefinitionArn);
+  const prefix = "task-definition/";
+  const prefixIdx = s.indexOf(prefix);
+  if (prefixIdx === -1) return null;
+  const start = prefixIdx + prefix.length;
+  let end = start;
+  while (end < s.length && s[end] !== "/" && s[end] !== ":") {
+    end++;
+  }
+  if (end === start) return null;
+  return s.slice(start, end);
 }
 
 /**
@@ -629,9 +650,20 @@ export async function executePromotion(dir, evidencePath, env = process.env) {
     }
 
     const loadOut = runQuiet("docker", ["load", "-i", archive]);
-    const loaded = loadOut.match(/Loaded image(?: ID)?:\s*(.+)$/m);
-    if (!loaded) throw new SafeError("DOCKER_LOAD_PARSE_FAILED");
-    const localRef = loaded[1].trim();
+    // Linear parsing to avoid CodeQL ReDoS warning on .+ with library input
+    const prefix1 = "Loaded image: ";
+    const prefix2 = "Loaded image ID: ";
+    let refStart = -1;
+    if (loadOut.includes(prefix1)) {
+      refStart = loadOut.indexOf(prefix1) + prefix1.length;
+    } else if (loadOut.includes(prefix2)) {
+      refStart = loadOut.indexOf(prefix2) + prefix2.length;
+    }
+    if (refStart === -1) throw new SafeError("DOCKER_LOAD_PARSE_FAILED");
+    let refEnd = loadOut.indexOf("\n", refStart);
+    if (refEnd === -1) refEnd = loadOut.length;
+    const localRef = loadOut.slice(refStart, refEnd).trim();
+    if (localRef.length === 0) throw new SafeError("DOCKER_LOAD_PARSE_FAILED");
     assertNoLatest(localRef);
 
     mappings[service] = promoteVerifiedImageToEcr({

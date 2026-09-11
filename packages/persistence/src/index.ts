@@ -20,10 +20,14 @@ export {
   type PersistenceConnectionOptions,
 } from "./client.js";
 export {
+  amountMinorColumn,
+  currencyColumn,
+  exactRateColumn,
   harnessProbe,
   isLogicalSchemaName,
   isPlatformSchemaName,
   LOGICAL_SCHEMAS,
+  moneyRateProbe,
   PLATFORM_SCHEMAS,
   persistenceSchema,
   TENANT_OWNED_OWNERSHIP,

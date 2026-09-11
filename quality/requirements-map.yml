@@ -387,6 +387,28 @@ requirements:
     notes: >
       LOGICAL_SCHEMAS constant is the executable final schema map. No premature product DDL.
 
+  - id: C-ARCH-001
+    source: CPY-BASE-13
+    criticality: CRITICAL
+    milestone: M0
+    epics: [EP-14-003]
+    vertical_slices: []
+    implementation:
+      modules: [shared-kernel, persistence]
+      issue: "#38"
+    verification:
+      - type: unit-test
+        ref: packages/shared-kernel/src/money.test.ts
+      - type: postgresql-integration
+        ref: packages/persistence/src/money.integration.test.ts
+      - type: architecture-test
+        ref: tests/architecture/money-types.test.ts
+    status: COVERED
+    notes: >
+      Exact Money/rate persistence primitives establish a single authoritative
+      representation for material amounts (bigint + ISO-4217 + NUMERIC). Projections
+      remain non-authoritative; no second float truth.
+
   - id: D-ARCH-041
     source: CPY-BASE-13
     criticality: CRITICAL
@@ -395,12 +417,60 @@ requirements:
     vertical_slices: []
     implementation:
       modules: [shared-kernel, persistence]
+      issue: "#38"
     verification:
       - type: property-test
-        ref: planned/money-minor-units
+        ref: packages/shared-kernel/src/money.property.test.ts
+      - type: unit-test
+        ref: packages/shared-kernel/src/money.test.ts
       - type: postgresql-integration
-        ref: planned/money-bigint-roundtrip
-    status: PLANNED
+        ref: packages/persistence/src/money.integration.test.ts
+      - type: architecture-test
+        ref: tests/architecture/money-types.test.ts
+    status: COVERED
+    notes: >
+      Money { amount_minor: bigint, currency: ISO-4217 }. No float authority.
+      Persistence probe proves BIGINT round-trip including > MAX_SAFE_INTEGER.
+
+  - id: D-ARCH-042
+    source: CPY-BASE-13
+    criticality: CRITICAL
+    milestone: M0
+    epics: [EP-14-003]
+    vertical_slices: []
+    implementation:
+      modules: [shared-kernel, persistence]
+      issue: "#38"
+    verification:
+      - type: unit-test
+        ref: packages/shared-kernel/src/money.test.ts
+      - type: postgresql-integration
+        ref: packages/persistence/src/money.integration.test.ts
+    status: COVERED
+    notes: >
+      Currency required on Money contract and CHAR(3) NOT NULL without DEFAULT on
+      money_rate_probe fixture.
+
+  - id: D-ARCH-043
+    source: CPY-BASE-13
+    criticality: CRITICAL
+    milestone: M0
+    epics: [EP-14-003]
+    vertical_slices: []
+    implementation:
+      modules: [shared-kernel, persistence]
+      issue: "#38"
+    verification:
+      - type: unit-test
+        ref: packages/shared-kernel/src/money.test.ts
+      - type: serialization-guard
+        ref: packages/persistence/src/money-serialization.guard.test.ts
+      - type: postgresql-integration
+        ref: packages/persistence/src/money.integration.test.ts
+    status: COVERED
+    notes: >
+      ExactRate decimal string + NUMERIC string-mode. Rejects JS number/float.
+      No speculative IVA/commission rounding rules.
 
   - id: D-ARCH-049
     source: CPY-BASE-13
@@ -836,6 +906,53 @@ requirements:
     notes: >
       Compose and harness reject non-18 majors. CI Local PostgreSQL 18 job runs smoke +
       persistence:harness.
+
+  - id: D-ARCH-334
+    source: CPY-BASE-13
+    criticality: CRITICAL
+    milestone: M0
+    epics: [EP-14-003]
+    vertical_slices: []
+    implementation:
+      modules: [shared-kernel, persistence]
+      issue: "#38"
+    verification:
+      - type: unit-test
+        ref: packages/shared-kernel/src/money.test.ts
+      - type: property-test
+        ref: packages/shared-kernel/src/money.property.test.ts
+      - type: postgresql-integration
+        ref: packages/persistence/src/money.integration.test.ts
+      - type: serialization-guard
+        ref: packages/persistence/src/money-serialization.guard.test.ts
+      - type: architecture-test
+        ref: tests/architecture/money-types.test.ts
+    status: COVERED
+    notes: >
+      Physical amount_minor BIGINT; backend bigint; wire amount_minor string.
+      Guards reject JS number authority and silent bigint→number precision loss.
+
+  - id: D-ARCH-335
+    source: CPY-BASE-13
+    criticality: CRITICAL
+    milestone: M0
+    epics: [EP-14-003]
+    vertical_slices: []
+    implementation:
+      modules: [shared-kernel, persistence]
+      issue: "#38"
+    verification:
+      - type: unit-test
+        ref: packages/shared-kernel/src/money.test.ts
+      - type: postgresql-integration
+        ref: packages/persistence/src/money.integration.test.ts
+      - type: serialization-guard
+        ref: packages/persistence/src/money-serialization.guard.test.ts
+    status: COVERED
+    notes: >
+      Rates use unconstrained NUMERIC + ExactRate decimal string. Fixture scales
+      round-trip exactly; float/number rejected. Business tax/commission rounding
+      remains out of scope.
 
   - id: D-ARCH-336
     source: CPY-BASE-13
