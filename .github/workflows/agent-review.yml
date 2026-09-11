@@ -354,6 +354,21 @@ jobs:
         run: |
           set -euo pipefail
 
+          # Fail closed: if target resolution did not produce PR/HEAD, terminate cleanly without orchestrator execution.
+          if [ -z "${PR_NUMBER:-}" ] || [ -z "${HEAD_SHA:-}" ]; then
+            echo "BOOTSTRAP_FAILED: steps.target did not produce PR_NUMBER or HEAD_SHA"
+            echo "bootstrap_failed=true" >> "$GITHUB_STEP_SUMMARY"
+            echo "pr_number=${PR_NUMBER:-EMPTY}" >> "$GITHUB_STEP_SUMMARY"
+            echo "head_sha=${HEAD_SHA:-EMPTY}" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
+          # Fail closed: trusted checkout must exist for any orchestrator node script execution.
+          TRUSTED_OK=false
+          if [ -d "$GITHUB_WORKSPACE/trusted" ] && [ -f "$GITHUB_WORKSPACE/trusted/scripts/agent-orchestrator/cli.mjs" ]; then
+            TRUSTED_OK=true
+          fi
+
           RESOLVED_ISSUE="${ISSUE_NUMBER:-}"
           if [ -z "$RESOLVED_ISSUE" ] || [ "$RESOLVED_ISSUE" = "0" ]; then
             PR_BODY=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json body --jq .body)
@@ -387,14 +402,17 @@ jobs:
           DISPOSITION=$(jq -r .disposition /tmp/orch/parse-output.json)
           CONCLUSION=$(jq -r .checkConclusion /tmp/orch/parse-output.json)
           SUMMARY=$(jq -r .summary /tmp/orch/parse-output.json)
-          gh api -X PATCH "repos/${GITHUB_REPOSITORY}/check-runs/${CHECK_ID}" \
-            -f status=completed \
-            -f conclusion="$CONCLUSION" \
-            -f completed_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-            -f output[title]="Independent Review ${DISPOSITION}" \
-            -f output[summary]="$SUMMARY"
+          if [ -n "${CHECK_ID:-}" ]; then
+            gh api -X PATCH "repos/${GITHUB_REPOSITORY}/check-runs/${CHECK_ID}" \
+              -f status=completed \
+              -f conclusion="$CONCLUSION" \
+              -f completed_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+              -f output[title]="Independent Review ${DISPOSITION}" \
+              -f output[summary]="$SUMMARY"
+          fi
 
-          if [ -d "$GITHUB_WORKSPACE/trusted" ]; then
+          # Evidence and remediation planning require trusted orchestrator code.
+          if [ "$TRUSTED_OK" = "true" ]; then
             cd "$GITHUB_WORKSPACE/trusted"
             jq -n \
               --arg kind review \
@@ -411,6 +429,18 @@ jobs:
             gh api "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" --jq '.[] | select(.body|contains("cpy-agent:evidence:review")) | .id' \
               | while read -r id; do gh api -X DELETE "repos/${GITHUB_REPOSITORY}/issues/comments/${id}"; done
             gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body "$BODY"
+
+            LABELS=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json labels --jq '[.labels[].name]')
+            jq -n --arg disposition "$DISPOSITION" --argjson labels "$LABELS" \
+              '{disposition:$disposition, labels:$labels}' > /tmp/orch/rem-input.json
+            AGENT_ORCHESTRATOR_INPUT=/tmp/orch/rem-input.json \
+              AGENT_ORCHESTRATOR_OUTPUT=/tmp/orch/rem-output.json \
+              node ./scripts/agent-orchestrator/cli.mjs plan-remediation
+            ACTION=$(jq -r .action /tmp/orch/rem-output.json)
+          else
+            echo "TRUSTED_CHECKOUT_MISSING: cannot execute orchestrator evidence/remediation logic"
+            echo "trusted_ok=false" >> "$GITHUB_STEP_SUMMARY"
+            ACTION="STOP"
           fi
 
           echo "disposition=${DISPOSITION}" >> "$GITHUB_STEP_SUMMARY"
@@ -422,37 +452,26 @@ jobs:
             echo "pre_review_ci_remediation=true" >> "$GITHUB_STEP_SUMMARY"
           fi
 
-          LABELS=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json labels --jq '[.labels[].name]')
-          jq -n --arg disposition "$DISPOSITION" --argjson labels "$LABELS" \
-            '{disposition:$disposition, labels:$labels}' > /tmp/orch/rem-input.json
-          set +e
-          if [ -d "$GITHUB_WORKSPACE/trusted" ]; then
-            cd "$GITHUB_WORKSPACE/trusted"
-          fi
-          AGENT_ORCHESTRATOR_INPUT=/tmp/orch/rem-input.json \
-            AGENT_ORCHESTRATOR_OUTPUT=/tmp/orch/rem-output.json \
-            node ./scripts/agent-orchestrator/cli.mjs plan-remediation
-          set -e
-          ACTION=$(jq -r .action /tmp/orch/rem-output.json)
-
-          # check_run is evidence only — continuation is always explicit workflow_dispatch.
-          if [ "$DISPOSITION" = "PASS" ]; then
-            gh workflow run agent-merge.yml --repo "$GITHUB_REPOSITORY" -f pr_number="$PR_NUMBER"
-            echo "dispatched_merge=true" >> "$GITHUB_STEP_SUMMARY"
-          elif [ "$ACTION" = "REMEDIATE" ]; then
-            NEXT_LABEL=$(jq -r .nextLabel /tmp/orch/rem-output.json)
-            FINDINGS=$(jq -c .findings /tmp/orch/parse-output.json)
-            gh pr edit "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --add-label "$NEXT_LABEL" || true
-            gh workflow run agent-implement.yml --repo "$GITHUB_REPOSITORY" \
-              -f issue_number="$RESOLVED_ISSUE" \
-              -f mode=remediate \
-              -f pr_number="$PR_NUMBER" \
-              -f findings_json="$FINDINGS"
-            echo "dispatched_remediate=true" >> "$GITHUB_STEP_SUMMARY"
-          elif [ "$ACTION" = "STOP" ]; then
-            STATUS=$(jq -r .status /tmp/orch/rem-output.json)
-            gh pr edit "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --add-label "automation:$(echo "$STATUS" | tr '[:upper:]' '[:lower:]' | tr '_' '-')" || true
-            echo "stop_status=${STATUS}" >> "$GITHUB_STEP_SUMMARY"
+          # Dispatch next stage only when trusted orchestrator succeeded.
+          if [ "$TRUSTED_OK" = "true" ]; then
+            if [ "$DISPOSITION" = "PASS" ]; then
+              gh workflow run agent-merge.yml --repo "$GITHUB_REPOSITORY" -f pr_number="$PR_NUMBER"
+              echo "dispatched_merge=true" >> "$GITHUB_STEP_SUMMARY"
+            elif [ "$ACTION" = "REMEDIATE" ]; then
+              NEXT_LABEL=$(jq -r .nextLabel /tmp/orch/rem-output.json)
+              FINDINGS=$(jq -c .findings /tmp/orch/parse-output.json)
+              gh pr edit "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --add-label "$NEXT_LABEL" || true
+              gh workflow run agent-implement.yml --repo "$GITHUB_REPOSITORY" \
+                -f issue_number="$RESOLVED_ISSUE" \
+                -f mode=remediate \
+                -f pr_number="$PR_NUMBER" \
+                -f findings_json="$FINDINGS"
+              echo "dispatched_remediate=true" >> "$GITHUB_STEP_SUMMARY"
+            elif [ "$ACTION" = "STOP" ]; then
+              STATUS=$(jq -r .status /tmp/orch/rem-output.json)
+              gh pr edit "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --add-label "automation:$(echo "$STATUS" | tr '[:upper:]' '[:lower:]' | tr '_' '-')" || true
+              echo "stop_status=${STATUS}" >> "$GITHUB_STEP_SUMMARY"
+            fi
           fi
 
           if [ "$DISPOSITION" != "PASS" ]; then
