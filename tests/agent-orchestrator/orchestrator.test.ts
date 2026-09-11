@@ -712,7 +712,9 @@ describe("reviewer trust boundary", () => {
     expect(review).toContain("Install dependencies from trusted develop only");
     expect(review).toContain("working-directory: trusted");
     expect(review).not.toMatch(/working-directory:\s*pr-head[\s\S]{0,200}pnpm install/);
-    expect(review).toContain('--workspace "$PR_HEAD_PATH"');
+    expect(review).toContain('REVIEW_WORKSPACE="$GITHUB_WORKSPACE/trusted"');
+    expect(review).toContain('--trust --workspace "$REVIEW_WORKSPACE"');
+    expect(review).not.toContain('--workspace "$PR_HEAD_PATH"');
     expect(review).toContain("unset CURSOR_API_KEY");
     expect(review).toContain("Assert trust boundary");
   });
