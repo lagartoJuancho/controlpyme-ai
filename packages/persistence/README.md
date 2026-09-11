@@ -43,7 +43,7 @@ Neutral helpers in `src/schema/money-columns.ts`:
 - `currency CHAR(3)` **NOT NULL**, no default
 - rates as unconstrained `NUMERIC` with `{ mode: "string" }` (exact decimal; no float authority)
 
-Domain Money/ExactRate types live in `@controlpyme/shared-kernel`. This package only adapts physical persistence.
+Domain Money/ExactRate types live in `@controlpyme/shared-kernel`. This package only adapts physical persistence via column helpers and `moneyToBind` / `moneyFromRow` / `exactRateToBind` / `exactRateFromRow` (string/bigint authority only).
 
 ## Scope
 
