@@ -920,8 +920,18 @@ describe("orchestrator workflows and runbook", () => {
     expect(completeStep[0]).toContain(
       'if [ -z "$RESOLVED_ISSUE" ] || [ "$RESOLVED_ISSUE" = "0" ]; then',
     );
-    expect(completeStep[0]).toContain('PR_BODY=$(gh pr view "$PR_NUMBER" --json body --jq .body)');
+    expect(completeStep[0]).toContain(
+      'PR_BODY=$(gh pr view "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json body --jq .body)',
+    );
     expect(completeStep[0]).toContain("Closes[[:space:]]+#([0-9]+)");
+
+    // Assert fail-closed bootstrap guard before any PR lookup
+    expect(completeStep[0]).toContain('if [ -z "${PR_NUMBER:-}" ] || [ -z "${HEAD_SHA:-}" ]; then');
+    expect(completeStep[0]).toContain("BOOTSTRAP_FAILED");
+
+    // Assert TRUSTED_OK flag gates all orchestrator node execution
+    expect(completeStep[0]).toContain("TRUSTED_OK=false");
+    expect(completeStep[0]).toContain('if [ "$TRUSTED_OK" = "true" ]; then');
 
     // Assert remediation dispatch with mode=remediate
     expect(completeStep[0]).toContain('elif [ "$ACTION" = "REMEDIATE" ]; then');
