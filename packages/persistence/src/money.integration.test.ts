@@ -6,8 +6,6 @@ import {
   exactRateFromUnknown,
   exactRatesEqual,
   money,
-  parseMoney,
-  serializeMoney,
   wouldLosePrecisionAsNumber,
 } from "@controlpyme/shared-kernel";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -19,6 +17,7 @@ import {
   type PersistenceClient,
 } from "./client.js";
 import { resolveHarnessConnectionString } from "./connection.js";
+import { exactRateFromRow, exactRateToBind, moneyFromRow, moneyToBind } from "./money-adapters.js";
 
 const runIntegration = process.env.PERSISTENCE_INTEGRATION === "1";
 
@@ -54,6 +53,7 @@ describe.runIf(runIntegration)("Money/rate exact persistence (PostgreSQL)", () =
         expect(wouldLosePrecisionAsNumber(amount)).toBe(true);
       }
 
+      const bind = moneyToBind(money(amount, "ARS"));
       const inserted = await executeExplicitSql<{
         amount_minor: string;
         currency: string;
@@ -62,7 +62,7 @@ describe.runIf(runIntegration)("Money/rate exact persistence (PostgreSQL)", () =
         `INSERT INTO persistence.money_rate_probe(amount_minor, currency, rate)
          VALUES ($1::bigint, $2, $3::numeric)
          RETURNING amount_minor::text AS amount_minor, currency`,
-        [amount.toString(10), "ARS", "0.21"],
+        [bind.amount_minor, bind.currency, exactRateToBind(exactRate("0.21"))],
       );
 
       expect(inserted.rows).toHaveLength(1);
@@ -70,23 +70,20 @@ describe.runIf(runIntegration)("Money/rate exact persistence (PostgreSQL)", () =
       expect(row.currency.trim()).toBe("ARS");
       expect(row.amount_minor).toBe(amount.toString(10));
 
-      const restored = parseMoney({
-        amount_minor: row.amount_minor,
-        currency: row.currency.trim(),
-      });
+      const restored = moneyFromRow(row);
       expect(restored).toEqual(money(amount, "ARS"));
       expect(typeof restored.amountMinor).toBe("bigint");
     }
   });
 
   it("stores and recovers currency without implicit default", async () => {
-    const wire = serializeMoney(money(100n, "USD"));
+    const bind = moneyToBind(money(100n, "USD"));
     const inserted = await executeExplicitSql<{ currency: string }>(
       client,
       `INSERT INTO persistence.money_rate_probe(amount_minor, currency, rate)
        VALUES ($1::bigint, $2, '1')
        RETURNING currency`,
-      [wire.amount_minor, wire.currency],
+      [bind.amount_minor, bind.currency],
     );
     expect(inserted.rows[0]?.currency.trim()).toBe("USD");
 
@@ -108,15 +105,16 @@ describe.runIf(runIntegration)("Money/rate exact persistence (PostgreSQL)", () =
         `INSERT INTO persistence.money_rate_probe(amount_minor, currency, rate)
          VALUES (0, 'EUR', $1::numeric)
          RETURNING rate::text AS rate, (rate = $1::numeric) AS equal`,
-        [rate.decimal],
+        [exactRateToBind(rate)],
       );
       expect(inserted.rows[0]?.equal).toBe(true);
-      expect(exactRatesEqual(exactRate(inserted.rows[0]!.rate), rate)).toBe(true);
+      expect(exactRatesEqual(exactRateFromRow(inserted.rows[0]!.rate), rate)).toBe(true);
     }
   });
 
   it("rejects invalid rate formats at the shared-kernel boundary before persistence", () => {
     expect(() => exactRate("1e-2")).toThrow(/invalid decimal format/i);
     expect(() => exactRateFromUnknown(0.21)).toThrow(/must not be a JS number/i);
+    expect(() => exactRateFromRow(0.21)).toThrow(/must not be a JS number/i);
   });
 });

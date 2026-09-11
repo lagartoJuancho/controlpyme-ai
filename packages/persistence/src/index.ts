@@ -20,6 +20,13 @@ export {
   type PersistenceConnectionOptions,
 } from "./client.js";
 export {
+  exactRateFromRow,
+  exactRateToBind,
+  moneyFromRow,
+  moneyToBind,
+  type MoneyBind,
+} from "./money-adapters.js";
+export {
   amountMinorColumn,
   currencyColumn,
   exactRateColumn,

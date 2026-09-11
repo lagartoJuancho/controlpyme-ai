@@ -399,6 +399,8 @@ requirements:
     verification:
       - type: unit-test
         ref: packages/shared-kernel/src/money.test.ts
+      - type: unit-test
+        ref: packages/persistence/src/money-adapters.test.ts
       - type: postgresql-integration
         ref: packages/persistence/src/money.integration.test.ts
       - type: architecture-test
@@ -423,6 +425,8 @@ requirements:
         ref: packages/shared-kernel/src/money.property.test.ts
       - type: unit-test
         ref: packages/shared-kernel/src/money.test.ts
+      - type: unit-test
+        ref: packages/persistence/src/money-adapters.test.ts
       - type: postgresql-integration
         ref: packages/persistence/src/money.integration.test.ts
       - type: architecture-test
@@ -463,6 +467,8 @@ requirements:
     verification:
       - type: unit-test
         ref: packages/shared-kernel/src/money.test.ts
+      - type: property-test
+        ref: packages/shared-kernel/src/rate.property.test.ts
       - type: serialization-guard
         ref: packages/persistence/src/money-serialization.guard.test.ts
       - type: postgresql-integration
@@ -921,6 +927,8 @@ requirements:
         ref: packages/shared-kernel/src/money.test.ts
       - type: property-test
         ref: packages/shared-kernel/src/money.property.test.ts
+      - type: unit-test
+        ref: packages/persistence/src/money-adapters.test.ts
       - type: postgresql-integration
         ref: packages/persistence/src/money.integration.test.ts
       - type: serialization-guard
@@ -944,6 +952,10 @@ requirements:
     verification:
       - type: unit-test
         ref: packages/shared-kernel/src/money.test.ts
+      - type: property-test
+        ref: packages/shared-kernel/src/rate.property.test.ts
+      - type: unit-test
+        ref: packages/persistence/src/money-adapters.test.ts
       - type: postgresql-integration
         ref: packages/persistence/src/money.integration.test.ts
       - type: serialization-guard
