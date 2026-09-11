@@ -453,6 +453,7 @@ jobs:
           fi
 
           # Dispatch next stage only when trusted orchestrator succeeded.
+          # check_run is evidence only — continuation is always explicit workflow_dispatch.
           if [ "$TRUSTED_OK" = "true" ]; then
             if [ "$DISPOSITION" = "PASS" ]; then
               gh workflow run agent-merge.yml --repo "$GITHUB_REPOSITORY" -f pr_number="$PR_NUMBER"
