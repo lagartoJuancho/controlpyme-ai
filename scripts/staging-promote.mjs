@@ -218,8 +218,18 @@ export function parseSha256Sums(text) {
 }
 
 export function taskDefinitionFamily(taskDefinitionArn) {
-  const match = String(taskDefinitionArn).match(/task-definition\/([^/:]+)(?::\d+)?$/);
-  return match ? match[1] : null;
+  // Linear parsing to avoid CodeQL ReDoS warning on \d+ with library input
+  const s = String(taskDefinitionArn);
+  const prefix = "task-definition/";
+  const prefixIdx = s.indexOf(prefix);
+  if (prefixIdx === -1) return null;
+  const start = prefixIdx + prefix.length;
+  let end = start;
+  while (end < s.length && s[end] !== "/" && s[end] !== ":") {
+    end++;
+  }
+  if (end === start) return null;
+  return s.slice(start, end);
 }
 
 /**

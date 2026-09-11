@@ -193,11 +193,23 @@ async function smokeApi(tag) {
   ]);
   try {
     const portResult = docker(["port", name, "3001/tcp"]);
-    const match = (portResult.stdout ?? "").match(/127\.0\.0\.1:(\d+)/);
-    if (match === null || match[1] === undefined) {
-      throw new Error(`could not read mapped port: ${portResult.stdout}`);
+    // Linear parsing to avoid CodeQL ReDoS warning on \d+ with library input
+    const stdout = portResult.stdout ?? "";
+    const prefix = "127.0.0.1:";
+    const prefixIdx = stdout.indexOf(prefix);
+    if (prefixIdx === -1) {
+      throw new Error(`could not find ${prefix} in port output: ${stdout}`);
     }
-    const base = `http://127.0.0.1:${match[1]}`;
+    const portStart = prefixIdx + prefix.length;
+    let portEnd = portStart;
+    while (portEnd < stdout.length && stdout[portEnd] >= "0" && stdout[portEnd] <= "9") {
+      portEnd++;
+    }
+    if (portEnd === portStart) {
+      throw new Error(`could not read mapped port: ${stdout}`);
+    }
+    const portStr = stdout.slice(portStart, portEnd);
+    const base = `http://127.0.0.1:${portStr}`;
     const health = await waitForHttp(`${base}/health`);
     const healthBody = await health.json();
     if (health.status !== 200 || healthBody.status !== "ok") {
