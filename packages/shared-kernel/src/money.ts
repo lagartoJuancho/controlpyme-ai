@@ -23,7 +23,29 @@ export type MoneyWire = {
 
 const INT64_MIN = -(2n ** 63n);
 const INT64_MAX = 2n ** 63n - 1n;
-const AMOUNT_MINOR_STRING_RE = /^-?(?:0|[1-9]\d*)$/;
+
+/**
+ * Safe linear-time decimal integer string validator (avoids polynomial ReDoS).
+ * Accepts: "-123", "0", "42", rejects: "01", "1.5", "1e3", "abc".
+ */
+function isDecimalIntegerString(value: string): boolean {
+  if (value.length === 0) return false;
+  let i = 0;
+  if (value[0] === "-") {
+    if (value.length === 1) return false;
+    i = 1;
+  }
+  if (value[i] === "0") {
+    return i + 1 === value.length;
+  }
+  if (value[i] < "1" || value[i] > "9") return false;
+  i++;
+  while (i < value.length) {
+    if (value[i] < "0" || value[i] > "9") return false;
+    i++;
+  }
+  return true;
+}
 
 export function isAmountMinorInInt64Range(value: bigint): boolean {
   return value >= INT64_MIN && value <= INT64_MAX;
@@ -82,7 +104,7 @@ export function parseMoney(wire: MoneyWire | { amount_minor: unknown; currency: 
   if (typeof wire.amount_minor !== "string") {
     throw new Error("Money.amount_minor must be a decimal integer string");
   }
-  if (!AMOUNT_MINOR_STRING_RE.test(wire.amount_minor)) {
+  if (!isDecimalIntegerString(wire.amount_minor)) {
     throw new Error(`Money.amount_minor is not a valid integer string: ${wire.amount_minor}`);
   }
   if (typeof wire.currency !== "string") {

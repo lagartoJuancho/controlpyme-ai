@@ -13,11 +13,42 @@ export type ExactRate = {
   readonly decimal: string;
 };
 
-/** Finite decimal without scientific notation or leading zeros (except 0.xxx / -0.xxx). */
-const EXACT_DECIMAL_RE = /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/;
-
+/**
+ * Safe linear-time exact decimal validator (avoids polynomial ReDoS).
+ * Accepts: "-123.45", "0.5", "42", "0", rejects: "01", "1e3", ".5", "1.", "abc".
+ */
 export function isExactDecimalString(value: string): boolean {
-  return EXACT_DECIMAL_RE.test(value);
+  if (value.length === 0) return false;
+  let i = 0;
+  if (value[0] === "-") {
+    if (value.length === 1) return false;
+    i = 1;
+  }
+  if (value[i] === "0") {
+    if (i + 1 === value.length) return true;
+    if (value[i + 1] !== ".") return false;
+    i += 2;
+    if (i >= value.length) return false;
+    while (i < value.length) {
+      if (value[i] < "0" || value[i] > "9") return false;
+      i++;
+    }
+    return true;
+  }
+  if (value[i] < "1" || value[i] > "9") return false;
+  i++;
+  while (i < value.length && value[i] >= "0" && value[i] <= "9") {
+    i++;
+  }
+  if (i === value.length) return true;
+  if (value[i] !== ".") return false;
+  i++;
+  if (i >= value.length) return false;
+  while (i < value.length) {
+    if (value[i] < "0" || value[i] > "9") return false;
+    i++;
+  }
+  return true;
 }
 
 /**
