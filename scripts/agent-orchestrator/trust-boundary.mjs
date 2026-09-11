@@ -74,7 +74,9 @@ export function assertTrustedReviewerWorkspace(input) {
     );
   }
   if (reviewerWorkspacePath === prHeadCheckoutPath) {
-    throw new Error("TRUST_BOUNDARY: PR HEAD must remain data-only and cannot be a trusted reviewer workspace");
+    throw new Error(
+      "TRUST_BOUNDARY: PR HEAD must remain data-only and cannot be a trusted reviewer workspace",
+    );
   }
   return {
     ok: true,
