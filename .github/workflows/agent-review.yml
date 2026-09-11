@@ -321,8 +321,20 @@ jobs:
           jq -r .prompt /tmp/orch/prompt-output.json > /tmp/orch/prompt.txt
           jq -e '.containsIssueBody == true' /tmp/orch/prompt-output.json >/dev/null
 
+          REVIEW_WORKSPACE="$GITHUB_WORKSPACE/trusted"
+          export REVIEW_WORKSPACE
+          node --input-type=module <<'NODE'
+          import { assertTrustedReviewerWorkspace } from "./scripts/agent-orchestrator/trust-boundary.mjs";
+          assertTrustedReviewerWorkspace({
+            trustedCheckoutPath: `${process.env.GITHUB_WORKSPACE}/trusted`,
+            prHeadCheckoutPath: process.env.PR_HEAD_PATH,
+            reviewerWorkspacePath: process.env.REVIEW_WORKSPACE,
+            env: process.env,
+          });
+          NODE
+
           BIN="$HOME/.local/cpy-cursor-cli/dist-package/cursor-agent"
-          "$BIN" -p --mode ask --output-format json --workspace "$PR_HEAD_PATH" "$(cat /tmp/orch/prompt.txt)" \
+          "$BIN" -p --mode ask --output-format json --trust --workspace "$REVIEW_WORKSPACE" "$(cat /tmp/orch/prompt.txt)" \
             > /tmp/orch/review-raw.json
 
           node -e "const fs=require('fs');const k=process.env.CURSOR_API_KEY;let t=fs.readFileSync('/tmp/orch/review-raw.json','utf8');if(k)t=t.split(k).join('[REDACTED]');fs.writeFileSync('/tmp/orch/review-raw.redacted.json',t);"
