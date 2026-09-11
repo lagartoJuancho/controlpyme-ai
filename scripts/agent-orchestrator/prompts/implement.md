@@ -38,13 +38,14 @@ Also read current module code on branch `{{base_branch}}` / worktree.
 - Update `quality/requirements-map.yml` when normative coverage changes (D-PLAN-060).
 - Never print, commit, or echo secrets. Never ask for `CURSOR_API_KEY` in PR text.
 - Do **not** merge the PR. Do **not** claim Independent Review.
+- Before returning control, run `pnpm format`. If formatting fails, run `pnpm format:write`, inspect the resulting diff for scope creep, then rerun `pnpm format` until green. Drizzle-generated journal/snapshot JSON is not exempt.
 
 ## Deliverable
 
 1. Implement on branch `{{branch_name}}` from `{{base_branch}}`.
-2. Run reasonable local checks when efficient.
-3. Push and open/update a PR with `Closes #{{issue_number}}`, Epic/Milestone/baseline IDs, and label `automation:managed`.
-4. End with a short summary. If blocked on a material decision, write a PR/issue comment containing exactly:
+2. Run reasonable local checks, including the mandatory formatting gate above.
+3. Leave the worktree ready for the trusted workflow to commit/push and open/update a PR with `Closes #{{issue_number}}`, Epic/Milestone/baseline IDs, and label `automation:managed`.
+4. End with a short summary. If blocked on a material decision, emit exactly:
 
 ```json
 { "disposition": "DECISION_REQUIRED", "summary": "..." }

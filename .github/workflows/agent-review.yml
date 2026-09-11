@@ -135,7 +135,6 @@ jobs:
             commandCwd: process.cwd(),
             env: process.env,
           });
-          // Simulate forbidden pattern: PR-HEAD pnpm with secret must throw.
           let threw = false;
           try {
             assertNoUntrustedExecutionWithSecret(["pnpm install --frozen-lockfile"], {
@@ -172,6 +171,7 @@ jobs:
           echo "check_id=${CHECK_ID}" >> "$GITHUB_OUTPUT"
 
       - name: Wait for required CI checks on exact HEAD (except Independent Review)
+        id: ci
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           HEAD_SHA: ${{ steps.target.outputs.head_sha }}
@@ -181,25 +181,53 @@ jobs:
           REQUIRED=$(node --input-type=module -e "import { loadOrchestrationManifest } from './scripts/agent-orchestrator/manifest.mjs'; console.log(loadOrchestrationManifest().required_status_contexts.filter(c=>c!=='Independent Review').join('\n'));")
           for i in $(seq 1 60); do
             gh api "repos/${GITHUB_REPOSITORY}/commits/${HEAD_SHA}/check-runs" --paginate \
-              --jq '[.check_runs[] | {name, head_sha, status, conclusion}]' > /tmp/checks.json
+              --jq '[.check_runs[] | {id,name,head_sha,status,conclusion,started_at}]' > /tmp/checks.json
             OK=1
+            FAILURES='[]'
             while IFS= read -r name; do
               [ -z "$name" ] && continue
-              HIT=$(jq -r --arg n "$name" --arg h "$HEAD_SHA" \
-                '[.[] | select(.name==$n and .head_sha==$h and .status=="completed" and .conclusion=="success")] | length' /tmp/checks.json)
-              if [ "$HIT" = "0" ]; then OK=0; fi
+              LATEST=$(jq -c --arg n "$name" --arg h "$HEAD_SHA" \
+                '[.[] | select(.name==$n and .head_sha==$h)] | sort_by(.id) | last // empty' /tmp/checks.json)
+              if [ -z "$LATEST" ]; then
+                OK=0
+                continue
+              fi
+              STATUS=$(echo "$LATEST" | jq -r .status)
+              CONCLUSION=$(echo "$LATEST" | jq -r '.conclusion // ""')
+              if [ "$STATUS" = "completed" ] && [ "$CONCLUSION" = "success" ]; then
+                continue
+              fi
+              OK=0
+              if [ "$STATUS" = "completed" ]; then
+                FAILURES=$(echo "$FAILURES" | jq --arg name "$name" --arg conclusion "$CONCLUSION" \
+                  '. + [{severity:"BLOCKING",source:"required-ci",summary:("Required CI check failed: " + $name + " (" + $conclusion + ")")}]')
+              fi
             done <<< "$REQUIRED"
+
+            if [ "$(echo "$FAILURES" | jq 'length')" -gt 0 ]; then
+              echo "ci_failed=true" >> "$GITHUB_OUTPUT"
+              echo "findings_json=$(echo "$FAILURES" | jq -c .)" >> "$GITHUB_OUTPUT"
+              echo "required_ci_failed=true"
+              exit 0
+            fi
             if [ "$OK" = "1" ]; then
+              echo "ci_failed=false" >> "$GITHUB_OUTPUT"
+              echo "findings_json=[]" >> "$GITHUB_OUTPUT"
               echo "required_ci_green=true"
               exit 0
             fi
             echo "waiting for required CI on ${HEAD_SHA} (attempt ${i})"
             sleep 20
           done
-          echo "Timed out waiting for required CI checks on ${HEAD_SHA}"
-          exit 1
+
+          TIMEOUT_FINDINGS=$(printf '%s\n' "$REQUIRED" | jq -R -s \
+            'split("\n") | map(select(length>0)) | map({severity:"BLOCKING",source:"required-ci",summary:("Required CI check did not become green before timeout: " + .)})')
+          echo "ci_failed=true" >> "$GITHUB_OUTPUT"
+          echo "findings_json=$(echo "$TIMEOUT_FINDINGS" | jq -c .)" >> "$GITHUB_OUTPUT"
+          echo "required_ci_timeout=true"
 
       - name: Install pinned Cursor Agent CLI from trusted develop contract
+        if: steps.ci.outputs.ci_failed != 'true'
         working-directory: trusted
         run: |
           set -euo pipefail
@@ -211,6 +239,7 @@ jobs:
 
       - name: Resolve linked issue and build trusted review context bundle
         id: issue
+        if: steps.ci.outputs.ci_failed != 'true'
         working-directory: trusted
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -223,9 +252,9 @@ jobs:
           PR_META=$(gh pr view "$PR_NUMBER" --json body,title)
           PR_BODY=$(echo "$PR_META" | jq -r .body)
           PR_TITLE=$(echo "$PR_META" | jq -r .title)
-          ISSUE=$(echo "$PR_BODY" | rg -o 'Closes #[0-9]+' | head -1 | rg -o '[0-9]+' || true)
+          ISSUE=$(printf '%s\n' "$PR_BODY" | sed -nE 's/.*Closes[[:space:]]+#([0-9]+).*/\1/p' | head -1 || true)
           if [ -z "$ISSUE" ]; then
-            ISSUE=$(echo "$PR_BODY" | rg -o '#[0-9]+' | head -1 | rg -o '[0-9]+' || true)
+            ISSUE=$(printf '%s\n' "$PR_BODY" | grep -oE '#[0-9]+' | head -1 | tr -d '#' || true)
           fi
           ISSUE=${ISSUE:-0}
           echo "issue_number=${ISSUE}" >> "$GITHUB_OUTPUT"
@@ -237,7 +266,7 @@ jobs:
             ISSUE_JSON=$(gh api "repos/${GITHUB_REPOSITORY}/issues/${ISSUE}" --jq '{number, title, body, state}')
             COMMENTS=$(gh api "repos/${GITHUB_REPOSITORY}/issues/${ISSUE}/comments" --jq '[.[] | {id, author:.user.login, body, created_at}]')
             IBODY=$(echo "$ISSUE_JSON" | jq -r .body)
-            EPIC_NUM=$(echo "$IBODY" | rg -o 'Epic:[^\n]*#([0-9]+)' -r '$1' | head -1 || true)
+            EPIC_NUM=$(printf '%s\n' "$IBODY" | sed -nE 's/^Epic:.*#([0-9]+).*/\1/p' | head -1 || true)
             if [ -n "$EPIC_NUM" ]; then
               EPIC_JSON=$(gh api "repos/${GITHUB_REPOSITORY}/issues/${EPIC_NUM}" --jq '{number, title, body}')
             fi
@@ -265,6 +294,7 @@ jobs:
             node ./scripts/agent-orchestrator/cli.mjs build-context-bundle
 
       - name: Run fresh Independent Review (secret only for trusted cursor-agent)
+        if: steps.ci.outputs.ci_failed != 'true'
         working-directory: trusted
         env:
           CURSOR_API_KEY: ${{ secrets.CURSOR_API_KEY }}
@@ -278,7 +308,6 @@ jobs:
           set -euo pipefail
           unset GITHUB_TOKEN GH_TOKEN || true
           # GH_TOKEN intentionally absent — Cursor consumes the trusted context bundle only.
-          # Checkouts used persist-credentials: false (no token in .git/config).
           jq -n \
             --arg kind review \
             --arg head_sha "$HEAD_SHA" \
@@ -321,17 +350,41 @@ jobs:
           CHECK_ID: ${{ steps.check.outputs.check_id }}
           PR_NUMBER: ${{ steps.target.outputs.pr_number }}
           ISSUE_NUMBER: ${{ steps.issue.outputs.issue_number }}
+          CI_FAILED: ${{ steps.ci.outputs.ci_failed }}
+          CI_FINDINGS_JSON: ${{ steps.ci.outputs.findings_json }}
         run: |
           set -euo pipefail
+
+          RESOLVED_ISSUE="${ISSUE_NUMBER:-}"
+          if [ -z "$RESOLVED_ISSUE" ] || [ "$RESOLVED_ISSUE" = "0" ]; then
+            PR_BODY=$(gh pr view "$PR_NUMBER" --json body --jq .body)
+            RESOLVED_ISSUE=$(printf '%s\n' "$PR_BODY" | sed -nE 's/.*Closes[[:space:]]+#([0-9]+).*/\1/p' | head -1 || true)
+            if [ -z "$RESOLVED_ISSUE" ]; then
+              RESOLVED_ISSUE=$(printf '%s\n' "$PR_BODY" | grep -oE '#[0-9]+' | head -1 | tr -d '#' || true)
+            fi
+          fi
+          RESOLVED_ISSUE=${RESOLVED_ISSUE:-0}
+
+          if [ "${CI_FAILED:-false}" = "true" ]; then
+            jq -n \
+              --arg headSha "$HEAD_SHA" \
+              --argjson findings "${CI_FINDINGS_JSON:-[]}" \
+              '{disposition:"CHANGES_REQUIRED",headSha:$headSha,expectedHeadSha:$headSha,stale:false,summary:"Required CI failed before independent review; automatic remediation required.",findings:$findings,checkConclusion:"failure"}' \
+              > /tmp/orch/parse-output.json
+          fi
+
           if [ ! -f /tmp/orch/parse-output.json ]; then
-            gh api -X PATCH "repos/${GITHUB_REPOSITORY}/check-runs/${CHECK_ID}" \
-              -f status=completed \
-              -f conclusion=failure \
-              -f completed_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-              -f output[title]='Independent Review failed' \
-              -f output[summary]='Review did not produce a parseable disposition for this HEAD.'
+            if [ -n "${CHECK_ID:-}" ]; then
+              gh api -X PATCH "repos/${GITHUB_REPOSITORY}/check-runs/${CHECK_ID}" \
+                -f status=completed \
+                -f conclusion=failure \
+                -f completed_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+                -f output[title]='Independent Review failed' \
+                -f output[summary]='Review did not produce a parseable disposition for this HEAD.'
+            fi
             exit 1
           fi
+
           DISPOSITION=$(jq -r .disposition /tmp/orch/parse-output.json)
           CONCLUSION=$(jq -r .checkConclusion /tmp/orch/parse-output.json)
           SUMMARY=$(jq -r .summary /tmp/orch/parse-output.json)
@@ -362,6 +415,10 @@ jobs:
           echo "exact_head=${HEAD_SHA}" >> "$GITHUB_STEP_SUMMARY"
           echo "reviewer_run=${GITHUB_RUN_ID}" >> "$GITHUB_STEP_SUMMARY"
           echo "chain=explicit_workflow_dispatch" >> "$GITHUB_STEP_SUMMARY"
+          if [ "${CI_FAILED:-false}" = "true" ]; then
+            echo "reviewer_cursor_invoked=false" >> "$GITHUB_STEP_SUMMARY"
+            echo "pre_review_ci_remediation=true" >> "$GITHUB_STEP_SUMMARY"
+          fi
 
           LABELS=$(gh pr view "$PR_NUMBER" --json labels --jq '[.labels[].name]')
           jq -n --arg disposition "$DISPOSITION" --argjson labels "$LABELS" \
@@ -382,7 +439,7 @@ jobs:
             FINDINGS=$(jq -c .findings /tmp/orch/parse-output.json)
             gh pr edit "$PR_NUMBER" --add-label "$NEXT_LABEL" || true
             gh workflow run agent-implement.yml \
-              -f issue_number="$ISSUE_NUMBER" \
+              -f issue_number="$RESOLVED_ISSUE" \
               -f mode=remediate \
               -f pr_number="$PR_NUMBER" \
               -f findings_json="$FINDINGS"

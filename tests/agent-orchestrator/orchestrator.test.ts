@@ -809,6 +809,133 @@ describe("orchestrator workflows and runbook", () => {
     ).toContain("Explicit dispatch chaining");
   });
 
+  it("prohibits runtime ripgrep dependency in implement and review workflows", () => {
+    const implement = readFileSync(join(repoRoot, ".github/workflows/agent-implement.yml"), "utf8");
+    const review = readFileSync(join(repoRoot, ".github/workflows/agent-review.yml"), "utf8");
+
+    // Assert no runtime invocations of rg or ripgrep in workflow run commands
+    expect(implement).not.toMatch(/\brg\s+/);
+    expect(implement).not.toMatch(/\bripgrep\b/);
+    expect(review).not.toMatch(/\brg\s+/);
+    expect(review).not.toMatch(/\bripgrep\b/);
+
+    // Allow rg in comments or step names, but not in actual run/shell commands
+    const implementRunBlocks = implement.match(/run:\s*\|[\s\S]*?(?=\n\s{0,6}[^\s])/g) || [];
+    const reviewRunBlocks = review.match(/run:\s*\|[\s\S]*?(?=\n\s{0,6}[^\s])/g) || [];
+
+    for (const block of implementRunBlocks) {
+      expect(block).not.toMatch(/\brg\s+/);
+    }
+    for (const block of reviewRunBlocks) {
+      expect(block).not.toMatch(/\brg\s+/);
+    }
+  });
+
+  it("trusted implement workflow executes formatting before write auth and commit-push", () => {
+    const implement = readFileSync(join(repoRoot, ".github/workflows/agent-implement.yml"), "utf8");
+
+    // Find positions of key operations
+    const cursorStepMatch = implement.match(
+      /- name: Run Cursor Agent CLI[\s\S]*?(?=\n\s{0,6}- name:)/,
+    );
+    expect(cursorStepMatch).toBeTruthy();
+
+    const formatStepMatch = implement.match(
+      /- name: Normalize formatting before trusted commit[\s\S]*?(?=\n\s{0,6}- name:)/,
+    );
+    expect(formatStepMatch).toBeTruthy();
+
+    const pushStepMatch = implement.match(
+      /- name: Commit, push, upsert managed PR[\s\S]*?(?=\n\s{0,6}- name:)/,
+    );
+    expect(pushStepMatch).toBeTruthy();
+
+    // Assert ordering: Cursor → format → push
+    const cursorPos = implement.indexOf(cursorStepMatch[0]);
+    const formatPos = implement.indexOf(formatStepMatch[0]);
+    const pushPos = implement.indexOf(pushStepMatch[0]);
+
+    expect(formatPos).toBeGreaterThan(cursorPos);
+    expect(pushPos).toBeGreaterThan(formatPos);
+
+    // Assert format step executes both format:write and format
+    expect(formatStepMatch[0]).toContain("pnpm format:write");
+    expect(formatStepMatch[0]).toContain("pnpm format");
+
+    // Assert format step has no GitHub write auth
+    expect(formatStepMatch[0]).not.toContain("gh auth setup-git");
+    expect(formatStepMatch[0]).toMatch(/GITHUB_TOKEN:\s*""/);
+    expect(formatStepMatch[0]).toMatch(/GH_TOKEN:\s*""/);
+
+    // Assert push step has write auth after formatting
+    expect(pushStepMatch[0]).toContain("gh auth setup-git");
+
+    // Verify format:write comes before format check by checking line order
+    const lines = formatStepMatch[0].split("\n");
+    const formatWriteLine = lines.findIndex((line) => line.trim() === "pnpm format:write");
+    const formatCheckLine = lines.findIndex((line) => line.trim() === "pnpm format");
+    expect(formatWriteLine).toBeGreaterThan(-1);
+    expect(formatCheckLine).toBeGreaterThan(-1);
+    expect(formatCheckLine).toBeGreaterThan(formatWriteLine);
+  });
+
+  it("completed required-CI failure triggers bounded remediation without reviewer Cursor", () => {
+    const review = readFileSync(join(repoRoot, ".github/workflows/agent-review.yml"), "utf8");
+
+    // Assert CI wait step produces ci_failed and findings_json outputs
+    const ciWaitStep = review.match(
+      /- name: Wait for required CI checks[\s\S]*?(?=\n\s{0,6}- name:)/,
+    );
+    expect(ciWaitStep).toBeTruthy();
+    expect(ciWaitStep[0]).toContain('echo "ci_failed=true"');
+    expect(ciWaitStep[0]).toContain('echo "findings_json=');
+    expect(ciWaitStep[0]).toContain("required_ci_failed=true");
+    expect(ciWaitStep[0]).toContain("required_ci_green=true");
+
+    // Assert Cursor install and review steps are conditional on ci_failed != 'true'
+    const cursorInstallStep = review.match(
+      /- name: Install pinned Cursor Agent CLI[\s\S]*?(?=\n\s{0,6}- name:)/,
+    );
+    expect(cursorInstallStep).toBeTruthy();
+    expect(cursorInstallStep[0]).toMatch(/if:\s*steps\.ci\.outputs\.ci_failed\s*!=\s*['"]true['"]/);
+
+    const cursorReviewStep = review.match(
+      /- name: Run fresh Independent Review[\s\S]*?(?=\n\s{0,6}- name:)/,
+    );
+    expect(cursorReviewStep).toBeTruthy();
+    expect(cursorReviewStep[0]).toMatch(/if:\s*steps\.ci\.outputs\.ci_failed\s*!=\s*['"]true['"]/);
+
+    // Assert complete-check step creates CHANGES_REQUIRED disposition when CI_FAILED is true
+    const completeStep = review.match(
+      /- name: Complete check and explicitly dispatch next stage[\s\S]*$/,
+    );
+    expect(completeStep).toBeTruthy();
+    expect(completeStep[0]).toContain('if [ "${CI_FAILED:-false}" = "true" ]; then');
+    expect(completeStep[0]).toContain('disposition:"CHANGES_REQUIRED"');
+    expect(completeStep[0]).toContain('checkConclusion:"failure"');
+    expect(completeStep[0]).toContain("Required CI failed before independent review");
+
+    // Assert issue resolution even when normal issue step is skipped
+    expect(completeStep[0]).toContain('RESOLVED_ISSUE="${ISSUE_NUMBER:-}"');
+    expect(completeStep[0]).toContain(
+      'if [ -z "$RESOLVED_ISSUE" ] || [ "$RESOLVED_ISSUE" = "0" ]; then',
+    );
+    expect(completeStep[0]).toContain('PR_BODY=$(gh pr view "$PR_NUMBER" --json body --jq .body)');
+    expect(completeStep[0]).toContain("Closes[[:space:]]+#([0-9]+)");
+
+    // Assert remediation dispatch with mode=remediate
+    expect(completeStep[0]).toContain('elif [ "$ACTION" = "REMEDIATE" ]; then');
+    expect(completeStep[0]).toContain("gh workflow run agent-implement.yml");
+    expect(completeStep[0]).toContain('-f issue_number="$RESOLVED_ISSUE"');
+    expect(completeStep[0]).toContain("-f mode=remediate");
+    expect(completeStep[0]).toContain('-f pr_number="$PR_NUMBER"');
+    expect(completeStep[0]).toContain('-f findings_json="$FINDINGS"');
+
+    // Assert reviewer Cursor is not invoked when pre-review CI remediation occurs
+    expect(completeStep[0]).toContain('echo "reviewer_cursor_invoked=false"');
+    expect(completeStep[0]).toContain('echo "pre_review_ci_remediation=true"');
+  });
+
   it("cli preflight fails closed without paid Cursor when disabled", () => {
     const dir = mkdtempSync(join(tmpdir(), "orch-"));
     const input = join(dir, "in.json");
