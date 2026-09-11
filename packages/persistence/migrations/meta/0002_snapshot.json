@@ -147,14 +147,8 @@
           "tableFrom": "tenancy_child",
           "tableTo": "tenancy_parent",
           "schemaTo": "persistence",
-          "columnsFrom": [
-            "workspace_id",
-            "parent_id"
-          ],
-          "columnsTo": [
-            "workspace_id",
-            "id"
-          ],
+          "columnsFrom": ["workspace_id", "parent_id"],
+          "columnsTo": ["workspace_id", "id"],
           "onDelete": "no action",
           "onUpdate": "no action"
         }
@@ -162,10 +156,7 @@
       "compositePrimaryKeys": {
         "tenancy_child_workspace_id_id_pk": {
           "name": "tenancy_child_workspace_id_id_pk",
-          "columns": [
-            "workspace_id",
-            "id"
-          ]
+          "columns": ["workspace_id", "id"]
         }
       },
       "uniqueConstraints": {},
@@ -217,10 +208,7 @@
       "compositePrimaryKeys": {
         "tenancy_parent_workspace_id_id_pk": {
           "name": "tenancy_parent_workspace_id_id_pk",
-          "columns": [
-            "workspace_id",
-            "id"
-          ]
+          "columns": ["workspace_id", "id"]
         }
       },
       "uniqueConstraints": {},
