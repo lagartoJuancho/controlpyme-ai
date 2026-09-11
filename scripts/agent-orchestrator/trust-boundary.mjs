@@ -48,6 +48,43 @@ export function assertReviewerTrustBoundary(input) {
 }
 
 /**
+ * A secret-bearing Cursor reviewer may trust only the trusted orchestrator checkout.
+ * The PR HEAD checkout remains inert review data and must never be the Cursor workspace.
+ * @param {{
+ *   trustedCheckoutPath: string,
+ *   prHeadCheckoutPath: string,
+ *   reviewerWorkspacePath: string,
+ *   env: Record<string, string | undefined>,
+ * }} input
+ */
+export function assertTrustedReviewerWorkspace(input) {
+  const { trustedCheckoutPath, prHeadCheckoutPath, reviewerWorkspacePath, env } = input;
+  if (!env.CURSOR_API_KEY) {
+    throw new Error("CURSOR_API_KEY missing (existence=false)");
+  }
+  if (!trustedCheckoutPath || !prHeadCheckoutPath || !reviewerWorkspacePath) {
+    throw new Error("TRUST_BOUNDARY: reviewer workspace paths are required");
+  }
+  if (trustedCheckoutPath === prHeadCheckoutPath) {
+    throw new Error("TRUST_BOUNDARY: trusted checkout must be distinct from PR HEAD checkout");
+  }
+  if (reviewerWorkspacePath !== trustedCheckoutPath) {
+    throw new Error(
+      `TRUST_BOUNDARY: secret-bearing Cursor reviewer workspace must be trusted checkout (${trustedCheckoutPath}), not ${reviewerWorkspacePath}`,
+    );
+  }
+  if (reviewerWorkspacePath === prHeadCheckoutPath) {
+    throw new Error("TRUST_BOUNDARY: PR HEAD must remain data-only and cannot be a trusted reviewer workspace");
+  }
+  return {
+    ok: true,
+    trustedRef: TRUSTED_ORCHESTRATOR_REF,
+    reviewerWorkspaceIsTrusted: true,
+    prHeadIsDataOnly: true,
+  };
+}
+
+/**
  * Env for running PR-HEAD-controlled scripts (install/lifecycle). Must never include the secret.
  * @param {Record<string, string | undefined>} env
  */
