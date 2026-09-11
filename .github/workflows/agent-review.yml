@@ -387,16 +387,26 @@ jobs:
               > /tmp/orch/parse-output.json
           fi
 
+          # Fail closed: if parse output is missing and trusted orchestrator is unavailable, create synthetic failure disposition.
           if [ ! -f /tmp/orch/parse-output.json ]; then
-            if [ -n "${CHECK_ID:-}" ]; then
-              gh api -X PATCH "repos/${GITHUB_REPOSITORY}/check-runs/${CHECK_ID}" \
-                -f status=completed \
-                -f conclusion=failure \
-                -f completed_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-                -f output[title]='Independent Review failed' \
-                -f output[summary]='Review did not produce a parseable disposition for this HEAD.'
+            if [ "$TRUSTED_OK" = "false" ]; then
+              echo "TRUSTED_CHECKOUT_MISSING: parse-output absent and trusted/ unavailable — synthetic fail-closed"
+              jq -n \
+                --arg headSha "$HEAD_SHA" \
+                '{disposition:"CHANGES_REQUIRED",headSha:$headSha,expectedHeadSha:$headSha,stale:false,summary:"Trusted checkout missing; review cannot proceed.",findings:[{severity:"BLOCKING",source:"trusted-checkout",summary:"Trusted develop checkout required for independent review was not available."}],checkConclusion:"failure"}' \
+                > /tmp/orch/parse-output.json
+            else
+              # Trusted exists but parse output missing — unexpected failure path
+              if [ -n "${CHECK_ID:-}" ]; then
+                gh api -X PATCH "repos/${GITHUB_REPOSITORY}/check-runs/${CHECK_ID}" \
+                  -f status=completed \
+                  -f conclusion=failure \
+                  -f completed_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+                  -f output[title]='Independent Review failed' \
+                  -f output[summary]='Review did not produce a parseable disposition for this HEAD.'
+              fi
+              exit 1
             fi
-            exit 1
           fi
 
           DISPOSITION=$(jq -r .disposition /tmp/orch/parse-output.json)

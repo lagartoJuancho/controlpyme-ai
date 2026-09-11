@@ -194,6 +194,48 @@ fi
 
 pass "gh pr view command has correct syntax with --repo flag"
 
+# Test 8: Verify synthetic parse-output when TRUSTED_OK=false and parse-output missing
+echo
+echo "Test 8: Finalization must create synthetic failure when trusted absent and parse-output missing"
+
+# This tests the exact case: target resolved but trusted/ checkout failed
+# The finalization step must NOT attempt jq on missing parse-output.json
+# Instead it must create a synthetic failure disposition before reading
+
+FINAL_STEP=$(grep -A 200 'name: Complete check and explicitly dispatch next stage' "$WORKFLOW_FILE")
+
+# Must check if parse-output exists before attempting to read it
+if ! echo "$FINAL_STEP" | grep -q 'if \[ ! -f /tmp/orch/parse-output.json \]'; then
+  fail "Finalization must check if parse-output.json exists before reading"
+fi
+
+# When trusted unavailable and parse output missing, must create synthetic failure
+if ! echo "$FINAL_STEP" | grep -q 'if \[ "\$TRUSTED_OK" = "false" \]'; then
+  fail "Parse-output check must have TRUSTED_OK=false branch for synthetic failure"
+fi
+
+if ! echo "$FINAL_STEP" | grep -q 'TRUSTED_CHECKOUT_MISSING.*parse-output absent'; then
+  fail "Must log TRUSTED_CHECKOUT_MISSING when creating synthetic failure"
+fi
+
+if ! echo "$FINAL_STEP" | grep -q 'disposition:"CHANGES_REQUIRED"'; then
+  fail "Must create synthetic CHANGES_REQUIRED disposition when trusted absent"
+fi
+
+if ! echo "$FINAL_STEP" | grep -q 'Trusted checkout missing; review cannot proceed'; then
+  fail "Synthetic failure must have descriptive summary about missing trusted checkout"
+fi
+
+# DISPOSITION read must happen AFTER the parse-output existence/creation logic
+DISPOSITION_LINE=$(echo "$FINAL_STEP" | grep -n 'DISPOSITION=\$(jq -r .disposition' | head -1 | cut -d: -f1)
+PARSE_CHECK_LINE=$(echo "$FINAL_STEP" | grep -n 'if \[ ! -f /tmp/orch/parse-output.json' | head -1 | cut -d: -f1)
+
+if [ -n "$DISPOSITION_LINE" ] && [ -n "$PARSE_CHECK_LINE" ] && [ "$DISPOSITION_LINE" -lt "$PARSE_CHECK_LINE" ]; then
+  fail "DISPOSITION read must come AFTER parse-output existence check and synthetic creation"
+fi
+
+pass "Finalization creates synthetic failure when trusted absent and parse-output missing"
+
 echo
 echo "==============================================="
 echo -e "${GREEN}All bootstrap invariant tests passed!${NC}"
