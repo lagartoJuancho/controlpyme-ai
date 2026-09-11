@@ -926,9 +926,7 @@ describe("orchestrator workflows and runbook", () => {
     expect(completeStep[0]).toContain("Closes[[:space:]]+#([0-9]+)");
 
     // Assert fail-closed bootstrap guard before any PR lookup
-    expect(completeStep[0]).toContain(
-      'if [ -z "${PR_NUMBER:-}" ] || [ -z "${HEAD_SHA:-}" ]; then',
-    );
+    expect(completeStep[0]).toContain('if [ -z "${PR_NUMBER:-}" ] || [ -z "${HEAD_SHA:-}" ]; then');
     expect(completeStep[0]).toContain("BOOTSTRAP_FAILED");
 
     // Assert TRUSTED_OK flag gates all orchestrator node execution
