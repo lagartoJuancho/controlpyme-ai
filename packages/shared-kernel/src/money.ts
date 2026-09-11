@@ -31,17 +31,22 @@ const INT64_MAX = 2n ** 63n - 1n;
 function isDecimalIntegerString(value: string): boolean {
   if (value.length === 0) return false;
   let i = 0;
-  if (value[0] === "-") {
+  const firstChar = value[0];
+  if (firstChar === undefined) return false;
+  if (firstChar === "-") {
     if (value.length === 1) return false;
     i = 1;
   }
-  if (value[i] === "0") {
+  const startChar = value[i];
+  if (startChar === undefined) return false;
+  if (startChar === "0") {
     return i + 1 === value.length;
   }
-  if (value[i] < "1" || value[i] > "9") return false;
+  if (startChar < "1" || startChar > "9") return false;
   i++;
   while (i < value.length) {
-    if (value[i] < "0" || value[i] > "9") return false;
+    const char = value[i];
+    if (char === undefined || char < "0" || char > "9") return false;
     i++;
   }
   return true;

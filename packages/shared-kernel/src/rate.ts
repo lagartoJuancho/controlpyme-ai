@@ -20,32 +20,43 @@ export type ExactRate = {
 export function isExactDecimalString(value: string): boolean {
   if (value.length === 0) return false;
   let i = 0;
-  if (value[0] === "-") {
+  const firstChar = value[0];
+  if (firstChar === undefined) return false;
+  if (firstChar === "-") {
     if (value.length === 1) return false;
     i = 1;
   }
-  if (value[i] === "0") {
+  const startChar = value[i];
+  if (startChar === undefined) return false;
+  if (startChar === "0") {
     if (i + 1 === value.length) return true;
-    if (value[i + 1] !== ".") return false;
+    const nextChar = value[i + 1];
+    if (nextChar === undefined || nextChar !== ".") return false;
     i += 2;
     if (i >= value.length) return false;
     while (i < value.length) {
-      if (value[i] < "0" || value[i] > "9") return false;
+      const char = value[i];
+      if (char === undefined || char < "0" || char > "9") return false;
       i++;
     }
     return true;
   }
-  if (value[i] < "1" || value[i] > "9") return false;
+  if (startChar < "1" || startChar > "9") return false;
   i++;
-  while (i < value.length && value[i] >= "0" && value[i] <= "9") {
+  while (i < value.length) {
+    const char = value[i];
+    if (char === undefined) break;
+    if (char < "0" || char > "9") break;
     i++;
   }
   if (i === value.length) return true;
-  if (value[i] !== ".") return false;
+  const dotChar = value[i];
+  if (dotChar === undefined || dotChar !== ".") return false;
   i++;
   if (i >= value.length) return false;
   while (i < value.length) {
-    if (value[i] < "0" || value[i] > "9") return false;
+    const char = value[i];
+    if (char === undefined || char < "0" || char > "9") return false;
     i++;
   }
   return true;
