@@ -23,6 +23,19 @@ import {
 } from "./transaction.js";
 import { beginReadCommitted, assertSessionIsolationReadCommitted } from "./isolation.js";
 
+function mockQueryResult<T extends pg.QueryResultRow = pg.QueryResultRow>(
+  partial: Partial<pg.QueryResult<T>>,
+): pg.QueryResult<T> {
+  return {
+    command: "",
+    rowCount: 0,
+    oid: 0,
+    fields: [],
+    rows: [],
+    ...partial,
+  } as pg.QueryResult<T>;
+}
+
 describe("canonical lock order (D-ARCH-051)", () => {
   it("sorts string IDs deterministically and deduplicates", () => {
     expect(canonicalLockOrder(["c", "a", "b", "a"])).toEqual(["a", "b", "c"]);
@@ -85,15 +98,16 @@ describe("optimistic locking (D-ARCH-049)", () => {
   beforeEach(() => {
     mockClient = {
       query: vi.fn(),
-    };
+    } as unknown as Queryable;
   });
 
   it("updates row and returns new version on success", async () => {
-    const mockResult = {
-      rowCount: 1,
-      rows: [{ id: "test-id", row_version: 2, label: "updated" }],
-    };
-    vi.mocked(mockClient.query).mockResolvedValue(mockResult as pg.QueryResult);
+    (mockClient.query as any).mockResolvedValue(
+      mockQueryResult({
+        rowCount: 1,
+        rows: [{ id: "test-id", row_version: 2, label: "updated" }],
+      }),
+    );
 
     const options: OptimisticUpdateOptions = {
       relation: qualifiedRelation("myschema.mytable"),
@@ -113,11 +127,12 @@ describe("optimistic locking (D-ARCH-049)", () => {
   });
 
   it("returns conflict when row version does not match", async () => {
-    const mockResult = {
-      rowCount: 0,
-      rows: [],
-    };
-    vi.mocked(mockClient.query).mockResolvedValue(mockResult as pg.QueryResult);
+    (mockClient.query as any).mockResolvedValue(
+      mockQueryResult({
+        rowCount: 0,
+        rows: [],
+      }),
+    );
 
     const options: OptimisticUpdateOptions = {
       relation: qualifiedRelation("myschema.mytable"),
@@ -162,11 +177,12 @@ describe("optimistic locking (D-ARCH-049)", () => {
   });
 
   it("throws when returned version is invalid", async () => {
-    const mockResult = {
-      rowCount: 1,
-      rows: [{ id: "test-id", row_version: "invalid" }],
-    };
-    vi.mocked(mockClient.query).mockResolvedValue(mockResult as pg.QueryResult);
+    (mockClient.query as any).mockResolvedValue(
+      mockQueryResult({
+        rowCount: 1,
+        rows: [{ id: "test-id", row_version: "invalid" }],
+      }),
+    );
 
     const options: OptimisticUpdateOptions = {
       relation: qualifiedRelation("myschema.mytable"),
@@ -181,11 +197,12 @@ describe("optimistic locking (D-ARCH-049)", () => {
   });
 
   it("supports custom idColumn and versionColumn", async () => {
-    const mockResult = {
-      rowCount: 1,
-      rows: [{ custom_id: "test-id", custom_version: 3 }],
-    };
-    vi.mocked(mockClient.query).mockResolvedValue(mockResult as pg.QueryResult);
+    (mockClient.query as any).mockResolvedValue(
+      mockQueryResult({
+        rowCount: 1,
+        rows: [{ custom_id: "test-id", custom_version: 3 }],
+      }),
+    );
 
     const options: OptimisticUpdateOptions = {
       relation: qualifiedRelation("myschema.mytable"),
@@ -234,11 +251,12 @@ describe("optimistic locking (D-ARCH-049)", () => {
   });
 
   it("works without assignmentParams", async () => {
-    const mockResult = {
-      rowCount: 1,
-      rows: [{ id: "test-id", row_version: 2 }],
-    };
-    vi.mocked(mockClient.query).mockResolvedValue(mockResult as pg.QueryResult);
+    (mockClient.query as any).mockResolvedValue(
+      mockQueryResult({
+        rowCount: 1,
+        rows: [{ id: "test-id", row_version: 2 }],
+      }),
+    );
 
     const options: OptimisticUpdateOptions = {
       relation: qualifiedRelation("myschema.mytable"),
@@ -253,11 +271,12 @@ describe("optimistic locking (D-ARCH-049)", () => {
   });
 
   it("handles string version in returned row", async () => {
-    const mockResult = {
-      rowCount: 1,
-      rows: [{ id: "test-id", row_version: "5" }],
-    };
-    vi.mocked(mockClient.query).mockResolvedValue(mockResult as pg.QueryResult);
+    (mockClient.query as any).mockResolvedValue(
+      mockQueryResult({
+        rowCount: 1,
+        rows: [{ id: "test-id", row_version: "5" }],
+      }),
+    );
 
     const options: OptimisticUpdateOptions = {
       relation: qualifiedRelation("myschema.mytable"),
@@ -282,18 +301,19 @@ describe("pessimistic locking (D-ARCH-050)", () => {
   beforeEach(() => {
     mockClient = {
       query: vi.fn(),
-    };
+    } as unknown as Queryable;
   });
 
   it("locks rows with SELECT FOR UPDATE", async () => {
-    const mockResult = {
-      rowCount: 2,
-      rows: [
-        { id: "a", name: "A" },
-        { id: "b", name: "B" },
-      ],
-    };
-    vi.mocked(mockClient.query).mockResolvedValue(mockResult as pg.QueryResult);
+    (mockClient.query as any).mockResolvedValue(
+      mockQueryResult({
+        rowCount: 2,
+        rows: [
+          { id: "a", name: "A" },
+          { id: "b", name: "B" },
+        ],
+      }),
+    );
 
     const options: SelectForUpdateOptions = {
       relation: qualifiedRelation("myschema.mytable"),
@@ -321,8 +341,7 @@ describe("pessimistic locking (D-ARCH-050)", () => {
   });
 
   it("applies canonical lock order with normalize policy", async () => {
-    const mockResult = { rowCount: 0, rows: [] };
-    vi.mocked(mockClient.query).mockResolvedValue(mockResult as pg.QueryResult);
+    (mockClient.query as any).mockResolvedValue(mockQueryResult({ rowCount: 0, rows: [] }));
 
     const options: SelectForUpdateOptions = {
       relation: qualifiedRelation("myschema.mytable"),
@@ -336,8 +355,7 @@ describe("pessimistic locking (D-ARCH-050)", () => {
   });
 
   it("sets lock timeout when provided", async () => {
-    const mockResult = { rowCount: 0, rows: [] };
-    vi.mocked(mockClient.query).mockResolvedValue(mockResult as pg.QueryResult);
+    (mockClient.query as any).mockResolvedValue(mockQueryResult({ rowCount: 0, rows: [] }));
 
     const options: SelectForUpdateOptions = {
       relation: qualifiedRelation("myschema.mytable"),
@@ -365,8 +383,7 @@ describe("pessimistic locking (D-ARCH-050)", () => {
   });
 
   it("supports custom idColumn", async () => {
-    const mockResult = { rowCount: 0, rows: [] };
-    vi.mocked(mockClient.query).mockResolvedValue(mockResult as pg.QueryResult);
+    (mockClient.query as any).mockResolvedValue(mockQueryResult({ rowCount: 0, rows: [] }));
 
     const options: SelectForUpdateOptions = {
       relation: qualifiedRelation("myschema.mytable"),
@@ -395,8 +412,7 @@ describe("pessimistic locking (D-ARCH-050)", () => {
   });
 
   it("handles bigint IDs correctly", async () => {
-    const mockResult = { rowCount: 0, rows: [] };
-    vi.mocked(mockClient.query).mockResolvedValue(mockResult as pg.QueryResult);
+    (mockClient.query as any).mockResolvedValue(mockQueryResult({ rowCount: 0, rows: [] }));
 
     const options: SelectForUpdateOptions = {
       relation: qualifiedRelation("myschema.mytable"),
@@ -409,8 +425,7 @@ describe("pessimistic locking (D-ARCH-050)", () => {
   });
 
   it("handles mixed number and string IDs", async () => {
-    const mockResult = { rowCount: 0, rows: [] };
-    vi.mocked(mockClient.query).mockResolvedValue(mockResult as pg.QueryResult);
+    (mockClient.query as any).mockResolvedValue(mockQueryResult({ rowCount: 0, rows: [] }));
 
     const options: SelectForUpdateOptions = {
       relation: qualifiedRelation("myschema.mytable"),
@@ -472,12 +487,10 @@ describe("transaction helpers (D-ARCH-052)", () => {
 
   it("executes function within transaction and commits", async () => {
     const mockResult = { transaction_isolation: "read committed" };
-    vi.mocked(mockClient.query)
-      .mockResolvedValueOnce(undefined as unknown as pg.QueryResult)
-      .mockResolvedValueOnce({
-        rows: [mockResult],
-      } as pg.QueryResult)
-      .mockResolvedValueOnce(undefined as unknown as pg.QueryResult);
+    (mockClient.query as any)
+      .mockResolvedValueOnce(mockQueryResult({}))
+      .mockResolvedValueOnce(mockQueryResult({ rows: [mockResult] }))
+      .mockResolvedValueOnce(mockQueryResult({}));
 
     const fn = vi.fn().mockResolvedValue("result");
     const result = await withTransactionClient(mockPool, fn);
@@ -491,12 +504,10 @@ describe("transaction helpers (D-ARCH-052)", () => {
 
   it("rolls back on error and rethrows", async () => {
     const mockResult = { transaction_isolation: "read committed" };
-    vi.mocked(mockClient.query)
-      .mockResolvedValueOnce(undefined as unknown as pg.QueryResult)
-      .mockResolvedValueOnce({
-        rows: [mockResult],
-      } as pg.QueryResult)
-      .mockResolvedValueOnce(undefined as unknown as pg.QueryResult);
+    (mockClient.query as any)
+      .mockResolvedValueOnce(mockQueryResult({}))
+      .mockResolvedValueOnce(mockQueryResult({ rows: [mockResult] }))
+      .mockResolvedValueOnce(mockQueryResult({}));
 
     const error = new Error("test error");
     const fn = vi.fn().mockRejectedValue(error);
@@ -509,11 +520,9 @@ describe("transaction helpers (D-ARCH-052)", () => {
 
   it("releases client even if rollback fails", async () => {
     const mockResult = { transaction_isolation: "read committed" };
-    vi.mocked(mockClient.query)
-      .mockResolvedValueOnce(undefined as unknown as pg.QueryResult)
-      .mockResolvedValueOnce({
-        rows: [mockResult],
-      } as pg.QueryResult)
+    (mockClient.query as any)
+      .mockResolvedValueOnce(mockQueryResult({}))
+      .mockResolvedValueOnce(mockQueryResult({ rows: [mockResult] }))
       .mockRejectedValueOnce(new Error("rollback failed"));
 
     const error = new Error("original error");
@@ -525,7 +534,7 @@ describe("transaction helpers (D-ARCH-052)", () => {
   });
 
   it("rollbackTransaction executes ROLLBACK", async () => {
-    vi.mocked(mockClient.query).mockResolvedValue(undefined as unknown as pg.QueryResult);
+    (mockClient.query as any).mockResolvedValue(mockQueryResult({}));
 
     await rollbackTransaction(mockClient);
 
@@ -533,7 +542,7 @@ describe("transaction helpers (D-ARCH-052)", () => {
   });
 
   it("commitTransaction executes COMMIT", async () => {
-    vi.mocked(mockClient.query).mockResolvedValue(undefined as unknown as pg.QueryResult);
+    (mockClient.query as any).mockResolvedValue(mockQueryResult({}));
 
     await commitTransaction(mockClient);
 
@@ -551,7 +560,7 @@ describe("isolation level validation (D-ARCH-052)", () => {
   });
 
   it("beginReadCommitted starts transaction with READ COMMITTED", async () => {
-    vi.mocked(mockClient.query).mockResolvedValue(undefined as unknown as pg.QueryResult);
+    (mockClient.query as any).mockResolvedValue(mockQueryResult({}));
 
     await beginReadCommitted(mockClient);
 
@@ -559,19 +568,21 @@ describe("isolation level validation (D-ARCH-052)", () => {
   });
 
   it("assertSessionIsolationReadCommitted passes when isolation is correct", async () => {
-    const mockResult = {
-      rows: [{ transaction_isolation: "read committed" }],
-    };
-    vi.mocked(mockClient.query).mockResolvedValue(mockResult as pg.QueryResult);
+    (mockClient.query as any).mockResolvedValue(
+      mockQueryResult({
+        rows: [{ transaction_isolation: "read committed" }],
+      }),
+    );
 
     await expect(assertSessionIsolationReadCommitted(mockClient)).resolves.toBeUndefined();
   });
 
   it("assertSessionIsolationReadCommitted throws when isolation is wrong", async () => {
-    const mockResult = {
-      rows: [{ transaction_isolation: "serializable" }],
-    };
-    vi.mocked(mockClient.query).mockResolvedValue(mockResult as pg.QueryResult);
+    (mockClient.query as any).mockResolvedValue(
+      mockQueryResult({
+        rows: [{ transaction_isolation: "serializable" }],
+      }),
+    );
 
     await expect(assertSessionIsolationReadCommitted(mockClient)).rejects.toThrow(
       "Expected transaction_isolation=read committed",
@@ -579,10 +590,11 @@ describe("isolation level validation (D-ARCH-052)", () => {
   });
 
   it("assertSessionIsolationReadCommitted handles missing result", async () => {
-    const mockResult = {
-      rows: [],
-    };
-    vi.mocked(mockClient.query).mockResolvedValue(mockResult as pg.QueryResult);
+    (mockClient.query as any).mockResolvedValue(
+      mockQueryResult({
+        rows: [],
+      }),
+    );
 
     await expect(assertSessionIsolationReadCommitted(mockClient)).rejects.toThrow(
       "Expected transaction_isolation=read committed",
