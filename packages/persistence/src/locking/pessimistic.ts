@@ -74,14 +74,20 @@ function isOutsideTransactionBlockError(error: unknown): boolean {
 }
 
 /**
- * Fail closed unless the client is inside an open transaction block.
- * Uses set_config(..., is_local=true): PostgreSQL rejects local GUCs outside BEGIN.
- * Prefer this over pg_current_xact_id_if_assigned — XIDs are assigned lazily on first
- * write, so a read-only open transaction would look inactive.
+ * Fail closed unless the client is inside an explicit open transaction block.
+ * PostgreSQL accepts SET LOCAL/set_config(..., true) outside BEGIN with a warning,
+ * so that mechanism cannot prove transaction scope. SAVEPOINT, however, is rejected
+ * by PostgreSQL unless an explicit transaction block is active. The guard keeps the
+ * existing local lock_timeout round-trip inside the savepoint and releases it
+ * immediately; it does not acquire application row locks or change domain state.
  */
 export async function assertOpenTransactionBlock(client: Queryable): Promise<void> {
   try {
-    await client.query(`SELECT set_config('lock_timeout', current_setting('lock_timeout'), true)`);
+    await client.query(`
+      SAVEPOINT cpy_lock_guard;
+      SELECT set_config('lock_timeout', current_setting('lock_timeout'), true);
+      RELEASE SAVEPOINT cpy_lock_guard
+    `);
   } catch (error) {
     if (isOutsideTransactionBlockError(error)) {
       throw new NoOpenTransactionError();
