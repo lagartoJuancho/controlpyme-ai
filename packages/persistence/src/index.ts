@@ -21,6 +21,7 @@ export {
 } from "./client.js";
 export {
   applyCanonicalLockOrder,
+  assertOpenTransactionBlock,
   assertSessionIsolationReadCommitted,
   beginReadCommitted,
   canonicalLockOrder,
@@ -30,7 +31,10 @@ export {
   isCanonicalLockOrder,
   isLockTimeoutError,
   lockIdKey,
+  MissingLockTargetError,
+  MixedLockIdTypeError,
   NonCanonicalLockOrderError,
+  NoOpenTransactionError,
   qualifiedRelation,
   quoteQualifiedRelation,
   rollbackTransaction,

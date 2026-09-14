@@ -5,6 +5,7 @@ import {
   canonicalLockOrder,
   DEFAULT_TRANSACTION_ISOLATION,
   isCanonicalLockOrder,
+  MixedLockIdTypeError,
   NonCanonicalLockOrderError,
   qualifiedRelation,
   quoteQualifiedRelation,
@@ -13,6 +14,8 @@ import { updateWithExpectedRowVersion, type OptimisticUpdateOptions } from "./op
 import {
   selectForUpdateByIds,
   isLockTimeoutError,
+  MissingLockTargetError,
+  NoOpenTransactionError,
   type SelectForUpdateOptions,
 } from "./pessimistic.js";
 import {
@@ -36,6 +39,16 @@ function mockQueryResult<T extends pg.QueryResultRow = pg.QueryResultRow>(
   } as pg.QueryResult<T>;
 }
 
+const OPEN_TXN_CHECK = "set_config('lock_timeout'";
+
+function mockOpenTxn(client: Queryable, ...results: pg.QueryResult[]): void {
+  const query = client.query as ReturnType<typeof vi.fn>;
+  query.mockResolvedValueOnce(mockQueryResult({ rows: [{ set_config: "0" }] }));
+  for (const result of results) {
+    query.mockResolvedValueOnce(result);
+  }
+}
+
 describe("canonical lock order (D-ARCH-051)", () => {
   it("sorts string IDs deterministically and deduplicates", () => {
     expect(canonicalLockOrder(["c", "a", "b", "a"])).toEqual(["a", "b", "c"]);
@@ -43,6 +56,24 @@ describe("canonical lock order (D-ARCH-051)", () => {
 
   it("sorts bigint IDs numerically", () => {
     expect(canonicalLockOrder([10n, 2n, 1n])).toEqual([1n, 2n, 10n]);
+  });
+
+  it("sorts number IDs numerically", () => {
+    expect(canonicalLockOrder([10, 2, 1])).toEqual([1, 2, 10]);
+  });
+
+  it("fail closed on mixed typeof so numeric and string forms cannot diverge", () => {
+    expect(() => canonicalLockOrder([2n, "10"] as never)).toThrow(MixedLockIdTypeError);
+    expect(() => canonicalLockOrder([2, "10"] as never)).toThrow(MixedLockIdTypeError);
+    expect(() => canonicalLockOrder([1, 2n] as never)).toThrow(MixedLockIdTypeError);
+    try {
+      canonicalLockOrder(["2", 10] as never);
+    } catch (error) {
+      expect(error).toBeInstanceOf(MixedLockIdTypeError);
+      const typed = error as MixedLockIdTypeError;
+      expect(typed.kind).toBe("mixed_lock_id_types");
+      expect(typed.types).toEqual(["number", "string"]);
+    }
   });
 
   it("normalize policy reorders reverse caller input", () => {
@@ -305,9 +336,11 @@ describe("pessimistic locking (D-ARCH-050)", () => {
   });
 
   it("locks rows with sequential SELECT FOR UPDATE in canonical order", async () => {
-    (mockClient.query as any)
-      .mockResolvedValueOnce(mockQueryResult({ rowCount: 1, rows: [{ id: "a", name: "A" }] }))
-      .mockResolvedValueOnce(mockQueryResult({ rowCount: 1, rows: [{ id: "b", name: "B" }] }));
+    mockOpenTxn(
+      mockClient,
+      mockQueryResult({ rowCount: 1, rows: [{ id: "a", name: "A" }] }),
+      mockQueryResult({ rowCount: 1, rows: [{ id: "b", name: "B" }] }),
+    );
 
     const options: SelectForUpdateOptions = {
       relation: qualifiedRelation("myschema.mytable"),
@@ -320,13 +353,14 @@ describe("pessimistic locking (D-ARCH-050)", () => {
       { id: "a", name: "A" },
       { id: "b", name: "B" },
     ]);
-    expect(mockClient.query).toHaveBeenNthCalledWith(1, expect.stringContaining("FOR UPDATE"), [
+    expect(mockClient.query).toHaveBeenNthCalledWith(1, expect.stringContaining(OPEN_TXN_CHECK));
+    expect(mockClient.query).toHaveBeenNthCalledWith(2, expect.stringContaining("FOR UPDATE"), [
       "a",
     ]);
-    expect(mockClient.query).toHaveBeenNthCalledWith(2, expect.stringContaining("FOR UPDATE"), [
+    expect(mockClient.query).toHaveBeenNthCalledWith(3, expect.stringContaining("FOR UPDATE"), [
       "b",
     ]);
-    expect(mockClient.query).toHaveBeenCalledTimes(2);
+    expect(mockClient.query).toHaveBeenCalledTimes(3);
   });
 
   it("throws when ids array is empty", async () => {
@@ -338,10 +372,31 @@ describe("pessimistic locking (D-ARCH-050)", () => {
     await expect(selectForUpdateByIds(mockClient, options)).rejects.toThrow(
       "ids must not be empty",
     );
+    expect(mockClient.query).not.toHaveBeenCalled();
+  });
+
+  it("fail closed when client is not in an open transaction block", async () => {
+    (mockClient.query as ReturnType<typeof vi.fn>).mockRejectedValueOnce(
+      new Error("set_config(..., true) cannot be used outside a transaction block"),
+    );
+
+    const options: SelectForUpdateOptions = {
+      relation: qualifiedRelation("myschema.mytable"),
+      ids: ["a"],
+    };
+
+    await expect(selectForUpdateByIds(mockClient, options)).rejects.toBeInstanceOf(
+      NoOpenTransactionError,
+    );
   });
 
   it("applies canonical lock order with normalize policy via per-ID queries", async () => {
-    (mockClient.query as any).mockResolvedValue(mockQueryResult({ rowCount: 0, rows: [] }));
+    mockOpenTxn(
+      mockClient,
+      mockQueryResult({ rowCount: 1, rows: [{ id: "a" }] }),
+      mockQueryResult({ rowCount: 1, rows: [{ id: "m" }] }),
+      mockQueryResult({ rowCount: 1, rows: [{ id: "z" }] }),
+    );
 
     const options: SelectForUpdateOptions = {
       relation: qualifiedRelation("myschema.mytable"),
@@ -351,14 +406,18 @@ describe("pessimistic locking (D-ARCH-050)", () => {
 
     await selectForUpdateByIds(mockClient, options);
 
-    expect(mockClient.query).toHaveBeenNthCalledWith(1, expect.stringContaining("= $1"), ["a"]);
-    expect(mockClient.query).toHaveBeenNthCalledWith(2, expect.stringContaining("= $1"), ["m"]);
-    expect(mockClient.query).toHaveBeenNthCalledWith(3, expect.stringContaining("= $1"), ["z"]);
-    expect(mockClient.query).toHaveBeenCalledTimes(3);
+    expect(mockClient.query).toHaveBeenNthCalledWith(2, expect.stringContaining("= $1"), ["a"]);
+    expect(mockClient.query).toHaveBeenNthCalledWith(3, expect.stringContaining("= $1"), ["m"]);
+    expect(mockClient.query).toHaveBeenNthCalledWith(4, expect.stringContaining("= $1"), ["z"]);
+    expect(mockClient.query).toHaveBeenCalledTimes(4);
   });
 
   it("sets lock timeout when provided", async () => {
-    (mockClient.query as any).mockResolvedValue(mockQueryResult({ rowCount: 0, rows: [] }));
+    mockOpenTxn(
+      mockClient,
+      mockQueryResult({}), // SET LOCAL lock_timeout
+      mockQueryResult({ rowCount: 1, rows: [{ id: "a" }] }),
+    );
 
     const options: SelectForUpdateOptions = {
       relation: qualifiedRelation("myschema.mytable"),
@@ -376,6 +435,8 @@ describe("pessimistic locking (D-ARCH-050)", () => {
   });
 
   it("throws when lock timeout format is invalid", async () => {
+    mockOpenTxn(mockClient);
+
     const options: SelectForUpdateOptions = {
       relation: qualifiedRelation("myschema.mytable"),
       ids: ["a"],
@@ -386,7 +447,7 @@ describe("pessimistic locking (D-ARCH-050)", () => {
   });
 
   it("supports custom idColumn", async () => {
-    (mockClient.query as any).mockResolvedValue(mockQueryResult({ rowCount: 0, rows: [] }));
+    mockOpenTxn(mockClient, mockQueryResult({ rowCount: 1, rows: [{ custom_id: "a" }] }));
 
     const options: SelectForUpdateOptions = {
       relation: qualifiedRelation("myschema.mytable"),
@@ -403,6 +464,8 @@ describe("pessimistic locking (D-ARCH-050)", () => {
   });
 
   it("throws when idColumn is invalid", async () => {
+    mockOpenTxn(mockClient);
+
     const options: SelectForUpdateOptions = {
       relation: qualifiedRelation("myschema.mytable"),
       ids: ["a"],
@@ -415,7 +478,11 @@ describe("pessimistic locking (D-ARCH-050)", () => {
   });
 
   it("handles bigint IDs correctly", async () => {
-    (mockClient.query as any).mockResolvedValue(mockQueryResult({ rowCount: 0, rows: [] }));
+    mockOpenTxn(
+      mockClient,
+      mockQueryResult({ rowCount: 1, rows: [{ id: 50 }] }),
+      mockQueryResult({ rowCount: 1, rows: [{ id: 100 }] }),
+    );
 
     const options: SelectForUpdateOptions = {
       relation: qualifiedRelation("myschema.mytable"),
@@ -424,23 +491,45 @@ describe("pessimistic locking (D-ARCH-050)", () => {
 
     await selectForUpdateByIds(mockClient, options);
 
-    expect(mockClient.query).toHaveBeenNthCalledWith(1, expect.any(String), ["50"]);
-    expect(mockClient.query).toHaveBeenNthCalledWith(2, expect.any(String), ["100"]);
+    expect(mockClient.query).toHaveBeenNthCalledWith(2, expect.any(String), ["50"]);
+    expect(mockClient.query).toHaveBeenNthCalledWith(3, expect.any(String), ["100"]);
   });
 
-  it("handles mixed number and string IDs", async () => {
-    (mockClient.query as any).mockResolvedValue(mockQueryResult({ rowCount: 0, rows: [] }));
+  it("fail closed on mixed number and string IDs", async () => {
+    mockOpenTxn(mockClient);
 
     const options: SelectForUpdateOptions = {
       relation: qualifiedRelation("myschema.mytable"),
       ids: [10, "5", 1],
     };
 
-    await selectForUpdateByIds(mockClient, options);
+    await expect(selectForUpdateByIds(mockClient, options)).rejects.toBeInstanceOf(
+      MixedLockIdTypeError,
+    );
+  });
 
-    expect(mockClient.query).toHaveBeenNthCalledWith(1, expect.any(String), [1]);
-    expect(mockClient.query).toHaveBeenNthCalledWith(2, expect.any(String), [10]);
-    expect(mockClient.query).toHaveBeenNthCalledWith(3, expect.any(String), ["5"]);
+  it("fail closed when a requested ID does not resolve", async () => {
+    mockOpenTxn(
+      mockClient,
+      mockQueryResult({ rowCount: 1, rows: [{ id: "a" }] }),
+      mockQueryResult({ rowCount: 0, rows: [] }),
+    );
+
+    const options: SelectForUpdateOptions = {
+      relation: qualifiedRelation("myschema.mytable"),
+      ids: ["a", "missing"],
+    };
+
+    try {
+      await selectForUpdateByIds(mockClient, options);
+      expect.fail("expected MissingLockTargetError");
+    } catch (error) {
+      expect(error).toBeInstanceOf(MissingLockTargetError);
+      const typed = error as MissingLockTargetError;
+      expect(typed.kind).toBe("missing_lock_target");
+      expect(typed.missingIds).toEqual(["missing"]);
+      expect(typed.requestedIds).toEqual(["a", "missing"]);
+    }
   });
 });
 

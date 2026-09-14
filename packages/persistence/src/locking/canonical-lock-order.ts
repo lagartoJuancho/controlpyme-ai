@@ -24,10 +24,38 @@ export class NonCanonicalLockOrderError extends Error {
   }
 }
 
+export class MixedLockIdTypeError extends Error {
+  readonly kind = "mixed_lock_id_types" as const;
+  readonly types: readonly string[];
+
+  constructor(types: readonly string[]) {
+    super(
+      `MixedLockIdTypeError: lock ID batch must be homogeneous typeof; received types=[${types.join(",")}]`,
+    );
+    this.name = "MixedLockIdTypeError";
+    this.types = types;
+  }
+}
+
 export function lockIdKey(id: LockId): string {
   return typeof id === "bigint" ? id.toString(10) : String(id);
 }
 
+function assertHomogeneousLockIdTypes(ids: readonly LockId[]): void {
+  if (ids.length <= 1) {
+    return;
+  }
+  const types = new Set(ids.map((id) => typeof id));
+  if (types.size > 1) {
+    throw new MixedLockIdTypeError([...types].sort());
+  }
+}
+
+/**
+ * Compare within a homogeneous batch only.
+ * bigint/number use numeric order; string uses localeCompare on decimal/text keys.
+ * Mixed typeof is rejected before sort so equivalent IDs cannot diverge across callers.
+ */
 function compareLockIds(a: LockId, b: LockId): number {
   if (typeof a === "bigint" && typeof b === "bigint") {
     return a < b ? -1 : a > b ? 1 : 0;
@@ -41,8 +69,10 @@ function compareLockIds(a: LockId, b: LockId): number {
 /**
  * Returns lock IDs in deterministic ascending order.
  * Duplicate IDs are collapsed (first occurrence wins after sort key).
+ * Fail closed when a batch mixes string/number/bigint typeof values.
  */
 export function canonicalLockOrder<T extends LockId>(ids: readonly T[]): T[] {
+  assertHomogeneousLockIdTypes(ids);
   const unique = new Map<string, T>();
   for (const id of ids) {
     const key = lockIdKey(id);

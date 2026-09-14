@@ -3,6 +3,7 @@ export {
   canonicalLockOrder,
   isCanonicalLockOrder,
   lockIdKey,
+  MixedLockIdTypeError,
   NonCanonicalLockOrderError,
   type CanonicalLockOrderPolicy,
   type LockId,
@@ -21,7 +22,10 @@ export {
   type OptimisticUpdateResult,
 } from "./optimistic.js";
 export {
+  assertOpenTransactionBlock,
   isLockTimeoutError,
+  MissingLockTargetError,
+  NoOpenTransactionError,
   selectForUpdateByIds,
   type SelectForUpdateOptions,
 } from "./pessimistic.js";

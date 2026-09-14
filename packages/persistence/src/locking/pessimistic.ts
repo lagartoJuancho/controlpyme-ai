@@ -6,6 +6,7 @@
 import type pg from "pg";
 import {
   applyCanonicalLockOrder,
+  lockIdKey,
   type CanonicalLockOrderPolicy,
   type LockId,
 } from "./canonical-lock-order.js";
@@ -22,6 +23,34 @@ export type SelectForUpdateOptions = {
   readonly lockTimeout?: string;
 };
 
+export class NoOpenTransactionError extends Error {
+  readonly kind = "no_open_transaction" as const;
+
+  constructor() {
+    super(
+      "NoOpenTransactionError: selectForUpdateByIds requires an open transaction block; FOR UPDATE outside BEGIN releases locks at statement end",
+    );
+    this.name = "NoOpenTransactionError";
+  }
+}
+
+export class MissingLockTargetError extends Error {
+  readonly kind = "missing_lock_target" as const;
+  readonly missingIds: readonly string[];
+  readonly requestedIds: readonly string[];
+
+  constructor(missingIds: readonly LockId[], requestedIds: readonly LockId[]) {
+    const missingKeys = missingIds.map(lockIdKey);
+    const requestedKeys = requestedIds.map(lockIdKey);
+    super(
+      `MissingLockTargetError: lock targets not found; missing=[${missingKeys.join(",")}] requested=[${requestedKeys.join(",")}]`,
+    );
+    this.name = "MissingLockTargetError";
+    this.missingIds = missingKeys;
+    this.requestedIds = requestedKeys;
+  }
+}
+
 const IDENT = /^[a-z_][a-z0-9_]*$/;
 const LOCK_TIMEOUT = /^[0-9]+(ms|s|min)$/;
 
@@ -36,6 +65,31 @@ function bindLockId(id: LockId): string | number {
   return typeof id === "bigint" ? id.toString(10) : id;
 }
 
+function isOutsideTransactionBlockError(error: unknown): boolean {
+  if (error === null || typeof error !== "object") {
+    return false;
+  }
+  const message = "message" in error ? String((error as { message?: unknown }).message) : "";
+  return /transaction block|outside a transaction/i.test(message);
+}
+
+/**
+ * Fail closed unless the client is inside an open transaction block.
+ * Uses set_config(..., is_local=true): PostgreSQL rejects local GUCs outside BEGIN.
+ * Prefer this over pg_current_xact_id_if_assigned — XIDs are assigned lazily on first
+ * write, so a read-only open transaction would look inactive.
+ */
+export async function assertOpenTransactionBlock(client: Queryable): Promise<void> {
+  try {
+    await client.query(`SELECT set_config('lock_timeout', current_setting('lock_timeout'), true)`);
+  } catch (error) {
+    if (isOutsideTransactionBlockError(error)) {
+      throw new NoOpenTransactionError();
+    }
+    throw error;
+  }
+}
+
 /**
  * Lock rows by ID using sequential `SELECT ... WHERE id = $1 FOR UPDATE` in
  * canonical ascending ID order (D-ARCH-051).
@@ -45,7 +99,8 @@ function bindLockId(id: LockId): string | number {
  * control lock order in PostgreSQL — row locks are taken during the relation
  * scan before ORDER BY — so this helper issues one FOR UPDATE per ID.
  *
- * Must run inside an open transaction on a dedicated client.
+ * Must run inside an open transaction on a dedicated client (enforced).
+ * Every requested ID must resolve to exactly one row (enforced).
  */
 export async function selectForUpdateByIds<T extends pg.QueryResultRow = pg.QueryResultRow>(
   client: Queryable,
@@ -54,6 +109,8 @@ export async function selectForUpdateByIds<T extends pg.QueryResultRow = pg.Quer
   if (options.ids.length === 0) {
     throw new Error("selectForUpdateByIds: ids must not be empty");
   }
+  await assertOpenTransactionBlock(client);
+
   const idColumn = assertIdent(options.idColumn ?? "id", "idColumn");
   const orderedIds = applyCanonicalLockOrder(options.ids, options.orderPolicy ?? "normalize");
   const relationSql = quoteQualifiedRelation(options.relation);
@@ -80,10 +137,13 @@ export async function selectForUpdateByIds<T extends pg.QueryResultRow = pg.Quer
   `,
       [bindLockId(id)],
     );
+    if (result.rowCount !== 1 || result.rows.length !== 1) {
+      throw new MissingLockTargetError([id], orderedIds);
+    }
     fields = result.fields;
     command = result.command;
     oid = result.oid;
-    rows.push(...result.rows);
+    rows.push(result.rows[0]!);
   }
 
   return {

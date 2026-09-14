@@ -13,7 +13,9 @@ import {
   createPersistenceClient,
   executeExplicitSql,
   isLockTimeoutError,
+  MissingLockTargetError,
   NonCanonicalLockOrderError,
+  NoOpenTransactionError,
   rollbackTransaction,
   selectForUpdateByIds,
   updateWithExpectedRowVersion,
@@ -308,6 +310,38 @@ describe.runIf(runIntegration)("concurrency primitives (PostgreSQL)", () => {
           orderPolicy: "reject",
         }),
       ).rejects.toBeInstanceOf(NonCanonicalLockOrderError);
+      await rollbackTransaction(conn);
+    } finally {
+      conn.release();
+    }
+  });
+
+  it("fail closed when FOR UPDATE is attempted outside a transaction block", async () => {
+    await seedRow("pes-no-txn", "outside");
+    const conn = await client.pool.connect();
+    try {
+      await expect(
+        selectForUpdateByIds(conn, {
+          relation: CONCURRENCY_PROBE_RELATION,
+          ids: ["pes-no-txn"],
+        }),
+      ).rejects.toBeInstanceOf(NoOpenTransactionError);
+    } finally {
+      conn.release();
+    }
+  });
+
+  it("fail closed when a requested lock target is missing", async () => {
+    await seedRow("pes-present", "present");
+    const conn = await client.pool.connect();
+    try {
+      await beginReadCommitted(conn);
+      await expect(
+        selectForUpdateByIds(conn, {
+          relation: CONCURRENCY_PROBE_RELATION,
+          ids: ["pes-present", "pes-absent"],
+        }),
+      ).rejects.toBeInstanceOf(MissingLockTargetError);
       await rollbackTransaction(conn);
     } finally {
       conn.release();
