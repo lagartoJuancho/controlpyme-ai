@@ -73,12 +73,18 @@ jobs:
           HEAD=$(echo "$PR_JSON" | jq -r .headRefOid)
           LABELS=$(echo "$PR_JSON" | jq '[.labels[].name]')
           BODY=$(echo "$PR_JSON" | jq -r .body)
-          ISSUE=$(echo "$BODY" | rg -o 'Closes #[0-9]+' | head -1 | rg -o '[0-9]+' || true)
-          ISSUE_OPEN=true
-          if [ -n "$ISSUE" ]; then
-            IST=$(gh api "repos/${GITHUB_REPOSITORY}/issues/${ISSUE}" --jq .state)
-            if [ "$IST" != "open" ]; then ISSUE_OPEN=false; fi
-          fi
+          printf '%s' "$BODY" > /tmp/orch/pr-body.txt
+          ISSUE=$(node --input-type=module <<'NODE'
+          import { readFileSync } from "node:fs";
+          import { linkedIssueNumberFromPrBody } from "./scripts/agent-orchestrator/review-merge.mjs";
+          process.stdout.write(String(linkedIssueNumberFromPrBody(readFileSync("/tmp/orch/pr-body.txt", "utf8"))));
+          NODE
+          )
+
+          # Fail closed: a missing/nonexistent/non-open linked issue can never authorize merge.
+          ISSUE_OPEN=false
+          IST=$(gh api "repos/${GITHUB_REPOSITORY}/issues/${ISSUE}" --jq .state)
+          if [ "$IST" = "open" ]; then ISSUE_OPEN=true; fi
 
           gh api "repos/${GITHUB_REPOSITORY}/commits/${HEAD}/check-runs" --paginate \
             --jq '[.check_runs[] | {name, headSha:.head_sha, conclusion, status}]' \
@@ -133,38 +139,59 @@ jobs:
           echo "issue=${ISSUE}" >> "$GITHUB_OUTPUT"
           cat /tmp/orch/merge-output.json >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Merge with SHA guard and explicitly dispatch continue
+      - name: Merge with SHA guard, complete issue, and explicitly dispatch continue
         if: steps.gate.outputs.ok == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_NUMBER: ${{ steps.pr.outputs.number }}
           EXPECTED_SHA: ${{ steps.gate.outputs.head }}
+          ISSUE_NUMBER: ${{ steps.gate.outputs.issue }}
         run: |
           set -euo pipefail
+          if [ -z "$ISSUE_NUMBER" ]; then
+            echo "LINKED_ISSUE_ERROR: merge gate produced no issue number"
+            exit 1
+          fi
+
           LIVE=$(gh pr view "$PR_NUMBER" --json headRefOid --jq .headRefOid)
           if [ "$LIVE" != "$EXPECTED_SHA" ]; then
             echo "HEAD_DRIFT: verified=${EXPECTED_SHA} live=${LIVE}"
             exit 1
           fi
+
           gh pr merge "$PR_NUMBER" --merge --match-head-commit "$EXPECTED_SHA"
           MERGED=$(gh pr view "$PR_NUMBER" --json mergeCommit --jq .mergeCommit.oid)
+
+          # The orchestration state transition is not complete until the linked issue is closed.
+          ISSUE_STATE=$(gh api "repos/${GITHUB_REPOSITORY}/issues/${ISSUE_NUMBER}" --jq .state)
+          if [ "$ISSUE_STATE" = "open" ]; then
+            gh issue close "$ISSUE_NUMBER" --reason completed
+          fi
+          FINAL_ISSUE_STATE=$(gh api "repos/${GITHUB_REPOSITORY}/issues/${ISSUE_NUMBER}" --jq .state)
+          if [ "$FINAL_ISSUE_STATE" != "closed" ]; then
+            echo "ISSUE_COMPLETION_FAILED: #${ISSUE_NUMBER} state=${FINAL_ISSUE_STATE}"
+            exit 1
+          fi
+
           echo "merge_sha=${MERGED}" >> "$GITHUB_STEP_SUMMARY"
           echo "exact_head_merged=${EXPECTED_SHA}" >> "$GITHUB_STEP_SUMMARY"
+          echo "completed_issue=${ISSUE_NUMBER}" >> "$GITHUB_STEP_SUMMARY"
           echo "chain=explicit_workflow_dispatch" >> "$GITHUB_STEP_SUMMARY"
 
           jq -n \
             --arg kind merge \
             --argjson pr "$PR_NUMBER" \
+            --argjson issue "$ISSUE_NUMBER" \
             --arg mergeSha "$MERGED" \
             --arg headSha "$EXPECTED_SHA" \
             --arg runId "$GITHUB_RUN_ID" \
-            '{kind:$kind,pr:($pr|tonumber),mergeSha:$mergeSha,exactHead:$headSha,mergeRunId:$runId,cursorApiKeyPresent:true,chain:"explicit_workflow_dispatch"}' \
+            '{kind:$kind,pr:($pr|tonumber),issue:$issue,mergeSha:$mergeSha,exactHead:$headSha,mergeRunId:$runId,cursorApiKeyPresent:true,chain:"explicit_workflow_dispatch"}' \
             > /tmp/orch/evidence.json
           AGENT_ORCHESTRATOR_INPUT=/tmp/orch/evidence.json \
             AGENT_ORCHESTRATOR_OUTPUT=/tmp/orch/evidence-out.json \
             node ./scripts/agent-orchestrator/cli.mjs evidence
           gh pr comment "$PR_NUMBER" --body "$(jq -r .body /tmp/orch/evidence-out.json)"
 
-          # Do not rely on pull_request closed from GITHUB_TOKEN merge — dispatch explicitly.
+          # Do not rely on event recursion from GITHUB_TOKEN merge — continue only after issue completion is verified.
           gh workflow run agent-continue.yml -f reason=post-merge
           echo "dispatched_continue=true" >> "$GITHUB_STEP_SUMMARY"

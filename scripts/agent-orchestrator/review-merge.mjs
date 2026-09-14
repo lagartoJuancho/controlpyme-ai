@@ -16,6 +16,32 @@ export function isReviewDisposition(value) {
   return REVIEW_DISPOSITIONS.includes(/** @type {any} */ (value));
 }
 
+/**
+ * Resolve the single issue explicitly linked by a managed PR body.
+ * Auto-merge must fail closed when linkage is absent or ambiguous.
+ *
+ * @param {unknown} body
+ * @returns {number}
+ */
+export function linkedIssueNumberFromPrBody(body) {
+  if (typeof body !== "string") {
+    throw new Error("LINKED_ISSUE_ERROR: PR body must be a string");
+  }
+
+  const matches = [...body.matchAll(/\bCloses[ \t]+#([1-9][0-9]*)\b/gi)];
+  if (matches.length !== 1) {
+    throw new Error(
+      `LINKED_ISSUE_ERROR: expected exactly one 'Closes #N' reference, found ${matches.length}`,
+    );
+  }
+
+  const issueNumber = Number(matches[0]?.[1]);
+  if (!Number.isSafeInteger(issueNumber) || issueNumber <= 0) {
+    throw new Error("LINKED_ISSUE_ERROR: invalid linked issue number");
+  }
+  return issueNumber;
+}
+
 /** @param {unknown} value */
 function isObjectRecord(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
