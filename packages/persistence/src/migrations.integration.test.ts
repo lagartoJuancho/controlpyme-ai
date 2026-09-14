@@ -140,10 +140,10 @@ describe.runIf(runIntegration)("Migration tests (D-ARCH-396)", () => {
   it("fresh: concurrency_probe has row_version column", async () => {
     const insert = await executeExplicitSql<{ id: string; row_version: number }>(
       client,
-      `INSERT INTO persistence.concurrency_probe(workspace_id, id, label)
-       VALUES ($1::uuid, $2::uuid, $3)
+      `INSERT INTO persistence.concurrency_probe(id, label)
+       VALUES ($1, $2)
        RETURNING id, row_version`,
-      ["00000000-0000-0000-0000-000000000003", "00000000-0000-0000-0000-000000000030", "lock_test"],
+      ["probe-fresh-rv", "lock_test"],
     );
 
     expect(insert.rows).toHaveLength(1);
@@ -214,14 +214,13 @@ describe.runIf(runIntegration)("Migration tests (D-ARCH-396)", () => {
   });
 
   it("upgrade: concurrency row_version semantics remain intact", async () => {
-    const workspaceId = "00000000-0000-0000-0000-000000000200";
-    const probeId = "00000000-0000-0000-0000-000000000201";
+    const probeId = "probe-upgrade-version";
 
     await executeExplicitSql(
       client,
-      `INSERT INTO persistence.concurrency_probe(workspace_id, id, label, row_version)
-       VALUES ($1::uuid, $2::uuid, $3, 1)`,
-      [workspaceId, probeId, "upgrade_version_check"],
+      `INSERT INTO persistence.concurrency_probe(id, label, row_version)
+       VALUES ($1, $2, 1)`,
+      [probeId, "upgrade_version_check"],
     );
 
     await applyMigrations(client);
@@ -230,9 +229,9 @@ describe.runIf(runIntegration)("Migration tests (D-ARCH-396)", () => {
       client,
       `UPDATE persistence.concurrency_probe
        SET label = 'updated', row_version = row_version + 1
-       WHERE workspace_id = $1::uuid AND id = $2::uuid AND row_version = 1
+       WHERE id = $1 AND row_version = 1
        RETURNING row_version`,
-      [workspaceId, probeId],
+      [probeId],
     );
 
     expect(result.rows).toHaveLength(1);
