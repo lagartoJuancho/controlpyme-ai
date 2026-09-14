@@ -1,33 +1,20 @@
 ---
 name: read-task-start-dev
-description: Starts development work safely by reading the active task, checking scope, acceptance criteria, branch state, and blockers. Use before any code change or implementation task.
+description: Starts ControlPyme implementation work by reading the GitHub issue, baseline references, dependencies and current repository state. Defers execution authority to controlpyme-autoreview-loop.
 ---
 
-# Read Task Start Dev
+# Read Task / Start Dev
 
-## Start Checklist
+The canonical implementation workflow is `.cursor/skills/controlpyme-autoreview-loop/SKILL.md`.
 
 Before coding:
 
-1. Read the active task or Trello card in full.
-2. Confirm acceptance criteria exist.
-3. Identify affected areas: `apps/web`, `apps/api`, `apps/worker`, `packages/shared`, docs, or Cursor config.
-4. Read relevant docs in `docs/product`, `docs/architecture`, and `docs/accounting`.
-5. Check whether the task changes business or accounting behavior.
-6. Confirm the branch is based on updated `main`.
-7. Stop and ask Juan if any functional, legal, accounting, or business point is unclear.
+1. Read the active GitHub issue in full.
+2. Read parent epic/dependencies and referenced CPY baseline IDs.
+3. Confirm acceptance criteria, negative cases, tests and out-of-scope are explicit.
+4. Inspect current code before proposing changes.
+5. Start from updated `develop`.
+6. Treat ordinary code/test/SQL/migration defects as implementation work.
+7. Stop only when the required fix changes an approved product/architecture/security/accounting contract or requires human/external authorization.
 
-## Output
-
-Summarize before coding:
-
-- Task objective.
-- Scope.
-- Acceptance criteria.
-- Affected services.
-- Risks or blockers.
-- Planned verification.
-
-## Blocker Rule
-
-If the task cannot proceed safely, move it to `Waiting for Juan` when Trello is involved and ask the specific question.
+Do not use Trello as execution authority and do not assume `main` is the implementation base.
