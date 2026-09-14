@@ -1,29 +1,20 @@
 ---
 name: git-branch-commit-merge
-description: Manages branch creation, small commits, PR readiness, merge discipline, and main branch safety for ControlPyme AI. Use for git workflow, commits, branches, PRs, or merges.
+description: Git safety rules for ControlPyme AI branches, commits, PRs and merges. Defers execution authority to controlpyme-autoreview-loop.
 ---
 
-# Git Branch Commit Merge
+# Git Branch / Commit / Merge
 
-## Workflow
+The canonical implementation workflow is `.cursor/skills/controlpyme-autoreview-loop/SKILL.md`.
 
-1. Start from updated `main`.
-2. Create a feature branch for the task.
-3. Keep changes small and focused.
-4. Commit with a descriptive message.
-5. Do not push directly to `main` unless Juan explicitly instructs it.
-6. Open or update the PR.
-7. Merge only after checks and review pass.
+Rules:
 
-## Commit Guidance
+1. Base implementation work on updated `develop`.
+2. Create one focused branch/PR per GitHub issue unless explicitly specified otherwise.
+3. Keep changes scoped and preserve unrelated user work.
+4. Run relevant validation before pushing.
+5. Never force-push unless explicitly authorized.
+6. Never self-approve or self-merge.
+7. Merge only when required checks pass and the external reviewer/merge controller accepts the exact current HEAD.
 
-- One logical change per commit.
-- Mention the affected area when useful: `web`, `api`, `worker`, `shared`, `docs`, or `cursor`.
-- Explain why the change exists, not only what files changed.
-
-## Safety Rules
-
-- Do not use destructive git commands unless Juan explicitly asks.
-- Do not leave completed work uncommitted.
-- Do not mix unrelated changes into the same commit.
-- If existing user changes are present, preserve them and work around them.
+Do not treat `main` as the normal implementation base for this repository.
