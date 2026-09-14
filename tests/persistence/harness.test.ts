@@ -48,9 +48,11 @@ describe("persistence harness foundation", () => {
     ]);
   });
 
-  it("runs tenant-safe integration tests inside the persistence harness", () => {
+  it("runs tenant-safe, money, and concurrency integration tests inside the persistence harness", () => {
     expect(read("scripts/persistence-harness.mjs")).toContain("PERSISTENCE_INTEGRATION");
     expect(read("scripts/persistence-harness.mjs")).toContain("tenancy.integration.test.ts");
+    expect(read("scripts/persistence-harness.mjs")).toContain("money.integration.test.ts");
+    expect(read("scripts/persistence-harness.mjs")).toContain("concurrency.integration.test.ts");
   });
 
   it("wires CI and root scripts to a non-empty PostgreSQL harness gate", () => {

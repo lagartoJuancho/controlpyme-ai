@@ -1,3 +1,4 @@
+export { concurrencyProbe } from "./concurrency-probe.js";
 export { harnessProbe, persistenceSchema } from "./harness.js";
 export {
   isLogicalSchemaName,
@@ -10,6 +11,7 @@ export {
 } from "./logical-schemas.js";
 export { amountMinorColumn, currencyColumn, exactRateColumn } from "./money-columns.js";
 export { moneyRateProbe } from "./money-rate-probe.js";
+export { rowVersionColumn } from "./row-version.js";
 export { tenancyChild, tenancyParent } from "./tenancy-fixtures.js";
 export {
   tenantLeadingIndex,
