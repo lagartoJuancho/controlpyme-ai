@@ -1,0 +1,121 @@
+---
+name: controlpyme-autoreview-loop
+description: Canonical execution loop for ControlPyme AI GitHub issues and Cursor implementation/remediation work. Use for approved implementation issues, CPY_AUTOREVIEW PRs, review changes, and post-merge continuation.
+---
+
+# ControlPyme AI Autonomous Implementation Loop
+
+Use this skill when an approved GitHub issue is ready to implement, a PR body contains `CPY_AUTOREVIEW: ENABLED`, review requests changes, or a `CPY_AUTOMATION: CURSOR` PR was merged and the next ready issue must be considered.
+
+## Authority
+
+Product/architecture authority is the ControlPyme baseline `CPY-BASE-01` through `CPY-BASE-14` plus explicit later decisions recorded in GitHub. Cursor is the implementation agent only.
+
+Source of truth order:
+
+1. CPY-BASE-01..14 and referenced IDs (`D-*`, `R-*`, `ST-*`, `FLW-*`, `INV-*`, `D-ARCH-*`, `D-PLAN-*`).
+2. Explicit later product/architecture decisions in the active issue or parent epic.
+3. Current repository state on `develop`.
+4. Current supporting docs.
+5. Historical material.
+
+Never reinterpret a closed baseline decision implicitly.
+
+## Non-negotiable financial invariants
+
+- economic event != document != money movement;
+- no silent double counting;
+- explicit states and corrections through history;
+- tenant isolation and idempotency;
+- every real cash movement belongs to a financial account;
+- AI proposes, deterministic domain rules validate/execute, audit records the result;
+- Money/rates must respect the exact persistence contracts already defined by the baseline.
+
+## Automation A — Implement ready issue
+
+1. Sync latest `develop`.
+2. Read the GitHub issue completely, including parent epic, dependencies, baseline references, AC, negative cases, tests and out-of-scope.
+3. Inspect current implementation before changing code.
+4. Classify blockers using the rules below.
+5. For IMPLEMENTATION BLOCKED work, implement autonomously without reopening product decisions.
+6. Run focused tests plus the relevant regression set. Run real PostgreSQL tests whenever persistence/concurrency/migration behavior is affected.
+7. Update requirements mapping/docs only when required by the issue.
+8. Open one PR, or update the existing PR for that issue.
+9. Stop for external review; never self-approve or self-merge.
+
+PR body must start with:
+
+```text
+CPY_AUTOREVIEW: ENABLED
+CPY_TASK: #<issue>
+CPY_AUTOMATION: CURSOR
+```
+
+Then include:
+
+- `## Contract`
+- `## Baseline references`
+- `## Architecture delta`
+- `## Files changed`
+- `## Tests`
+- `## Known failures`
+- `## Out of scope`
+- `## Architectural decisions` (`NONE` or STOP detail)
+- `## Review status` -> `READY FOR REVIEW`
+
+Do not invent the next issue.
+
+## Automation B — Respond to review / failed checks
+
+For a PR with `CPY_AUTOREVIEW: ENABLED`:
+
+1. Read the complete review and failed-check evidence.
+2. Inspect exact PR HEAD and diff.
+3. Classify every requested change.
+4. Fix IMPLEMENTATION BLOCKED items only.
+5. Do not weaken CI, coverage, security, financial invariants or baseline rules to make checks pass.
+6. Run affected tests plus area regression before pushing.
+7. Push to the same PR.
+8. Update test evidence and leave a concise comment.
+9. Stop; no merge.
+
+If the same implementation blocker repeats twice without meaningful progress, stop with:
+
+```text
+AUTOMATION STALLED — HUMAN REVIEW REQUIRED
+```
+
+## Automation C — After merge
+
+1. Sync `develop` and verify the merge landed.
+2. Close/update the linked issue only if its DoD is actually satisfied.
+3. Select only an existing GitHub issue whose dependencies are satisfied and whose scope/AC are already explicit enough to implement.
+4. Start that issue only when it is the next planned work according to CPY-BASE-14 / current backlog ordering.
+5. If the next step requires a product, architecture, security, external-account, persistent-cloud-cost or legal/accounting decision, stop instead of inventing one.
+
+## Blocker classification
+
+Default: `IMPLEMENTATION BLOCKED` for ordinary bugs, tests, typing, migrations, SQL, integration gaps, normal refactors, CI failures and code defects within an already-approved contract.
+
+Use `ARCHITECTURAL DECISION REQUIRED` only when the fix would change an approved contract such as:
+
+- financial semantics or source of truth;
+- tenant/ownership model;
+- event/document/cash separation;
+- idempotency or concurrency contract;
+- audit/privacy/security authority;
+- tax/commission/cash calculation semantics;
+- persistent production infrastructure or new paid cloud scope;
+- roadmap or MVP scope.
+
+On an architectural blocker: stop, explain the exact conflict and options, and do not continue implementation until resolved.
+
+## Git / CI contract
+
+- Base branch is `develop`.
+- GitHub Issues are the operational backlog.
+- One issue -> one focused branch/PR unless an issue explicitly says otherwise.
+- GitHub Actions are CI only; do not create an orchestration framework in Actions.
+- Relevant CI, CodeQL, Artifacts and Infra checks must pass before merge.
+- External reviewer/merge controller validates the exact current HEAD before merge.
+- Never lower thresholds, skip tests, disable checks or hide failures merely to reach green.
