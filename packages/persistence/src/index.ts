@@ -82,3 +82,31 @@ export {
   type PlatformSchemaName,
 } from "./schema/index.js";
 export { resolveHarnessConnectionString } from "./connection.js";
+export {
+  applyMigrationsThrough,
+  assertAppliedMigrationCount,
+  assertHeadSchemaObjects,
+  HEAD_PERSISTENCE_TABLES,
+  HEAD_TENANT_INDEXES,
+  listMigrationTags,
+  migrationSqlHash,
+  readMigrationJournal,
+  resetPersistenceSchemas,
+  resolveHeadMigrationTag,
+  resolveUpgradeBaselineTag,
+  UPGRADE_BASELINE_TAG,
+  type MigrationJournal,
+  type MigrationJournalEntry,
+} from "./migration-journal.js";
+export {
+  assertDestructiveMigrationsReviewed,
+  DESTRUCTIVE_POLICY_DOC,
+  DESTRUCTIVE_SQL_PATTERNS,
+  detectDestructivePatterns,
+  ELEVATED_REVIEWS_REGISTRY,
+  loadElevatedReviews,
+  parseElevatedReviewsYaml,
+  scanDestructiveMigrations,
+  type DestructiveFinding,
+  type ElevatedReviewEntry,
+} from "./destructive-migration-policy.js";

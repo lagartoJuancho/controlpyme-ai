@@ -23,6 +23,7 @@ describe("persistence harness foundation", () => {
     expect(JSON.stringify(pkg.scripts ?? {})).not.toMatch(/drizzle-kit\s+push/);
     expect(Object.keys(pkg.scripts ?? {})).not.toContain("push");
     expect(pkg.scripts?.check).toContain("cli-migration-drift");
+    expect(pkg.scripts?.check).toContain("cli-destructive-migration-gate");
   });
 
   it("ships a drizzle-kit generated SQL+journal+snapshot chain for harness + tenancy fixtures", () => {
@@ -46,6 +47,20 @@ describe("persistence harness foundation", () => {
       "persistence.tenancy_child",
       "persistence.tenancy_parent",
     ]);
+  });
+
+  it("wires fresh+upgrade migration suites and destructive elevated-review gate into the harness", () => {
+    const harness = read("scripts/persistence-harness.mjs");
+    expect(harness).toContain("migration-fresh.integration.test.ts");
+    expect(harness).toContain("migration-upgrade.integration.test.ts");
+    expect(harness).toContain("PERSISTENCE_INTEGRATION");
+    expect(harness).toMatch(/no passing tests/);
+    expect(read("packages/persistence/package.json")).toContain("cli-destructive-migration-gate");
+    expect(read("quality/migration-destructive-policy.md")).toContain("elevated");
+    expect(read("quality/migration-elevated-reviews.yml")).toContain("reviews:");
+    expect(read("quality/pr-gates.yml")).toMatch(
+      /when_persistence_harness_exists:[\s\S]*migration-tests/,
+    );
   });
 
   it("runs tenant-safe, money, and concurrency integration tests inside the persistence harness", () => {

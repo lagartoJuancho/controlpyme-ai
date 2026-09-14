@@ -16,9 +16,17 @@ pnpm --filter @controlpyme/persistence migrate
 pnpm persistence:harness
 ```
 
-`check` includes `drizzle-kit check` plus a no-op generate drift gate. `drizzle-kit push` is intentionally **not** a package script (D-ARCH-333).
+`check` includes `drizzle-kit check`, a no-op generate drift gate, and the destructive
+elevated-review gate. `drizzle-kit push` is intentionally **not** a package script (D-ARCH-333).
 
-Harness Compose is standalone (`compose.persistence-harness.yaml`): host port **54329** only; no `container_name: controlpyme-postgres`. The harness also runs tenant-safe constraint, Money/rate exact-persistence, and concurrency locking integration tests (`PERSISTENCE_INTEGRATION=1`).
+Harness Compose is standalone (`compose.persistence-harness.yaml`): host port **54329** only; no `container_name: controlpyme-postgres`. The harness runs:
+
+1. package `check` (drift + destructive policy)
+2. **fresh** migration suite (empty DB → HEAD)
+3. **upgrade** migration suite (pinned baseline `0002_money_rate_probe` → HEAD with seeded data)
+4. tenant-safe constraint, Money/rate exact-persistence, and concurrency locking integration tests (`PERSISTENCE_INTEGRATION=1`)
+
+Empty or skipped fresh/upgrade suites are rejected (not PASS).
 
 ## Logical schemas and ownership (D-ARCH-037 / 038 / 039 / 414)
 
@@ -66,7 +74,16 @@ Technical fixture `persistence.concurrency_probe` proves the primitives against 
 ## Scope
 
 - Connection client, migration apply, explicit SQL helper, harness probe, tenant-safe key fixtures, Money/rate column helpers + probe, concurrency locking primitives + probe.
+- Fresh + upgrade migration gates and destructive elevated-review policy (D-ARCH-396).
 - **No** product tables, RLS, Auth, Commands, tax/commission business rules, or RDS.
+
+## Migration discipline (D-ARCH-333 / D-ARCH-396)
+
+- Reviewed SQL under `migrations/` is the only schema authority path.
+- CI proves empty → HEAD (**fresh**) and previous fixture → HEAD (**upgrade**).
+- Destructive SQL (`DROP`/`TRUNCATE`/type rewrites/`DELETE FROM`) requires an entry in
+  `quality/migration-elevated-reviews.yml` per `quality/migration-destructive-policy.md`.
+- `drizzle-kit push` is never an ordinary or CI substitute.
 
 ## Boundaries
 

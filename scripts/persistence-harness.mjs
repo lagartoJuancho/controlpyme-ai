@@ -56,7 +56,34 @@ try {
   };
 
   run("pnpm", ["--filter", "@controlpyme/persistence", "check"]);
-  run("pnpm", ["--filter", "@controlpyme/persistence", "migrate"], { env: pgEnv });
+
+  const integrationEnv = {
+    ...pgEnv,
+    PERSISTENCE_INTEGRATION: "1",
+  };
+
+  // Fresh + upgrade suites reset schemas themselves and must run before
+  // shared regression suites. Empty/skipped suites are not accepted as PASS.
+  const migrationSuites = run(
+    "pnpm",
+    [
+      "--filter",
+      "@controlpyme/persistence",
+      "exec",
+      "vitest",
+      "run",
+      "--reporter=default",
+      "src/migration-fresh.integration.test.ts",
+      "src/migration-upgrade.integration.test.ts",
+    ],
+    { env: integrationEnv },
+  );
+  const migrationOutput = `${migrationSuites.stdout}\n${migrationSuites.stderr}`;
+  if (!/\b[1-9]\d*\s+passed\b/.test(migrationOutput)) {
+    throw new Error(
+      `D-ARCH-396: fresh/upgrade migration suites produced no passing tests (empty/skipped is not PASS)\n${migrationOutput}`,
+    );
+  }
 
   const probe = run("docker", [
     "compose",
@@ -80,7 +107,7 @@ try {
     throw new Error(`expected harness probe insert, got: ${probe.stdout}`);
   }
 
-  run(
+  const regression = run(
     "pnpm",
     [
       "--filter",
@@ -88,17 +115,17 @@ try {
       "exec",
       "vitest",
       "run",
+      "--reporter=default",
       "src/tenancy.integration.test.ts",
       "src/money.integration.test.ts",
       "src/concurrency.integration.test.ts",
     ],
-    {
-      env: {
-        ...pgEnv,
-        PERSISTENCE_INTEGRATION: "1",
-      },
-    },
+    { env: integrationEnv },
   );
+  const regressionOutput = `${regression.stdout}\n${regression.stderr}`;
+  if (!/\b[1-9]\d*\s+passed\b/.test(regressionOutput)) {
+    throw new Error(`persistence regression suites produced no passing tests\n${regressionOutput}`);
+  }
 
   console.log("persistence_harness_ok");
 } finally {

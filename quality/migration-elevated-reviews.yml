@@ -1,0 +1,10 @@
+# Elevated-review registry for destructive migrations (D-ARCH-396).
+# Ordinary additive fixture migrations do not belong here.
+# When a destructive SQL migration is intentionally introduced, add:
+#
+# reviews:
+#   - tag: 0004_example_drop
+#     issue: "#NN"
+#     rationale: "explicit data-loss justification and elevated review evidence"
+#
+reviews: []

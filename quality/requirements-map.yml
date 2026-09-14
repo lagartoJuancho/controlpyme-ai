@@ -286,12 +286,15 @@ requirements:
       - type: ci-gate
         ref: packages/persistence/src/cli-migration-drift.ts
       - type: ci-gate
+        ref: packages/persistence/src/cli-destructive-migration-gate.ts
+      - type: ci-gate
         ref: packages/persistence/package.json
     status: COVERED
     notes: >
-      Drizzle-kit generated SQL + journal + 0000_snapshot.json for harness_probe. Package check
-      runs drizzle-kit check and a no-op generate drift gate. drizzle-kit push is not wired.
-      Fresh+upgrade suite remains #40 / D-ARCH-396.
+      Drizzle-kit generated SQL + journal + snapshots for harness/tenancy/money/concurrency
+      fixtures. Package check runs drizzle-kit check, no-op generate drift gate, and the
+      destructive elevated-review gate. drizzle-kit push is not wired. Fresh+upgrade suites
+      are enforced by #40 / D-ARCH-396 inside the persistence harness CI job.
 
   - id: D-ARCH-037
     source: CPY-BASE-13
@@ -370,8 +373,9 @@ requirements:
         ref: packages/persistence/src/tenancy.integration.test.ts
     status: COVERED
     notes: >
-      newMaterialId() uses Node crypto.randomUUIDv7. Round-trip stored on tenancy fixtures.
-      Explicitly documented that ID is not authorization.
+      newMaterialId() prefers Node crypto.randomUUIDv7 when present (Node >= 24.16) and
+      otherwise uses an RFC 9562 UUIDv7 fallback backed by crypto.randomFillSync so earlier
+      24.x minors remain usable. Round-trip stored on tenancy fixtures. ID is not authorization.
 
   - id: D-ARCH-414
     source: CPY-BASE-13
@@ -1132,15 +1136,111 @@ requirements:
     epics: [EP-14-003]
     vertical_slices: []
     implementation:
+      modules: [persistence, quality]
+      issue: "#40"
+    verification:
+      - type: migration-test
+        ref: packages/persistence/src/migration-fresh.integration.test.ts
+      - type: migration-test
+        ref: packages/persistence/src/migration-upgrade.integration.test.ts
+      - type: unit-test
+        ref: packages/persistence/src/migration-gates.test.ts
+      - type: ci-gate
+        ref: packages/persistence/src/cli-destructive-migration-gate.ts
+      - type: ci-gate
+        ref: quality/migration-destructive-policy.md
+      - type: ci-gate
+        ref: quality/migration-elevated-reviews.yml
+      - type: ci-gate
+        ref: scripts/persistence-harness.mjs
+      - type: unit-test
+        ref: tests/persistence/harness.test.ts
+      - type: unit-test
+        ref: tests/persistence/requirements-map.test.ts
+    status: COVERED
+    notes: >
+      Fresh suite resets schemas and applies the full reviewed journal to HEAD.
+      Upgrade suite starts from pinned baseline 0002_money_rate_probe, seeds harness/tenancy/money
+      fixture rows, migrates to HEAD, and asserts data preservation, tenant-safe constraints/
+      indexes, Money/rate precision, and locking primitives against HEAD. Destructive SQL
+      requires an elevated-review registry entry; drizzle-kit push remains forbidden.
+      Empty/skipped suites are rejected by the harness. WorkOS/RLS/Auth remain EP-14-004.
+
+  - id: D-ARCH-074
+    source: CPY-BASE-13
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-003]
+    vertical_slices: []
+    implementation:
+      modules: [persistence]
+      issue: "#40"
+    verification:
+      - type: documentation
+        ref: quality/requirements-map.yml
+    status: PLANNED
+    notes: >
+      Hard documentary uniqueness belongs to document-identity slices, not the EP-14-003
+      persistence foundation closeout. Explicitly not claimed COVERED by #40.
+
+  - id: D-ARCH-411
+    source: CPY-BASE-13
+    criticality: CRITICAL
+    milestone: M0
+    epics: [EP-14-004]
+    vertical_slices: []
+    implementation:
+      modules: [persistence, access]
+      issue: planned/ep-14-004
+    verification:
+      - type: rls-test
+        ref: planned/tenant-db-context
+      - type: documentation
+        ref: packages/persistence/README.md
+    status: PLANNED
+    notes: >
+      TenantDbContext / RLS / WorkOS authorization remain EP-14-004. EP-14-003 only proves
+      workspace_id NOT NULL + composite tenant-safe FK fixtures without claiming RLS coverage.
+
+  - id: D-ARCH-417
+    source: CPY-BASE-13
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-003]
+    vertical_slices: []
+    implementation:
       modules: [persistence]
       issue: "#40"
     verification:
       - type: migration-test
-        ref: planned/fresh-and-upgrade
-    status: PLANNED
+        ref: packages/persistence/src/migration-fresh.integration.test.ts
+      - type: unit-test
+        ref: tests/persistence/harness.test.ts
+    status: COVERED
     notes: >
-      #36 delivers migration tooling and a reviewed initial SQL migration. Fresh + upgrade
-      verification suite is owned by #40.
+      Narrow closeout evidence only: reviewed migrations do not create speculative M1+ product
+      authority tables (sales/expenses/treasury/invoices/cash_movement). Full authority matrix
+      enforcement for product modules remains future epic work; not over-claimed here.
+
+  - id: D-PLAN-039
+    source: CPY-BASE-14
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-003]
+    vertical_slices: []
+    implementation:
+      modules: [quality]
+      issue: "#40"
+    verification:
+      - type: unit-test
+        ref: tests/persistence/requirements-map.test.ts
+      - type: documentation
+        ref: quality/migration-destructive-policy.md
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      #40 delivers evidence-bearing fresh/upgrade/destructive gates and reconciles the
+      requirements map without equating code-complete to Done. Independent review and Epic #3
+      durable closeout remain required before Done (not claimed by the implementer).
 
   - id: D-ARCH-400
     source: CPY-BASE-13
@@ -1408,9 +1508,9 @@ requirements:
     notes: >
       Currently applicable PR paths are enforced: frozen install, format, lint, architecture,
       typecheck, unit tests, coverage, build, CodeQL, secrets, dependency audit, PostgreSQL 18 smoke,
-      immutable artifacts, Trivy on container images, and OpenTofu/infra validation via
-      infra-validate.yml. Future path-dependent gates (RLS, migrations, OpenAPI, E2E, ZAP) remain
-      deferred, not simulated as success.
+      persistence harness including migration fresh/upgrade gates, immutable artifacts, Trivy on
+      container images, and OpenTofu/infra validation via infra-validate.yml. Future path-dependent
+      gates (RLS, OpenAPI, E2E, ZAP) remain deferred, not simulated as success.
 
   - id: D-ARCH-415
     source: CPY-BASE-13

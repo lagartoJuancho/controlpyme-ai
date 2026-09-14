@@ -29,13 +29,13 @@ when_persistence_harness_exists:
   status: active
   gates:
     - postgresql-persistence-harness
+    - migration-tests
   workflow: .github/workflows/ci.yml
 
 when_domain_db_exists:
   status: deferred_no_domain_db
   gates:
     - postgresql-domain-integration
-    - migration-tests
     - concurrency
     - idempotency
     - rls
