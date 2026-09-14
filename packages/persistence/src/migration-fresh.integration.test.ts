@@ -1,6 +1,5 @@
 /**
- * Migration verification suite (D-ARCH-396 / #40):
- * fresh (empty DB → all migrations) and upgrade (previous schema + data → latest).
+ * Fresh migration tests (D-ARCH-396 / #40): empty DB → all migrations.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -14,7 +13,7 @@ import { resolveHarnessConnectionString } from "./connection.js";
 
 const runIntegration = process.env.PERSISTENCE_INTEGRATION === "1";
 
-describe.runIf(runIntegration)("Migration tests (D-ARCH-396)", () => {
+describe.runIf(runIntegration)("Migration fresh (D-ARCH-396)", () => {
   let client: PersistenceClient;
 
   beforeAll(async () => {
@@ -22,15 +21,14 @@ describe.runIf(runIntegration)("Migration tests (D-ARCH-396)", () => {
       connectionString: resolveHarnessConnectionString(process.env),
     });
     await assertPostgreSqlMajor18(client);
+    await applyMigrations(client);
   });
 
   afterAll(async () => {
     await client.close();
   });
 
-  it("fresh: applies all migrations to empty database", async () => {
-    await applyMigrations(client);
-
+  it("creates persistence schema and all tables", async () => {
     const schemasResult = await executeExplicitSql<{ schema_name: string }>(
       client,
       `SELECT schema_name FROM information_schema.schemata
@@ -54,23 +52,23 @@ describe.runIf(runIntegration)("Migration tests (D-ARCH-396)", () => {
     expect(tableNames).toContain("concurrency_probe");
   });
 
-  it("fresh: harness_probe is insertable and has expected structure", async () => {
+  it("harness_probe is insertable with IDENTITY id", async () => {
     const insert = await executeExplicitSql<{ id: string; note: string; created_at: string }>(
       client,
       `INSERT INTO persistence.harness_probe(note)
        VALUES ($1)
        RETURNING id, note, created_at`,
-      ["migration_test_fresh"],
+      ["fresh_test"],
     );
 
     expect(insert.rows).toHaveLength(1);
     const row = insert.rows[0]!;
-    expect(row.note).toBe("migration_test_fresh");
+    expect(row.note).toBe("fresh_test");
     expect(row.id).toBeDefined();
     expect(row.created_at).toBeDefined();
   });
 
-  it("fresh: tenancy fixtures have composite PK and tenant-safe FK", async () => {
+  it("tenancy fixtures have composite PK and tenant-safe FK", async () => {
     const workspaceId = "00000000-0000-0000-0000-000000000001";
     const parentId = "00000000-0000-0000-0000-000000000010";
     const childId = "00000000-0000-0000-0000-000000000020";
@@ -79,7 +77,7 @@ describe.runIf(runIntegration)("Migration tests (D-ARCH-396)", () => {
       client,
       `INSERT INTO persistence.tenancy_parent(workspace_id, id, label)
        VALUES ($1::uuid, $2::uuid, $3)`,
-      [workspaceId, parentId, "test_parent"],
+      [workspaceId, parentId, "fresh_parent"],
     );
 
     await executeExplicitSql(
@@ -114,7 +112,7 @@ describe.runIf(runIntegration)("Migration tests (D-ARCH-396)", () => {
     ).rejects.toThrow();
   });
 
-  it("fresh: money_rate_probe accepts BIGINT amount_minor and NUMERIC rate", async () => {
+  it("money_rate_probe accepts BIGINT amount_minor and NUMERIC rate", async () => {
     const amount = 999999999999999n;
     const rate = "0.21";
 
@@ -137,104 +135,16 @@ describe.runIf(runIntegration)("Migration tests (D-ARCH-396)", () => {
     expect(row.rate).toBe(rate);
   });
 
-  it("fresh: concurrency_probe has row_version column", async () => {
+  it("concurrency_probe has row_version column defaulting to 1", async () => {
     const insert = await executeExplicitSql<{ id: string; row_version: number }>(
       client,
       `INSERT INTO persistence.concurrency_probe(id, label)
        VALUES ($1, $2)
        RETURNING id, row_version`,
-      ["probe-fresh-rv", "lock_test"],
+      ["fresh-rv", "fresh_lock_test"],
     );
 
     expect(insert.rows).toHaveLength(1);
     expect(insert.rows[0]?.row_version).toBe(1);
-  });
-
-  it("upgrade: preserves data through schema evolution", async () => {
-    const workspaceId = "00000000-0000-0000-0000-000000000100";
-    const parentId = "00000000-0000-0000-0000-000000000101";
-
-    await executeExplicitSql(
-      client,
-      `INSERT INTO persistence.tenancy_parent(workspace_id, id, label)
-       VALUES ($1::uuid, $2::uuid, $3)`,
-      [workspaceId, parentId, "upgrade_preserved_parent"],
-    );
-
-    const beforeUpgrade = await executeExplicitSql<{ label: string }>(
-      client,
-      `SELECT label FROM persistence.tenancy_parent
-       WHERE workspace_id = $1::uuid AND id = $2::uuid`,
-      [workspaceId, parentId],
-    );
-    expect(beforeUpgrade.rows).toHaveLength(1);
-    expect(beforeUpgrade.rows[0]?.label).toBe("upgrade_preserved_parent");
-
-    await applyMigrations(client);
-
-    const afterUpgrade = await executeExplicitSql<{ label: string }>(
-      client,
-      `SELECT label FROM persistence.tenancy_parent
-       WHERE workspace_id = $1::uuid AND id = $2::uuid`,
-      [workspaceId, parentId],
-    );
-    expect(afterUpgrade.rows).toHaveLength(1);
-    expect(afterUpgrade.rows[0]?.label).toBe("upgrade_preserved_parent");
-  });
-
-  it("upgrade: Money/rate data precision is preserved", async () => {
-    const testAmount = 9007199254740993n;
-    const testRate = "0.105";
-
-    await executeExplicitSql(
-      client,
-      `INSERT INTO persistence.money_rate_probe(amount_minor, currency, rate)
-       VALUES ($1::bigint, $2, $3::numeric)`,
-      [testAmount.toString(), "USD", testRate],
-    );
-
-    await applyMigrations(client);
-
-    const result = await executeExplicitSql<{
-      amount_minor: string;
-      currency: string;
-      rate: string;
-    }>(
-      client,
-      `SELECT amount_minor::text, currency, rate::text
-       FROM persistence.money_rate_probe
-       WHERE amount_minor = $1::bigint AND currency = $2`,
-      [testAmount.toString(), "USD"],
-    );
-
-    expect(result.rows.length).toBeGreaterThan(0);
-    const row = result.rows[0]!;
-    expect(row.amount_minor).toBe(testAmount.toString());
-    expect(row.rate).toBe(testRate);
-  });
-
-  it("upgrade: concurrency row_version semantics remain intact", async () => {
-    const probeId = "probe-upgrade-version";
-
-    await executeExplicitSql(
-      client,
-      `INSERT INTO persistence.concurrency_probe(id, label, row_version)
-       VALUES ($1, $2, 1)`,
-      [probeId, "upgrade_version_check"],
-    );
-
-    await applyMigrations(client);
-
-    const result = await executeExplicitSql<{ row_version: number }>(
-      client,
-      `UPDATE persistence.concurrency_probe
-       SET label = 'updated', row_version = row_version + 1
-       WHERE id = $1 AND row_version = 1
-       RETURNING row_version`,
-      [probeId],
-    );
-
-    expect(result.rows).toHaveLength(1);
-    expect(result.rows[0]?.row_version).toBe(2);
   });
 });

@@ -1,0 +1,16 @@
+# Migration Elevated Reviews
+
+# Record destructive migrations that have received elevated review and approval.
+# Format:
+# - migration: <tag>
+#   operation: <DROP TABLE|DROP COLUMN|ALTER COLUMN TYPE|DROP CONSTRAINT|DROP INDEX|TRUNCATE>
+#   reviewer: <name>
+#   justification: <reason>
+#   approved_at: <date>
+
+# Example (no actual destructive migrations exist yet):
+# - migration: 0004_remove_legacy_table
+#   operation: DROP TABLE
+#   reviewer: Juan
+#   justification: Legacy table removed after data migration to new schema
+#   approved_at: 2026-09-14

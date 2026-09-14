@@ -20,7 +20,7 @@
     "test": "vitest run",
     "migrate": "tsx src/cli-migrate.ts",
     "generate": "drizzle-kit generate",
-    "check": "tsx src/cli-check.ts && tsx src/cli-migration-drift.ts"
+    "check": "tsx src/cli-check.ts && tsx src/cli-migration-drift.ts && tsx src/cli-destructive-migration-gate.ts"
   },
   "dependencies": {
     "@controlpyme/shared-kernel": "workspace:*",
