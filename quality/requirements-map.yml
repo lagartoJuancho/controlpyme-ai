@@ -1136,11 +1136,13 @@ requirements:
       issue: "#40"
     verification:
       - type: migration-test
-        ref: planned/fresh-and-upgrade
-    status: PLANNED
+        ref: packages/persistence/src/migrations.integration.test.ts
+    status: COVERED
     notes: >
-      #36 delivers migration tooling and a reviewed initial SQL migration. Fresh + upgrade
-      verification suite is owned by #40.
+      #40 implements fresh (empty DB → all migrations) and upgrade (previous schema + data → latest)
+      test suite. Integration suite runs under PERSISTENCE_INTEGRATION=1 with real PostgreSQL 18.
+      Tests verify schema creation, tenant-safe composite keys/FKs, Money/rate BIGINT+NUMERIC precision,
+      concurrency row_version, and data preservation through migration apply.
 
   - id: D-ARCH-400
     source: CPY-BASE-13

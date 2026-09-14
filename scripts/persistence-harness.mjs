@@ -88,6 +88,7 @@ try {
       "exec",
       "vitest",
       "run",
+      "src/migrations.integration.test.ts",
       "src/tenancy.integration.test.ts",
       "src/money.integration.test.ts",
       "src/concurrency.integration.test.ts",
