@@ -51,13 +51,14 @@ Neutral helpers in `src/locking/` — **no financial / allocation / cash rules**
 
 - `rowVersionColumn()` — reusable INTEGER `row_version` (default 1)
 - `updateWithExpectedRowVersion` — compare-and-swap; stale version → explicit `optimistic_lock_conflict` (never silent success)
-- `selectForUpdateByIds` — explicit `SELECT ... FOR UPDATE` on a dedicated transaction client
+- `selectForUpdateByIds` — sequential `SELECT ... WHERE id = $1 FOR UPDATE` per ID on a dedicated transaction client
+  - locks are acquired in canonical ascending ID order (one statement per ID); `IN (...) ORDER BY ... FOR UPDATE` is intentionally avoided because PostgreSQL takes row locks during the scan before `ORDER BY`
 - `canonicalLockOrder` / `applyCanonicalLockOrder` — deterministic multi-lock ID order
   - policy `normalize` (default): reorder caller IDs
   - policy `reject`: throw `NonCanonicalLockOrderError` if caller order is not already canonical
 - `beginReadCommitted` — isolation base is **READ COMMITTED**; no global SERIALIZABLE
 
-Technical fixture `persistence.concurrency_probe` proves the primitives against real PostgreSQL. Concurrent tests use `lock_timeout` (SQLSTATE `55P03`) and row counts as authority — not sleeps.
+Technical fixture `persistence.concurrency_probe` proves the primitives against real PostgreSQL. Concurrent tests use `lock_timeout` (SQLSTATE `55P03`) and row counts as authority — not sleeps. Canonical lock-order coverage proves acquisition order (waiter holds lower IDs while blocked on a higher held ID), not only returned-row order.
 
 ## Scope
 

@@ -304,16 +304,10 @@ describe("pessimistic locking (D-ARCH-050)", () => {
     } as unknown as Queryable;
   });
 
-  it("locks rows with SELECT FOR UPDATE", async () => {
-    (mockClient.query as any).mockResolvedValue(
-      mockQueryResult({
-        rowCount: 2,
-        rows: [
-          { id: "a", name: "A" },
-          { id: "b", name: "B" },
-        ],
-      }),
-    );
+  it("locks rows with sequential SELECT FOR UPDATE in canonical order", async () => {
+    (mockClient.query as any)
+      .mockResolvedValueOnce(mockQueryResult({ rowCount: 1, rows: [{ id: "a", name: "A" }] }))
+      .mockResolvedValueOnce(mockQueryResult({ rowCount: 1, rows: [{ id: "b", name: "B" }] }));
 
     const options: SelectForUpdateOptions = {
       relation: qualifiedRelation("myschema.mytable"),
@@ -322,11 +316,17 @@ describe("pessimistic locking (D-ARCH-050)", () => {
 
     const result = await selectForUpdateByIds(mockClient, options);
 
-    expect(result.rows).toHaveLength(2);
-    expect(mockClient.query).toHaveBeenCalledWith(expect.stringContaining("FOR UPDATE"), [
+    expect(result.rows).toEqual([
+      { id: "a", name: "A" },
+      { id: "b", name: "B" },
+    ]);
+    expect(mockClient.query).toHaveBeenNthCalledWith(1, expect.stringContaining("FOR UPDATE"), [
       "a",
+    ]);
+    expect(mockClient.query).toHaveBeenNthCalledWith(2, expect.stringContaining("FOR UPDATE"), [
       "b",
     ]);
+    expect(mockClient.query).toHaveBeenCalledTimes(2);
   });
 
   it("throws when ids array is empty", async () => {
@@ -340,7 +340,7 @@ describe("pessimistic locking (D-ARCH-050)", () => {
     );
   });
 
-  it("applies canonical lock order with normalize policy", async () => {
+  it("applies canonical lock order with normalize policy via per-ID queries", async () => {
     (mockClient.query as any).mockResolvedValue(mockQueryResult({ rowCount: 0, rows: [] }));
 
     const options: SelectForUpdateOptions = {
@@ -351,7 +351,10 @@ describe("pessimistic locking (D-ARCH-050)", () => {
 
     await selectForUpdateByIds(mockClient, options);
 
-    expect(mockClient.query).toHaveBeenCalledWith(expect.any(String), ["a", "m", "z"]);
+    expect(mockClient.query).toHaveBeenNthCalledWith(1, expect.stringContaining("= $1"), ["a"]);
+    expect(mockClient.query).toHaveBeenNthCalledWith(2, expect.stringContaining("= $1"), ["m"]);
+    expect(mockClient.query).toHaveBeenNthCalledWith(3, expect.stringContaining("= $1"), ["z"]);
+    expect(mockClient.query).toHaveBeenCalledTimes(3);
   });
 
   it("sets lock timeout when provided", async () => {
@@ -421,7 +424,8 @@ describe("pessimistic locking (D-ARCH-050)", () => {
 
     await selectForUpdateByIds(mockClient, options);
 
-    expect(mockClient.query).toHaveBeenCalledWith(expect.any(String), ["50", "100"]);
+    expect(mockClient.query).toHaveBeenNthCalledWith(1, expect.any(String), ["50"]);
+    expect(mockClient.query).toHaveBeenNthCalledWith(2, expect.any(String), ["100"]);
   });
 
   it("handles mixed number and string IDs", async () => {
@@ -434,7 +438,9 @@ describe("pessimistic locking (D-ARCH-050)", () => {
 
     await selectForUpdateByIds(mockClient, options);
 
-    expect(mockClient.query).toHaveBeenCalledWith(expect.any(String), [1, 10, "5"]);
+    expect(mockClient.query).toHaveBeenNthCalledWith(1, expect.any(String), [1]);
+    expect(mockClient.query).toHaveBeenNthCalledWith(2, expect.any(String), [10]);
+    expect(mockClient.query).toHaveBeenNthCalledWith(3, expect.any(String), ["5"]);
   });
 });
 

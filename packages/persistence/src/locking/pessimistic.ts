@@ -18,7 +18,7 @@ export type SelectForUpdateOptions = {
   /** Default `normalize`. Use `reject` to fail closed on reverse/unsorted caller order. */
   readonly orderPolicy?: CanonicalLockOrderPolicy;
   readonly idColumn?: string;
-  /** Optional `SET LOCAL lock_timeout` (e.g. '250ms') before the lock query. */
+  /** Optional `SET LOCAL lock_timeout` (e.g. '250ms') before lock queries. */
   readonly lockTimeout?: string;
 };
 
@@ -32,8 +32,19 @@ function assertIdent(name: string, label: string): string {
   return name;
 }
 
+function bindLockId(id: LockId): string | number {
+  return typeof id === "bigint" ? id.toString(10) : id;
+}
+
 /**
- * Lock rows by ID using `SELECT ... FOR UPDATE` after applying canonical order.
+ * Lock rows by ID using sequential `SELECT ... WHERE id = $1 FOR UPDATE` in
+ * canonical ascending ID order (D-ARCH-051).
+ *
+ * Contract: lock acquisition order is the ordered ID sequence, not result-row
+ * order. A single `WHERE id IN (...) ORDER BY ... FOR UPDATE` does **not**
+ * control lock order in PostgreSQL — row locks are taken during the relation
+ * scan before ORDER BY — so this helper issues one FOR UPDATE per ID.
+ *
  * Must run inside an open transaction on a dedicated client.
  */
 export async function selectForUpdateByIds<T extends pg.QueryResultRow = pg.QueryResultRow>(
@@ -54,19 +65,34 @@ export async function selectForUpdateByIds<T extends pg.QueryResultRow = pg.Quer
     await client.query(`SET LOCAL lock_timeout = '${options.lockTimeout}'`);
   }
 
-  const placeholders = orderedIds.map((_, index) => `$${index + 1}`).join(", ");
-  const sql = `
+  const rows: T[] = [];
+  let fields: pg.FieldDef[] = [];
+  let command = "SELECT";
+  let oid = 0;
+
+  for (const id of orderedIds) {
+    const result = await client.query<T>(
+      `
     SELECT *
     FROM ${relationSql}
-    WHERE "${idColumn}" IN (${placeholders})
-    ORDER BY "${idColumn}" ASC
+    WHERE "${idColumn}" = $1
     FOR UPDATE
-  `;
+  `,
+      [bindLockId(id)],
+    );
+    fields = result.fields;
+    command = result.command;
+    oid = result.oid;
+    rows.push(...result.rows);
+  }
 
-  return client.query<T>(
-    sql,
-    orderedIds.map((id) => (typeof id === "bigint" ? id.toString(10) : id)),
-  );
+  return {
+    rows,
+    rowCount: rows.length,
+    command,
+    oid,
+    fields,
+  };
 }
 
 /**

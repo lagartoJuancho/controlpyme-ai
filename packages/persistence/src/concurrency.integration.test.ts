@@ -227,23 +227,70 @@ describe.runIf(runIntegration)("concurrency primitives (PostgreSQL)", () => {
     }
   });
 
-  it("multi-lock helper acquires rows in canonical ID order", async () => {
+  it("multi-lock helper acquires row locks in canonical ID order", async () => {
     await seedRow("lock-c", "c");
     await seedRow("lock-a", "a");
     await seedRow("lock-b", "b");
 
-    const conn = await client.pool.connect();
+    // Proof of acquisition order (not merely returned-row ORDER BY):
+    // holder keeps lock-b. Waiter requests [lock-b, lock-a] (normalize → a then b).
+    // If locks are taken sequentially in canonical order, waiter holds lock-a while
+    // blocked on lock-b — observed when a third session times out on lock-a.
+    const holder = await client.pool.connect();
+    const waiter = await client.pool.connect();
+    const observer = await client.pool.connect();
     try {
-      await beginReadCommitted(conn);
-      const locked = await selectForUpdateByIds<{ id: string }>(conn, {
+      await beginReadCommitted(holder);
+      const held = await selectForUpdateByIds(holder, {
         relation: CONCURRENCY_PROBE_RELATION,
-        ids: ["lock-c", "lock-a", "lock-b"],
-        orderPolicy: "normalize",
+        ids: ["lock-b"],
       });
+      expect(held.rows).toHaveLength(1);
+
+      await beginReadCommitted(waiter);
+      const waiterPromise = selectForUpdateByIds<{ id: string }>(waiter, {
+        relation: CONCURRENCY_PROBE_RELATION,
+        ids: ["lock-b", "lock-a", "lock-c"],
+        orderPolicy: "normalize",
+        lockTimeout: "5s",
+      });
+
+      let sawLockAHeldByWaiter = false;
+      for (let attempt = 0; attempt < 40; attempt += 1) {
+        await beginReadCommitted(observer);
+        try {
+          await selectForUpdateByIds(observer, {
+            relation: CONCURRENCY_PROBE_RELATION,
+            ids: ["lock-a"],
+            lockTimeout: "50ms",
+          });
+          await rollbackTransaction(observer);
+        } catch (error) {
+          expect(isLockTimeoutError(error)).toBe(true);
+          sawLockAHeldByWaiter = true;
+          try {
+            await rollbackTransaction(observer);
+          } catch {
+            /* aborted by lock timeout */
+          }
+          break;
+        }
+      }
+      expect(sawLockAHeldByWaiter).toBe(true);
+
+      await commitTransaction(holder);
+      const locked = await waiterPromise;
       expect(locked.rows.map((row) => row.id)).toEqual(["lock-a", "lock-b", "lock-c"]);
-      await commitTransaction(conn);
+      await commitTransaction(waiter);
     } finally {
-      conn.release();
+      for (const conn of [holder, waiter, observer]) {
+        try {
+          await rollbackTransaction(conn);
+        } catch {
+          /* already committed/rolled back */
+        }
+        conn.release();
+      }
     }
   });
 

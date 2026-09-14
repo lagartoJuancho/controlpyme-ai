@@ -537,8 +537,10 @@ requirements:
         ref: packages/persistence/src/concurrency.integration.test.ts
     status: COVERED
     notes: >
-      canonicalLockOrder / applyCanonicalLockOrder. Default policy normalize; reject policy
-      throws NonCanonicalLockOrderError on reverse caller order.
+      selectForUpdateByIds acquires locks sequentially (one SELECT ... FOR UPDATE per ID)
+      in canonical ascending order after applyCanonicalLockOrder. Default policy normalize;
+      reject policy throws NonCanonicalLockOrderError on reverse caller order. Integration
+      proof: waiter holds lower ID while blocked on higher held ID (lock_timeout on observer).
 
   - id: D-ARCH-052
     source: CPY-BASE-13
