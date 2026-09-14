@@ -17,16 +17,13 @@ describe("CI PR gates", () => {
       read(".github/workflows/ci.yml"),
       read(".github/workflows/codeql.yml"),
       read(".github/workflows/artifacts.yml"),
-      read(".github/workflows/agent-implement.yml"),
-      read(".github/workflows/agent-review.yml"),
-      read(".github/workflows/agent-merge.yml"),
-      read(".github/workflows/agent-continue.yml"),
+      read(".github/workflows/infra-validate.yml"),
     ];
     for (const workflow of workflows) {
       expect(workflow).not.toMatch(/\bnpm (?:install|ci)\b|\byarn /);
       expect(workflow).not.toMatch(/python|setup-python|pytest|pip install/i);
     }
-    expect(pkg.scripts["agent:orchestrator"]).toContain("agent-orchestrator/cli.mjs");
+    expect(pkg.scripts["agent:orchestrator"]).toBeUndefined();
     expect(read(".github/workflows/ci.yml")).toContain("pnpm install --frozen-lockfile");
     expect(read(".github/workflows/ci.yml")).not.toMatch(/pnpm install(?! --frozen-lockfile)/);
     expect(pkg.scripts.test).not.toContain("architecture");
