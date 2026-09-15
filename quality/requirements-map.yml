@@ -608,10 +608,18 @@ requirements:
     vertical_slices: []
     implementation:
       modules: [audit]
+      pr: "#76"
+      files:
+        - packages/contracts/src/audit/actor.ts
+        - packages/contracts/src/audit/channel.ts
+        - packages/contracts/src/audit/correlation.ts
+        - packages/contracts/src/audit/ordinal.ts
     verification:
-      - type: audit-test
-        ref: planned/audit-event-append-only
-    status: PLANNED
+      - type: unit-test
+        ref: tests/contracts/audit/actor.test.ts
+      - type: unit-test
+        ref: tests/contracts/audit/ordinal.test.ts
+    status: IMPLEMENTED
 
   - id: D-ARCH-078
     source: CPY-BASE-13
@@ -620,11 +628,14 @@ requirements:
     epics: [EP-14-006]
     vertical_slices: []
     implementation:
-      modules: [audit, command-runtime]
+      modules: [audit]
+      pr: "#76"
+      files:
+        - packages/contracts/src/audit/correlation.ts
     verification:
-      - type: audit-test
-        ref: planned/command-correlation-causation-distinct
-    status: PLANNED
+      - type: unit-test
+        ref: tests/contracts/audit/correlation.test.ts
+    status: IMPLEMENTED
 
   - id: D-ARCH-079
     source: CPY-BASE-13
@@ -634,10 +645,13 @@ requirements:
     vertical_slices: []
     implementation:
       modules: [audit]
+      pr: "#76"
+      files:
+        - packages/contracts/src/audit/ordinal.ts
     verification:
-      - type: audit-test
-        ref: planned/event-ordinal-ordering
-    status: PLANNED
+      - type: unit-test
+        ref: tests/contracts/audit/ordinal.test.ts
+    status: IMPLEMENTED
 
   - id: D-ARCH-080
     source: CPY-BASE-13
@@ -647,10 +661,13 @@ requirements:
     vertical_slices: []
     implementation:
       modules: [audit]
+      pr: "#76"
+      files:
+        - packages/contracts/src/audit/snapshot.ts
     verification:
-      - type: audit-test
-        ref: planned/semantic-before-after
-    status: PLANNED
+      - type: unit-test
+        ref: tests/contracts/audit/snapshot.test.ts
+    status: IMPLEMENTED
 
   - id: D-ARCH-088
     source: CPY-BASE-13
@@ -659,11 +676,20 @@ requirements:
     epics: [EP-14-006]
     vertical_slices: []
     implementation:
-      modules: [evidence, audit]
+      modules: [audit]
+      pr: "#76"
+      files:
+        - packages/contracts/src/audit/evidence.ts
+        - packages/contracts/src/audit/subject.ts
+        - packages/contracts/src/audit/rule-version.ts
     verification:
-      - type: integration-test
-        ref: planned/evidence-identity
-    status: PLANNED
+      - type: unit-test
+        ref: tests/contracts/audit/evidence.test.ts
+      - type: unit-test
+        ref: tests/contracts/audit/subject.test.ts
+      - type: unit-test
+        ref: tests/contracts/audit/rule-version.test.ts
+    status: IMPLEMENTED
 
   - id: D-ARCH-206
     source: CPY-BASE-13
