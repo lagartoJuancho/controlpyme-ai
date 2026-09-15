@@ -1,7 +1,13 @@
 import { sql } from "drizzle-orm";
-import { describe, it, expect, beforeAll, beforeEach, afterAll } from "vitest";
-import { getDbClient } from "./client.js";
-import type { DbClient } from "./client.js";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+  applyMigrations,
+  assertPostgreSqlMajor18,
+  createPersistenceClient,
+  executeExplicitSql,
+  type PersistenceClient,
+} from "./client.js";
+import { resolveHarnessConnectionString } from "./connection.js";
 import { accessSchema, membership, user, workspace } from "./schema/access-identity.js";
 
 /**
@@ -20,24 +26,31 @@ import { accessSchema, membership, user, workspace } from "./schema/access-ident
  * Out of scope: WorkOS runtime, sessions, ActorContext, RLS, UI.
  */
 
-describe("Access identity model (EP-14-004 / #64)", () => {
-  let db: DbClient;
+const runIntegration = process.env.PERSISTENCE_INTEGRATION === "1";
+
+describe.runIf(runIntegration)("Access identity model (EP-14-004 / #64)", () => {
+  let client: PersistenceClient;
 
   beforeAll(async () => {
-    db = await getDbClient();
+    client = createPersistenceClient({
+      connectionString: resolveHarnessConnectionString(process.env),
+    });
+    await assertPostgreSqlMajor18(client);
+    await applyMigrations(client);
   });
 
   beforeEach(async () => {
     // Clean test data
-    await db.delete(membership);
-    await db.delete(user);
-    await db.delete(workspace);
+    await client.db.delete(membership);
+    await client.db.delete(user);
+    await client.db.delete(workspace);
   });
 
   afterAll(async () => {
-    await db.delete(membership);
-    await db.delete(user);
-    await db.delete(workspace);
+    await client.db.delete(membership);
+    await client.db.delete(user);
+    await client.db.delete(workspace);
+    await client.close();
   });
 
   describe("Workspace", () => {
@@ -46,7 +59,7 @@ describe("Access identity model (EP-14-004 / #64)", () => {
       const workspaceId2 = crypto.randomUUID();
       const orgId = "org_test_unique";
 
-      await db.insert(workspace).values({
+      await client.db.insert(workspace).values({
         id: workspaceId1,
         name: "Test Workspace 1",
         workosOrganizationId: orgId,
@@ -54,7 +67,7 @@ describe("Access identity model (EP-14-004 / #64)", () => {
 
       // Attempt to insert duplicate workos_organization_id should fail
       await expect(
-        db.insert(workspace).values({
+        client.db.insert(workspace).values({
           id: workspaceId2,
           name: "Test Workspace 2",
           workosOrganizationId: orgId,
@@ -66,13 +79,13 @@ describe("Access identity model (EP-14-004 / #64)", () => {
       const workspaceId = crypto.randomUUID();
       const orgId = "org_test_metadata";
 
-      await db.insert(workspace).values({
+      await client.db.insert(workspace).values({
         id: workspaceId,
         name: "Test Workspace",
         workosOrganizationId: orgId,
       });
 
-      const result = await db
+      const result = await client.db
         .select()
         .from(workspace)
         .where(sql`${workspace.id} = ${workspaceId}`);
@@ -94,7 +107,7 @@ describe("Access identity model (EP-14-004 / #64)", () => {
       const userId2 = crypto.randomUUID();
       const workosUserId = "user_test_unique";
 
-      await db.insert(user).values({
+      await client.db.insert(user).values({
         id: userId1,
         workosUserId,
         email: "user1@test.com",
@@ -103,7 +116,7 @@ describe("Access identity model (EP-14-004 / #64)", () => {
 
       // Attempt to insert duplicate workos_user_id should fail
       await expect(
-        db.insert(user).values({
+        client.db.insert(user).values({
           id: userId2,
           workosUserId,
           email: "user2@test.com",
@@ -115,13 +128,13 @@ describe("Access identity model (EP-14-004 / #64)", () => {
     it("allows optional name", async () => {
       const userId = crypto.randomUUID();
 
-      await db.insert(user).values({
+      await client.db.insert(user).values({
         id: userId,
         workosUserId: "user_test_no_name",
         email: "noname@test.com",
       });
 
-      const result = await db
+      const result = await client.db
         .select()
         .from(user)
         .where(sql`${user.id} = ${userId}`);
@@ -146,7 +159,7 @@ describe("Access identity model (EP-14-004 / #64)", () => {
       workspaceId2 = crypto.randomUUID();
       userId = crypto.randomUUID();
 
-      await db.insert(workspace).values([
+      await client.db.insert(workspace).values([
         {
           id: workspaceId1,
           name: "Workspace 1",
@@ -159,7 +172,7 @@ describe("Access identity model (EP-14-004 / #64)", () => {
         },
       ]);
 
-      await db.insert(user).values({
+      await client.db.insert(user).values({
         id: userId,
         workosUserId: "user_membership",
         email: "member@test.com",
@@ -168,7 +181,7 @@ describe("Access identity model (EP-14-004 / #64)", () => {
     });
 
     it("supports multi-workspace membership (D-ARCH-242)", async () => {
-      await db.insert(membership).values([
+      await client.db.insert(membership).values([
         {
           workspaceId: workspaceId1,
           userId,
@@ -183,19 +196,19 @@ describe("Access identity model (EP-14-004 / #64)", () => {
         },
       ]);
 
-      const memberships = await db
+      const memberships = await client.db
         .select()
         .from(membership)
         .where(sql`${membership.userId} = ${userId}`);
 
       expect(memberships).toHaveLength(2);
-      expect(memberships.map((m) => m.workspaceId).sort()).toEqual(
+      expect(memberships.map((m: { workspaceId: string }) => m.workspaceId).sort()).toEqual(
         [workspaceId1, workspaceId2].sort(),
       );
     });
 
     it("enforces composite PK (workspace_id, user_id)", async () => {
-      await db.insert(membership).values({
+      await client.db.insert(membership).values({
         workspaceId: workspaceId1,
         userId,
         role: "ADMIN",
@@ -204,7 +217,7 @@ describe("Access identity model (EP-14-004 / #64)", () => {
 
       // Attempt to insert duplicate (workspace_id, user_id) should fail
       await expect(
-        db.insert(membership).values({
+        client.db.insert(membership).values({
           workspaceId: workspaceId1,
           userId,
           role: "OWNER",
@@ -219,14 +232,14 @@ describe("Access identity model (EP-14-004 / #64)", () => {
       // Valid roles should succeed
       for (const role of validRoles) {
         const tempWorkspaceId = crypto.randomUUID();
-        await db.insert(workspace).values({
+        await client.db.insert(workspace).values({
           id: tempWorkspaceId,
           name: `Workspace ${role}`,
           workosOrganizationId: `org_role_${role}`,
         });
 
         await expect(
-          db.insert(membership).values({
+          client.db.insert(membership).values({
             workspaceId: tempWorkspaceId,
             userId,
             role: role as any,
@@ -237,7 +250,7 @@ describe("Access identity model (EP-14-004 / #64)", () => {
 
       // Invalid role should fail
       const invalidWorkspaceId = crypto.randomUUID();
-      await db.insert(workspace).values({
+      await client.db.insert(workspace).values({
         id: invalidWorkspaceId,
         name: "Invalid Role Workspace",
         workosOrganizationId: "org_invalid_role",
@@ -257,14 +270,14 @@ describe("Access identity model (EP-14-004 / #64)", () => {
       // Valid statuses should succeed
       for (const status of validStatuses) {
         const tempWorkspaceId = crypto.randomUUID();
-        await db.insert(workspace).values({
+        await client.db.insert(workspace).values({
           id: tempWorkspaceId,
           name: `Workspace ${status}`,
           workosOrganizationId: `org_status_${status}`,
         });
 
         await expect(
-          db.insert(membership).values({
+          client.db.insert(membership).values({
             workspaceId: tempWorkspaceId,
             userId,
             role: "OPERATOR",
@@ -275,7 +288,7 @@ describe("Access identity model (EP-14-004 / #64)", () => {
 
       // Invalid status should fail
       const invalidWorkspaceId = crypto.randomUUID();
-      await db.insert(workspace).values({
+      await client.db.insert(workspace).values({
         id: invalidWorkspaceId,
         name: "Invalid Status Workspace",
         workosOrganizationId: "org_invalid_status",
@@ -290,13 +303,13 @@ describe("Access identity model (EP-14-004 / #64)", () => {
     });
 
     it("defaults status to INVITED (D-ARCH-272)", async () => {
-      await db.insert(membership).values({
+      await client.db.insert(membership).values({
         workspaceId: workspaceId1,
         userId,
         role: "SELLER",
       });
 
-      const result = await db
+      const result = await client.db
         .select()
         .from(membership)
         .where(
@@ -307,14 +320,14 @@ describe("Access identity model (EP-14-004 / #64)", () => {
     });
 
     it("defaults authorization_version to 1 (D-ARCH-247/350)", async () => {
-      await db.insert(membership).values({
+      await client.db.insert(membership).values({
         workspaceId: workspaceId1,
         userId,
         role: "ADMIN",
         status: "ACTIVE",
       });
 
-      const result = await db
+      const result = await client.db
         .select()
         .from(membership)
         .where(
@@ -325,21 +338,21 @@ describe("Access identity model (EP-14-004 / #64)", () => {
     });
 
     it("allows manual authorization_version updates (D-ARCH-252)", async () => {
-      await db.insert(membership).values({
+      await client.db.insert(membership).values({
         workspaceId: workspaceId1,
         userId,
         role: "ADMIN",
         status: "ACTIVE",
       });
 
-      await db
+      await client.db
         .update(membership)
         .set({ authorizationVersion: 42 })
         .where(
           sql`${membership.workspaceId} = ${workspaceId1} AND ${membership.userId} = ${userId}`,
         );
 
-      const result = await db
+      const result = await client.db
         .select()
         .from(membership)
         .where(
@@ -350,16 +363,16 @@ describe("Access identity model (EP-14-004 / #64)", () => {
     });
 
     it("cascades workspace delete to memberships (referential integrity)", async () => {
-      await db.insert(membership).values({
+      await client.db.insert(membership).values({
         workspaceId: workspaceId1,
         userId,
         role: "ADMIN",
         status: "ACTIVE",
       });
 
-      await db.delete(workspace).where(sql`${workspace.id} = ${workspaceId1}`);
+      await client.db.delete(workspace).where(sql`${workspace.id} = ${workspaceId1}`);
 
-      const result = await db
+      const result = await client.db
         .select()
         .from(membership)
         .where(sql`${membership.workspaceId} = ${workspaceId1}`);
@@ -368,16 +381,16 @@ describe("Access identity model (EP-14-004 / #64)", () => {
     });
 
     it("cascades user delete to memberships (referential integrity)", async () => {
-      await db.insert(membership).values({
+      await client.db.insert(membership).values({
         workspaceId: workspaceId1,
         userId,
         role: "ADMIN",
         status: "ACTIVE",
       });
 
-      await db.delete(user).where(sql`${user.id} = ${userId}`);
+      await client.db.delete(user).where(sql`${user.id} = ${userId}`);
 
-      const result = await db
+      const result = await client.db
         .select()
         .from(membership)
         .where(sql`${membership.userId} = ${userId}`);
@@ -388,13 +401,13 @@ describe("Access identity model (EP-14-004 / #64)", () => {
     it("workspace-scoped membership queries use tenant-leading index", async () => {
       // Insert memberships for multiple users in workspace1
       const user2Id = crypto.randomUUID();
-      await db.insert(user).values({
+      await client.db.insert(user).values({
         id: user2Id,
         workosUserId: "user_tenant_query",
         email: "tenant@test.com",
       });
 
-      await db.insert(membership).values([
+      await client.db.insert(membership).values([
         {
           workspaceId: workspaceId1,
           userId,
@@ -410,7 +423,7 @@ describe("Access identity model (EP-14-004 / #64)", () => {
       ]);
 
       // Query by workspace_id (should use membership_workspace_idx)
-      const result = await db
+      const result = await client.db
         .select()
         .from(membership)
         .where(sql`${membership.workspaceId} = ${workspaceId1}`);
@@ -419,7 +432,7 @@ describe("Access identity model (EP-14-004 / #64)", () => {
     });
 
     it("cross-workspace user queries use user-leading index", async () => {
-      await db.insert(membership).values([
+      await client.db.insert(membership).values([
         {
           workspaceId: workspaceId1,
           userId,
@@ -435,7 +448,7 @@ describe("Access identity model (EP-14-004 / #64)", () => {
       ]);
 
       // Query by user_id (should use membership_user_idx)
-      const result = await db
+      const result = await client.db
         .select()
         .from(membership)
         .where(sql`${membership.userId} = ${userId}`);
@@ -449,7 +462,7 @@ describe("Access identity model (EP-14-004 / #64)", () => {
       const nonExistentWorkspaceId = crypto.randomUUID();
       const userId = crypto.randomUUID();
 
-      await db.insert(user).values({
+      await client.db.insert(user).values({
         id: userId,
         workosUserId: "user_orphan_test",
         email: "orphan@test.com",
@@ -457,7 +470,7 @@ describe("Access identity model (EP-14-004 / #64)", () => {
 
       // FK constraint should prevent orphaned membership
       await expect(
-        db.insert(membership).values({
+        client.db.insert(membership).values({
           workspaceId: nonExistentWorkspaceId,
           userId,
           role: "ADMIN",
@@ -470,7 +483,7 @@ describe("Access identity model (EP-14-004 / #64)", () => {
       const workspaceId = crypto.randomUUID();
       const nonExistentUserId = crypto.randomUUID();
 
-      await db.insert(workspace).values({
+      await client.db.insert(workspace).values({
         id: workspaceId,
         name: "Orphan Test Workspace",
         workosOrganizationId: "org_orphan_test",
@@ -478,7 +491,7 @@ describe("Access identity model (EP-14-004 / #64)", () => {
 
       // FK constraint should prevent orphaned membership
       await expect(
-        db.insert(membership).values({
+        client.db.insert(membership).values({
           workspaceId,
           userId: nonExistentUserId,
           role: "ADMIN",

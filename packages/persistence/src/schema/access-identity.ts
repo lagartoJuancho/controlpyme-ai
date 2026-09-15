@@ -1,7 +1,6 @@
 import {
   index,
   integer,
-  pgEnum,
   pgSchema,
   primaryKey,
   text,
@@ -17,6 +16,26 @@ import {
  */
 
 export const accessSchema = pgSchema("access");
+
+/**
+ * Membership roles (D-ARCH-244).
+ */
+export const membershipRoleEnum = accessSchema.enum("membership_role", [
+  "ADMIN",
+  "OPERATOR",
+  "SELLER",
+  "OWNER",
+]);
+
+/**
+ * Membership lifecycle states (D-ARCH-272).
+ */
+export const membershipStatusEnum = accessSchema.enum("membership_status", [
+  "INVITED",
+  "ACTIVE",
+  "SUSPENDED",
+  "DEACTIVATED",
+]);
 
 /**
  * Workspace — tenant boundary and WorkOS Organization mapping (D-ARCH-349, C-ARCH-008).
@@ -42,26 +61,6 @@ export const user = accessSchema.table("user", {
   createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
 });
-
-/**
- * Membership roles (D-ARCH-244).
- */
-export const membershipRoleEnum = pgEnum("membership_role", [
-  "ADMIN",
-  "OPERATOR",
-  "SELLER",
-  "OWNER",
-]);
-
-/**
- * Membership lifecycle states (D-ARCH-272).
- */
-export const membershipStatusEnum = pgEnum("membership_status", [
-  "INVITED",
-  "ACTIVE",
-  "SUSPENDED",
-  "DEACTIVATED",
-]);
 
 /**
  * Membership — User ↔ Workspace relation with role and lifecycle.
