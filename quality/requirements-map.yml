@@ -1136,11 +1136,20 @@ requirements:
       issue: "#40"
     verification:
       - type: migration-test
-        ref: planned/fresh-and-upgrade
+        ref: packages/persistence/src/migration-fresh.integration.test.ts
+      - type: migration-test
+        ref: packages/persistence/src/migration-upgrade.integration.test.ts
+      - type: policy-gate
+        ref: quality/migration-destructive-policy.md
     status: PLANNED
     notes: >
-      #36 delivers migration tooling and a reviewed initial SQL migration. Fresh + upgrade
-      verification suite is owned by #40.
+      #40 implements fresh (empty DB → all migrations) and upgrade (previous schema/journal → HEAD)
+      test suites plus destructive migration fail-closed gate. Fresh suite applies all migrations
+      and verifies schema/constraints. Upgrade suite applies migrations up to HEAD-1, seeds data,
+      applies remaining migrations to HEAD, and proves tenant-safe keys, Money/rate precision, and
+      concurrency row_version are preserved. Destructive migration policy requires elevated review
+      recorded in quality/migration-elevated-reviews.yml. Gate runs in persistence check script.
+      Status remains PLANNED until PostgreSQL 18 harness and gate are green.
 
   - id: D-ARCH-400
     source: CPY-BASE-13

@@ -82,3 +82,19 @@ export {
   type PlatformSchemaName,
 } from "./schema/index.js";
 export { resolveHarnessConnectionString } from "./connection.js";
+export {
+  checkDestructiveMigrations,
+  readElevatedReviews,
+  scanMigrationForDestructiveOperations,
+  type DestructiveOperation,
+  type DestructiveMigrationViolation,
+  type ElevatedReview,
+} from "./destructive-migration-policy.js";
+export {
+  applyMigrationsUpToTag,
+  getAllMigrationTags,
+  getPreviousMigrationTag,
+  readMigrationJournal,
+  type JournalEntry,
+  type MigrationJournal,
+} from "./migration-journal.js";

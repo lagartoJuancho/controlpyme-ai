@@ -56,6 +56,81 @@ try {
   };
 
   run("pnpm", ["--filter", "@controlpyme/persistence", "check"]);
+
+  run(
+    "pnpm",
+    [
+      "--filter",
+      "@controlpyme/persistence",
+      "exec",
+      "vitest",
+      "run",
+      "src/migration-fresh.integration.test.ts",
+    ],
+    {
+      env: {
+        ...pgEnv,
+        PERSISTENCE_INTEGRATION: "1",
+      },
+    },
+  );
+
+  run("docker", [
+    "compose",
+    "-p",
+    project,
+    ...composeFiles,
+    "exec",
+    "-T",
+    "postgres",
+    "psql",
+    "-U",
+    "controlpyme",
+    "-d",
+    "controlpyme",
+    "-v",
+    "ON_ERROR_STOP=1",
+    "-c",
+    "DROP SCHEMA IF EXISTS persistence CASCADE; DROP SCHEMA IF EXISTS drizzle CASCADE;",
+  ]);
+
+  run(
+    "pnpm",
+    [
+      "--filter",
+      "@controlpyme/persistence",
+      "exec",
+      "vitest",
+      "run",
+      "src/migration-upgrade.integration.test.ts",
+    ],
+    {
+      env: {
+        ...pgEnv,
+        PERSISTENCE_INTEGRATION: "1",
+      },
+    },
+  );
+
+  run("docker", [
+    "compose",
+    "-p",
+    project,
+    ...composeFiles,
+    "exec",
+    "-T",
+    "postgres",
+    "psql",
+    "-U",
+    "controlpyme",
+    "-d",
+    "controlpyme",
+    "-v",
+    "ON_ERROR_STOP=1",
+    "-c",
+    "DROP SCHEMA IF EXISTS persistence CASCADE; DROP SCHEMA IF EXISTS drizzle CASCADE;",
+  ]);
+
   run("pnpm", ["--filter", "@controlpyme/persistence", "migrate"], { env: pgEnv });
 
   const probe = run("docker", [
