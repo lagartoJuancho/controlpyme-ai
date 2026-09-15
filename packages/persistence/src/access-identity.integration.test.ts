@@ -91,13 +91,16 @@ describe.runIf(runIntegration)("Access identity model (EP-14-004 / #64)", () => 
         .where(sql`${workspace.id} = ${workspaceId}`);
 
       expect(result).toHaveLength(1);
-      expect(result[0]).toMatchObject({
+      const row = result[0];
+      expect(row).toBeDefined();
+      if (!row) throw new Error("Expected row to exist");
+      expect(row).toMatchObject({
         id: workspaceId,
         name: "Test Workspace",
         workosOrganizationId: orgId,
       });
-      expect(result[0].createdAt).toBeInstanceOf(Date);
-      expect(result[0].updatedAt).toBeInstanceOf(Date);
+      expect(row.createdAt).toBeInstanceOf(Date);
+      expect(row.updatedAt).toBeInstanceOf(Date);
     });
   });
 
@@ -257,7 +260,7 @@ describe.runIf(runIntegration)("Access identity model (EP-14-004 / #64)", () => 
       });
 
       await expect(
-        db.execute(sql`
+        client.db.execute(sql`
           INSERT INTO ${accessSchema}.membership (workspace_id, user_id, role, status, authorization_version)
           VALUES (${invalidWorkspaceId}, ${userId}, 'INVALID_ROLE', 'ACTIVE', 1)
         `),
@@ -295,7 +298,7 @@ describe.runIf(runIntegration)("Access identity model (EP-14-004 / #64)", () => 
       });
 
       await expect(
-        db.execute(sql`
+        client.db.execute(sql`
           INSERT INTO ${accessSchema}.membership (workspace_id, user_id, role, status, authorization_version)
           VALUES (${invalidWorkspaceId}, ${userId}, 'ADMIN', 'INVALID_STATUS', 1)
         `),
@@ -316,7 +319,11 @@ describe.runIf(runIntegration)("Access identity model (EP-14-004 / #64)", () => 
           sql`${membership.workspaceId} = ${workspaceId1} AND ${membership.userId} = ${userId}`,
         );
 
-      expect(result[0].status).toBe("INVITED");
+      expect(result).toHaveLength(1);
+      const row = result[0];
+      expect(row).toBeDefined();
+      if (!row) throw new Error("Expected row to exist");
+      expect(row.status).toBe("INVITED");
     });
 
     it("defaults authorization_version to 1 (D-ARCH-247/350)", async () => {
@@ -334,7 +341,11 @@ describe.runIf(runIntegration)("Access identity model (EP-14-004 / #64)", () => 
           sql`${membership.workspaceId} = ${workspaceId1} AND ${membership.userId} = ${userId}`,
         );
 
-      expect(result[0].authorizationVersion).toBe(1);
+      expect(result).toHaveLength(1);
+      const row = result[0];
+      expect(row).toBeDefined();
+      if (!row) throw new Error("Expected row to exist");
+      expect(row.authorizationVersion).toBe(1);
     });
 
     it("allows manual authorization_version updates (D-ARCH-252)", async () => {
@@ -359,7 +370,11 @@ describe.runIf(runIntegration)("Access identity model (EP-14-004 / #64)", () => 
           sql`${membership.workspaceId} = ${workspaceId1} AND ${membership.userId} = ${userId}`,
         );
 
-      expect(result[0].authorizationVersion).toBe(42);
+      expect(result).toHaveLength(1);
+      const row = result[0];
+      expect(row).toBeDefined();
+      if (!row) throw new Error("Expected row to exist");
+      expect(row.authorizationVersion).toBe(42);
     });
 
     it("cascades workspace delete to memberships (referential integrity)", async () => {

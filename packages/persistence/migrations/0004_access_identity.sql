@@ -1,22 +1,8 @@
-DO $$ BEGIN
- CREATE SCHEMA IF NOT EXISTS "access";
-EXCEPTION
- WHEN duplicate_schema THEN null;
-END $$;
+CREATE SCHEMA "access";
 --> statement-breakpoint
-DO $$ BEGIN
- CREATE TYPE "access"."membership_role" AS ENUM('ADMIN', 'OPERATOR', 'SELLER', 'OWNER');
-EXCEPTION
- WHEN duplicate_object THEN null;
-END $$;
---> statement-breakpoint
-DO $$ BEGIN
- CREATE TYPE "access"."membership_status" AS ENUM('INVITED', 'ACTIVE', 'SUSPENDED', 'DEACTIVATED');
-EXCEPTION
- WHEN duplicate_object THEN null;
-END $$;
---> statement-breakpoint
-CREATE TABLE IF NOT EXISTS "access"."membership" (
+CREATE TYPE "access"."membership_role" AS ENUM('ADMIN', 'OPERATOR', 'SELLER', 'OWNER');--> statement-breakpoint
+CREATE TYPE "access"."membership_status" AS ENUM('INVITED', 'ACTIVE', 'SUSPENDED', 'DEACTIVATED');--> statement-breakpoint
+CREATE TABLE "access"."membership" (
 	"workspace_id" uuid NOT NULL,
 	"user_id" uuid NOT NULL,
 	"role" "access"."membership_role" NOT NULL,
@@ -27,7 +13,7 @@ CREATE TABLE IF NOT EXISTS "access"."membership" (
 	CONSTRAINT "membership_workspace_id_user_id_pk" PRIMARY KEY("workspace_id","user_id")
 );
 --> statement-breakpoint
-CREATE TABLE IF NOT EXISTS "access"."user" (
+CREATE TABLE "access"."user" (
 	"id" uuid PRIMARY KEY NOT NULL,
 	"workos_user_id" text NOT NULL,
 	"email" text NOT NULL,
@@ -37,7 +23,7 @@ CREATE TABLE IF NOT EXISTS "access"."user" (
 	CONSTRAINT "user_workos_user_id_unique" UNIQUE("workos_user_id")
 );
 --> statement-breakpoint
-CREATE TABLE IF NOT EXISTS "access"."workspace" (
+CREATE TABLE "access"."workspace" (
 	"id" uuid PRIMARY KEY NOT NULL,
 	"name" text NOT NULL,
 	"workos_organization_id" text NOT NULL,
@@ -46,17 +32,7 @@ CREATE TABLE IF NOT EXISTS "access"."workspace" (
 	CONSTRAINT "workspace_workos_organization_id_unique" UNIQUE("workos_organization_id")
 );
 --> statement-breakpoint
-DO $$ BEGIN
- ALTER TABLE "access"."membership" ADD CONSTRAINT "membership_workspace_id_workspace_id_fk" FOREIGN KEY ("workspace_id") REFERENCES "access"."workspace"("id") ON DELETE cascade ON UPDATE no action;
-EXCEPTION
- WHEN duplicate_object THEN null;
-END $$;
---> statement-breakpoint
-DO $$ BEGIN
- ALTER TABLE "access"."membership" ADD CONSTRAINT "membership_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "access"."user"("id") ON DELETE cascade ON UPDATE no action;
-EXCEPTION
- WHEN duplicate_object THEN null;
-END $$;
---> statement-breakpoint
-CREATE INDEX IF NOT EXISTS "membership_workspace_idx" ON "access"."membership" USING btree ("workspace_id");--> statement-breakpoint
-CREATE INDEX IF NOT EXISTS "membership_user_idx" ON "access"."membership" USING btree ("user_id");
+ALTER TABLE "access"."membership" ADD CONSTRAINT "membership_workspace_id_workspace_id_fk" FOREIGN KEY ("workspace_id") REFERENCES "access"."workspace"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "access"."membership" ADD CONSTRAINT "membership_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "access"."user"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX "membership_workspace_idx" ON "access"."membership" USING btree ("workspace_id");--> statement-breakpoint
+CREATE INDEX "membership_user_idx" ON "access"."membership" USING btree ("user_id");
