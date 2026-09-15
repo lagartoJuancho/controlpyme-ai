@@ -1,5 +1,5 @@
 {
-  "id": "64000000-0000-0000-0000-000000000001",
+  "id": "64004000-0000-0000-0000-000000000001",
   "prevId": "9f418055-2ea1-4404-b9c9-8b47d7692928",
   "version": "7",
   "dialect": "postgresql",
@@ -112,8 +112,8 @@
         }
       },
       "compositePrimaryKeys": {
-        "membership_pkey": {
-          "name": "membership_pkey",
+        "membership_workspace_id_user_id_pk": {
+          "name": "membership_workspace_id_user_id_pk",
           "columns": ["workspace_id", "user_id"]
         }
       },
