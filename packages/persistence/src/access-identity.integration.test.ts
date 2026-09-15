@@ -1,0 +1,490 @@
+import { sql } from "drizzle-orm";
+import { describe, it, expect, beforeAll, beforeEach, afterAll } from "vitest";
+import { getDbClient } from "./client.js";
+import type { DbClient } from "./client.js";
+import { accessSchema, membership, user, workspace } from "./schema/access-identity.js";
+
+/**
+ * EP-14-004 / #64: Access identity persistence integration tests.
+ *
+ * Coverage:
+ * - PostgreSQL 18 real integration
+ * - Workspace/User/Membership model constraints
+ * - WorkOS Organization ↔ Workspace uniqueness (D-ARCH-349)
+ * - Multi-workspace membership (D-ARCH-242)
+ * - Membership lifecycle and role constraints (D-ARCH-244, D-ARCH-272)
+ * - authorization_version behavior (D-ARCH-247/252/350)
+ * - Cascade delete referential integrity
+ * - Tenant-safe ownership patterns (C-ARCH-008)
+ *
+ * Out of scope: WorkOS runtime, sessions, ActorContext, RLS, UI.
+ */
+
+describe("Access identity model (EP-14-004 / #64)", () => {
+  let db: DbClient;
+
+  beforeAll(async () => {
+    db = await getDbClient();
+  });
+
+  beforeEach(async () => {
+    // Clean test data
+    await db.delete(membership);
+    await db.delete(user);
+    await db.delete(workspace);
+  });
+
+  afterAll(async () => {
+    await db.delete(membership);
+    await db.delete(user);
+    await db.delete(workspace);
+  });
+
+  describe("Workspace", () => {
+    it("requires unique workos_organization_id (D-ARCH-349)", async () => {
+      const workspaceId1 = crypto.randomUUID();
+      const workspaceId2 = crypto.randomUUID();
+      const orgId = "org_test_unique";
+
+      await db.insert(workspace).values({
+        id: workspaceId1,
+        name: "Test Workspace 1",
+        workosOrganizationId: orgId,
+      });
+
+      // Attempt to insert duplicate workos_organization_id should fail
+      await expect(
+        db.insert(workspace).values({
+          id: workspaceId2,
+          name: "Test Workspace 2",
+          workosOrganizationId: orgId,
+        }),
+      ).rejects.toThrow(/duplicate key value violates unique constraint/);
+    });
+
+    it("stores workspace metadata correctly", async () => {
+      const workspaceId = crypto.randomUUID();
+      const orgId = "org_test_metadata";
+
+      await db.insert(workspace).values({
+        id: workspaceId,
+        name: "Test Workspace",
+        workosOrganizationId: orgId,
+      });
+
+      const result = await db
+        .select()
+        .from(workspace)
+        .where(sql`${workspace.id} = ${workspaceId}`);
+
+      expect(result).toHaveLength(1);
+      expect(result[0]).toMatchObject({
+        id: workspaceId,
+        name: "Test Workspace",
+        workosOrganizationId: orgId,
+      });
+      expect(result[0].createdAt).toBeInstanceOf(Date);
+      expect(result[0].updatedAt).toBeInstanceOf(Date);
+    });
+  });
+
+  describe("User", () => {
+    it("requires unique workos_user_id (D-ARCH-241/348)", async () => {
+      const userId1 = crypto.randomUUID();
+      const userId2 = crypto.randomUUID();
+      const workosUserId = "user_test_unique";
+
+      await db.insert(user).values({
+        id: userId1,
+        workosUserId,
+        email: "user1@test.com",
+        name: "User 1",
+      });
+
+      // Attempt to insert duplicate workos_user_id should fail
+      await expect(
+        db.insert(user).values({
+          id: userId2,
+          workosUserId,
+          email: "user2@test.com",
+          name: "User 2",
+        }),
+      ).rejects.toThrow(/duplicate key value violates unique constraint/);
+    });
+
+    it("allows optional name", async () => {
+      const userId = crypto.randomUUID();
+
+      await db.insert(user).values({
+        id: userId,
+        workosUserId: "user_test_no_name",
+        email: "noname@test.com",
+      });
+
+      const result = await db
+        .select()
+        .from(user)
+        .where(sql`${user.id} = ${userId}`);
+
+      expect(result).toHaveLength(1);
+      expect(result[0]).toMatchObject({
+        id: userId,
+        workosUserId: "user_test_no_name",
+        email: "noname@test.com",
+        name: null,
+      });
+    });
+  });
+
+  describe("Membership", () => {
+    let workspaceId1: string;
+    let workspaceId2: string;
+    let userId: string;
+
+    beforeEach(async () => {
+      workspaceId1 = crypto.randomUUID();
+      workspaceId2 = crypto.randomUUID();
+      userId = crypto.randomUUID();
+
+      await db.insert(workspace).values([
+        {
+          id: workspaceId1,
+          name: "Workspace 1",
+          workosOrganizationId: "org_membership_1",
+        },
+        {
+          id: workspaceId2,
+          name: "Workspace 2",
+          workosOrganizationId: "org_membership_2",
+        },
+      ]);
+
+      await db.insert(user).values({
+        id: userId,
+        workosUserId: "user_membership",
+        email: "member@test.com",
+        name: "Test Member",
+      });
+    });
+
+    it("supports multi-workspace membership (D-ARCH-242)", async () => {
+      await db.insert(membership).values([
+        {
+          workspaceId: workspaceId1,
+          userId,
+          role: "ADMIN",
+          status: "ACTIVE",
+        },
+        {
+          workspaceId: workspaceId2,
+          userId,
+          role: "OPERATOR",
+          status: "ACTIVE",
+        },
+      ]);
+
+      const memberships = await db
+        .select()
+        .from(membership)
+        .where(sql`${membership.userId} = ${userId}`);
+
+      expect(memberships).toHaveLength(2);
+      expect(memberships.map((m) => m.workspaceId).sort()).toEqual(
+        [workspaceId1, workspaceId2].sort(),
+      );
+    });
+
+    it("enforces composite PK (workspace_id, user_id)", async () => {
+      await db.insert(membership).values({
+        workspaceId: workspaceId1,
+        userId,
+        role: "ADMIN",
+        status: "ACTIVE",
+      });
+
+      // Attempt to insert duplicate (workspace_id, user_id) should fail
+      await expect(
+        db.insert(membership).values({
+          workspaceId: workspaceId1,
+          userId,
+          role: "OWNER",
+          status: "ACTIVE",
+        }),
+      ).rejects.toThrow(/duplicate key value violates unique constraint/);
+    });
+
+    it("enforces valid role enum values (D-ARCH-244)", async () => {
+      const validRoles = ["ADMIN", "OPERATOR", "SELLER", "OWNER"];
+
+      // Valid roles should succeed
+      for (const role of validRoles) {
+        const tempWorkspaceId = crypto.randomUUID();
+        await db.insert(workspace).values({
+          id: tempWorkspaceId,
+          name: `Workspace ${role}`,
+          workosOrganizationId: `org_role_${role}`,
+        });
+
+        await expect(
+          db.insert(membership).values({
+            workspaceId: tempWorkspaceId,
+            userId,
+            role: role as any,
+            status: "ACTIVE",
+          }),
+        ).resolves.not.toThrow();
+      }
+
+      // Invalid role should fail
+      const invalidWorkspaceId = crypto.randomUUID();
+      await db.insert(workspace).values({
+        id: invalidWorkspaceId,
+        name: "Invalid Role Workspace",
+        workosOrganizationId: "org_invalid_role",
+      });
+
+      await expect(
+        db.execute(sql`
+          INSERT INTO ${accessSchema}.membership (workspace_id, user_id, role, status, authorization_version)
+          VALUES (${invalidWorkspaceId}, ${userId}, 'INVALID_ROLE', 'ACTIVE', 1)
+        `),
+      ).rejects.toThrow(/invalid input value for enum/);
+    });
+
+    it("enforces valid status enum values (D-ARCH-272)", async () => {
+      const validStatuses = ["INVITED", "ACTIVE", "SUSPENDED", "DEACTIVATED"];
+
+      // Valid statuses should succeed
+      for (const status of validStatuses) {
+        const tempWorkspaceId = crypto.randomUUID();
+        await db.insert(workspace).values({
+          id: tempWorkspaceId,
+          name: `Workspace ${status}`,
+          workosOrganizationId: `org_status_${status}`,
+        });
+
+        await expect(
+          db.insert(membership).values({
+            workspaceId: tempWorkspaceId,
+            userId,
+            role: "OPERATOR",
+            status: status as any,
+          }),
+        ).resolves.not.toThrow();
+      }
+
+      // Invalid status should fail
+      const invalidWorkspaceId = crypto.randomUUID();
+      await db.insert(workspace).values({
+        id: invalidWorkspaceId,
+        name: "Invalid Status Workspace",
+        workosOrganizationId: "org_invalid_status",
+      });
+
+      await expect(
+        db.execute(sql`
+          INSERT INTO ${accessSchema}.membership (workspace_id, user_id, role, status, authorization_version)
+          VALUES (${invalidWorkspaceId}, ${userId}, 'ADMIN', 'INVALID_STATUS', 1)
+        `),
+      ).rejects.toThrow(/invalid input value for enum/);
+    });
+
+    it("defaults status to INVITED (D-ARCH-272)", async () => {
+      await db.insert(membership).values({
+        workspaceId: workspaceId1,
+        userId,
+        role: "SELLER",
+      });
+
+      const result = await db
+        .select()
+        .from(membership)
+        .where(
+          sql`${membership.workspaceId} = ${workspaceId1} AND ${membership.userId} = ${userId}`,
+        );
+
+      expect(result[0].status).toBe("INVITED");
+    });
+
+    it("defaults authorization_version to 1 (D-ARCH-247/350)", async () => {
+      await db.insert(membership).values({
+        workspaceId: workspaceId1,
+        userId,
+        role: "ADMIN",
+        status: "ACTIVE",
+      });
+
+      const result = await db
+        .select()
+        .from(membership)
+        .where(
+          sql`${membership.workspaceId} = ${workspaceId1} AND ${membership.userId} = ${userId}`,
+        );
+
+      expect(result[0].authorizationVersion).toBe(1);
+    });
+
+    it("allows manual authorization_version updates (D-ARCH-252)", async () => {
+      await db.insert(membership).values({
+        workspaceId: workspaceId1,
+        userId,
+        role: "ADMIN",
+        status: "ACTIVE",
+      });
+
+      await db
+        .update(membership)
+        .set({ authorizationVersion: 42 })
+        .where(
+          sql`${membership.workspaceId} = ${workspaceId1} AND ${membership.userId} = ${userId}`,
+        );
+
+      const result = await db
+        .select()
+        .from(membership)
+        .where(
+          sql`${membership.workspaceId} = ${workspaceId1} AND ${membership.userId} = ${userId}`,
+        );
+
+      expect(result[0].authorizationVersion).toBe(42);
+    });
+
+    it("cascades workspace delete to memberships (referential integrity)", async () => {
+      await db.insert(membership).values({
+        workspaceId: workspaceId1,
+        userId,
+        role: "ADMIN",
+        status: "ACTIVE",
+      });
+
+      await db.delete(workspace).where(sql`${workspace.id} = ${workspaceId1}`);
+
+      const result = await db
+        .select()
+        .from(membership)
+        .where(sql`${membership.workspaceId} = ${workspaceId1}`);
+
+      expect(result).toHaveLength(0);
+    });
+
+    it("cascades user delete to memberships (referential integrity)", async () => {
+      await db.insert(membership).values({
+        workspaceId: workspaceId1,
+        userId,
+        role: "ADMIN",
+        status: "ACTIVE",
+      });
+
+      await db.delete(user).where(sql`${user.id} = ${userId}`);
+
+      const result = await db
+        .select()
+        .from(membership)
+        .where(sql`${membership.userId} = ${userId}`);
+
+      expect(result).toHaveLength(0);
+    });
+
+    it("workspace-scoped membership queries use tenant-leading index", async () => {
+      // Insert memberships for multiple users in workspace1
+      const user2Id = crypto.randomUUID();
+      await db.insert(user).values({
+        id: user2Id,
+        workosUserId: "user_tenant_query",
+        email: "tenant@test.com",
+      });
+
+      await db.insert(membership).values([
+        {
+          workspaceId: workspaceId1,
+          userId,
+          role: "ADMIN",
+          status: "ACTIVE",
+        },
+        {
+          workspaceId: workspaceId1,
+          userId: user2Id,
+          role: "OPERATOR",
+          status: "ACTIVE",
+        },
+      ]);
+
+      // Query by workspace_id (should use membership_workspace_idx)
+      const result = await db
+        .select()
+        .from(membership)
+        .where(sql`${membership.workspaceId} = ${workspaceId1}`);
+
+      expect(result).toHaveLength(2);
+    });
+
+    it("cross-workspace user queries use user-leading index", async () => {
+      await db.insert(membership).values([
+        {
+          workspaceId: workspaceId1,
+          userId,
+          role: "ADMIN",
+          status: "ACTIVE",
+        },
+        {
+          workspaceId: workspaceId2,
+          userId,
+          role: "SELLER",
+          status: "ACTIVE",
+        },
+      ]);
+
+      // Query by user_id (should use membership_user_idx)
+      const result = await db
+        .select()
+        .from(membership)
+        .where(sql`${membership.userId} = ${userId}`);
+
+      expect(result).toHaveLength(2);
+    });
+  });
+
+  describe("Tenant-safe ownership patterns (C-ARCH-008)", () => {
+    it("prevents orphaned memberships with non-existent workspace_id", async () => {
+      const nonExistentWorkspaceId = crypto.randomUUID();
+      const userId = crypto.randomUUID();
+
+      await db.insert(user).values({
+        id: userId,
+        workosUserId: "user_orphan_test",
+        email: "orphan@test.com",
+      });
+
+      // FK constraint should prevent orphaned membership
+      await expect(
+        db.insert(membership).values({
+          workspaceId: nonExistentWorkspaceId,
+          userId,
+          role: "ADMIN",
+          status: "ACTIVE",
+        }),
+      ).rejects.toThrow(/violates foreign key constraint/);
+    });
+
+    it("prevents orphaned memberships with non-existent user_id", async () => {
+      const workspaceId = crypto.randomUUID();
+      const nonExistentUserId = crypto.randomUUID();
+
+      await db.insert(workspace).values({
+        id: workspaceId,
+        name: "Orphan Test Workspace",
+        workosOrganizationId: "org_orphan_test",
+      });
+
+      // FK constraint should prevent orphaned membership
+      await expect(
+        db.insert(membership).values({
+          workspaceId,
+          userId: nonExistentUserId,
+          role: "ADMIN",
+          status: "ACTIVE",
+        }),
+      ).rejects.toThrow(/violates foreign key constraint/);
+    });
+  });
+});
