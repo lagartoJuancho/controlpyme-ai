@@ -9,14 +9,14 @@ import {
 describe("Channel validation", () => {
   it("should validate a minimal valid channel", () => {
     const channel: Channel = {
-      type: "WEB_UI",
+      type: "WEB",
     };
     expect(validateChannel(channel)).toBe(true);
   });
 
   it("should validate a channel with metadata", () => {
     const channel: Channel = {
-      type: "WEB_UI",
+      type: "WEB",
       metadata: {
         user_agent: "Mozilla/5.0",
         ip_address: "192.168.1.1",
@@ -41,25 +41,39 @@ describe("Channel validation", () => {
       type: "WHATSAPP",
       metadata: {
         phone_number: "+5491112345678",
+        wa_message_id: "wamid.123456",
       },
     };
     expect(validateChannel(channel)).toBe(true);
   });
 
-  it("should validate background job channel", () => {
+  it("should validate import channel", () => {
     const channel: Channel = {
-      type: "BACKGROUND_JOB",
+      type: "IMPORT",
+      metadata: {
+        import_batch_id: "batch-123",
+        import_source: "bank-santander",
+      },
+    };
+    expect(validateChannel(channel)).toBe(true);
+  });
+
+  it("should validate system channel", () => {
+    const channel: Channel = {
+      type: "SYSTEM",
       metadata: {
         job_name: "daily-reconciliation",
+        job_type: "scheduled",
       },
     };
     expect(validateChannel(channel)).toBe(true);
   });
 
-  it("should validate migration channel", () => {
+  it("should validate system channel with migration subtype", () => {
     const channel: Channel = {
-      type: "MIGRATION",
+      type: "SYSTEM",
       metadata: {
+        subtype: "migration",
         migration_version: "20240101000000",
       },
     };
@@ -79,22 +93,14 @@ describe("Channel validation", () => {
 
   it("should reject channel with invalid metadata", () => {
     const channel = {
-      type: "WEB_UI",
+      type: "WEB",
       metadata: "invalid",
     };
     expect(validateChannel(channel)).toBe(false);
   });
 
   it("should validate all channel types", () => {
-    const types: ChannelType[] = [
-      "WEB_UI",
-      "API",
-      "WHATSAPP",
-      "SYSTEM",
-      "BACKGROUND_JOB",
-      "MIGRATION",
-      "ADMIN_TOOL",
-    ];
+    const types: ChannelType[] = ["WEB", "WHATSAPP", "IMPORT", "SYSTEM", "API"];
 
     for (const type of types) {
       const channel: Channel = {
@@ -106,47 +112,63 @@ describe("Channel validation", () => {
 });
 
 describe("Actor-channel combination validation", () => {
-  it("should allow valid USER + WEB_UI", () => {
-    expect(validateActorChannelCombination("USER", "WEB_UI")).toBe(true);
+  it("should allow valid HUMAN + WEB", () => {
+    expect(validateActorChannelCombination("HUMAN", "WEB")).toBe(true);
   });
 
-  it("should allow valid USER + API", () => {
-    expect(validateActorChannelCombination("USER", "API")).toBe(true);
+  it("should allow valid HUMAN + API", () => {
+    expect(validateActorChannelCombination("HUMAN", "API")).toBe(true);
   });
 
-  it("should allow valid USER + WHATSAPP", () => {
-    expect(validateActorChannelCombination("USER", "WHATSAPP")).toBe(true);
+  it("should allow valid HUMAN + WHATSAPP", () => {
+    expect(validateActorChannelCombination("HUMAN", "WHATSAPP")).toBe(true);
   });
 
-  it("should reject USER + BACKGROUND_JOB", () => {
-    expect(validateActorChannelCombination("USER", "BACKGROUND_JOB")).toBe(false);
+  it("should allow HUMAN + IMPORT", () => {
+    expect(validateActorChannelCombination("HUMAN", "IMPORT")).toBe(true);
   });
 
-  it("should reject AI + WEB_UI", () => {
-    expect(validateActorChannelCombination("AI", "WEB_UI")).toBe(false);
+  it("should allow HUMAN + SYSTEM", () => {
+    expect(validateActorChannelCombination("HUMAN", "SYSTEM")).toBe(true);
+  });
+
+  it("should reject AI + WEB", () => {
+    expect(validateActorChannelCombination("AI", "WEB")).toBe(false);
+  });
+
+  it("should reject AI + WHATSAPP", () => {
+    expect(validateActorChannelCombination("AI", "WHATSAPP")).toBe(false);
   });
 
   it("should allow AI + SYSTEM", () => {
     expect(validateActorChannelCombination("AI", "SYSTEM")).toBe(true);
   });
 
-  it("should allow SYSTEM + BACKGROUND_JOB", () => {
-    expect(validateActorChannelCombination("SYSTEM", "BACKGROUND_JOB")).toBe(true);
+  it("should allow AI + API", () => {
+    expect(validateActorChannelCombination("AI", "API")).toBe(true);
   });
 
-  it("should reject BACKGROUND_JOB actor + WEB_UI", () => {
-    expect(validateActorChannelCombination("BACKGROUND_JOB", "WEB_UI")).toBe(false);
+  it("should allow AI + IMPORT", () => {
+    expect(validateActorChannelCombination("AI", "IMPORT")).toBe(true);
   });
 
-  it("should reject BACKGROUND_JOB actor + API", () => {
-    expect(validateActorChannelCombination("BACKGROUND_JOB", "API")).toBe(false);
+  it("should allow SYSTEM + SYSTEM", () => {
+    expect(validateActorChannelCombination("SYSTEM", "SYSTEM")).toBe(true);
   });
 
-  it("should reject BACKGROUND_JOB actor + WHATSAPP", () => {
-    expect(validateActorChannelCombination("BACKGROUND_JOB", "WHATSAPP")).toBe(false);
+  it("should allow SYSTEM + IMPORT", () => {
+    expect(validateActorChannelCombination("SYSTEM", "IMPORT")).toBe(true);
   });
 
-  it("should allow BACKGROUND_JOB actor + BACKGROUND_JOB channel", () => {
-    expect(validateActorChannelCombination("BACKGROUND_JOB", "BACKGROUND_JOB")).toBe(true);
+  it("should allow EXTERNAL + API", () => {
+    expect(validateActorChannelCombination("EXTERNAL", "API")).toBe(true);
+  });
+
+  it("should allow EXTERNAL + IMPORT", () => {
+    expect(validateActorChannelCombination("EXTERNAL", "IMPORT")).toBe(true);
+  });
+
+  it("should allow EXTERNAL + SYSTEM", () => {
+    expect(validateActorChannelCombination("EXTERNAL", "SYSTEM")).toBe(true);
   });
 });

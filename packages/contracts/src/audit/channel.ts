@@ -1,20 +1,20 @@
 /**
  * Financial Audit — Channel contracts.
- * EP-14-006.
+ * EP-14-006, D-AUD-006.
  *
  * Records the interface/mechanism through which a command was initiated.
- * Preserves the distinction between web UI, API, WhatsApp, system jobs, etc.
+ *
+ * Canonical channel categories from D-AUD-006:
+ * - WEB: Web application interface
+ * - WHATSAPP: WhatsApp conversational interface
+ * - IMPORT: Import/batch upload (bank statements, bulk data)
+ * - SYSTEM: System-initiated (scheduled jobs, automated processes)
+ * - API: API/integration (future external integrations)
+ *
+ * Technical subtypes (admin tool, migration, specific job) belong in metadata.
  */
 
-export const channelTypes = [
-  "WEB_UI",
-  "API",
-  "WHATSAPP",
-  "SYSTEM",
-  "BACKGROUND_JOB",
-  "MIGRATION",
-  "ADMIN_TOOL",
-] as const;
+export const channelTypes = ["WEB", "WHATSAPP", "IMPORT", "SYSTEM", "API"] as const;
 
 export type ChannelType = (typeof channelTypes)[number];
 
@@ -27,9 +27,15 @@ export interface ChannelMetadata {
   readonly user_agent?: string;
   readonly ip_address?: string;
   readonly phone_number?: string;
+  readonly wa_message_id?: string;
   readonly job_name?: string;
+  readonly job_type?: string;
+  readonly import_batch_id?: string;
+  readonly import_source?: string;
   readonly migration_version?: string;
   readonly api_client_id?: string;
+  readonly api_version?: string;
+  readonly subtype?: string;
 }
 
 export function validateChannel(channel: unknown): channel is Channel {
@@ -80,11 +86,8 @@ export function validateActorChannelCombination(
   channelType: ChannelType,
 ): boolean {
   const invalidCombinations: Array<[string, ChannelType]> = [
-    ["USER", "BACKGROUND_JOB"],
-    ["AI", "WEB_UI"],
-    ["BACKGROUND_JOB", "WEB_UI"],
-    ["BACKGROUND_JOB", "API"],
-    ["BACKGROUND_JOB", "WHATSAPP"],
+    ["AI", "WEB"],
+    ["AI", "WHATSAPP"],
   ];
 
   return !invalidCombinations.some(([a, c]) => a === actorType && c === channelType);

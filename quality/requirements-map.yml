@@ -608,18 +608,11 @@ requirements:
     vertical_slices: []
     implementation:
       modules: [audit]
-      pr: "#76"
-      files:
-        - packages/contracts/src/audit/actor.ts
-        - packages/contracts/src/audit/channel.ts
-        - packages/contracts/src/audit/correlation.ts
-        - packages/contracts/src/audit/ordinal.ts
     verification:
-      - type: unit-test
-        ref: tests/contracts/audit/actor.test.ts
-      - type: unit-test
-        ref: tests/contracts/audit/ordinal.test.ts
-    status: IMPLEMENTED
+      - type: audit-test
+        ref: planned/audit-event-append-only-persistence
+    status: PLANNED
+    notes: "Contracts exist in #76; append-only persistence requires DB implementation"
 
   - id: D-ARCH-078
     source: CPY-BASE-13
@@ -678,6 +671,7 @@ requirements:
     implementation:
       modules: [audit]
       pr: "#76"
+      scope: "Contract-level only"
       files:
         - packages/contracts/src/audit/evidence.ts
         - packages/contracts/src/audit/subject.ts
@@ -689,7 +683,8 @@ requirements:
         ref: tests/contracts/audit/subject.test.ts
       - type: unit-test
         ref: tests/contracts/audit/rule-version.test.ts
-    status: IMPLEMENTED
+    status: PARTIAL
+    notes: "Evidence identity contracts implemented; persistence and storage pending"
 
   - id: D-ARCH-206
     source: CPY-BASE-13
