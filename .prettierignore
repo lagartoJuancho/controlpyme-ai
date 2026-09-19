@@ -1,4 +1,7 @@
 node_modules/
+design-system/src/ds-catalog.js
+design-system/provenance/
+design-system/dist/
 .next/
 dist/
 build/
