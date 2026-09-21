@@ -136,6 +136,7 @@ describe("design system v1.5 source bootstrap", () => {
     ["uppercase", "<SCRIPT", "</SCRIPT>"],
     ["mixed-case", "<ScRiPt", "</ScRiPt>"],
     ["space before close >", "<script", "</script >"],
+    ["junk before close >", "<script", "</script\t bar>"],
   ] as const)("parses %s SCRIPT tags", (_label, open, close) => {
     const html = htmlFor(
       {

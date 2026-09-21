@@ -50,24 +50,47 @@ export function parseBundlerHtml(html) {
   if (typeof html !== "string" || html.length === 0) {
     throw new Error("provenance HTML is empty");
   }
+  // Index-based, case-insensitive SCRIPT scanning. Avoids CodeQL js/bad-tag-filter
+  // regex findings while still accepting mixed-case tags and junk before `>`.
   const scripts = [];
-  // Case-insensitive open/close tags, including optional whitespace before `>`
-  // (CodeQL js/bad-tag-filter: `</script >`).
-  const re = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
-  let match;
-  while ((match = re.exec(html)) !== null) {
-    const attrs = match[1] ?? "";
+  const lower = html.toLowerCase();
+  let cursor = 0;
+  while (cursor < html.length) {
+    const openIdx = lower.indexOf("<script", cursor);
+    if (openIdx === -1) {
+      break;
+    }
+    const afterName = openIdx + "<script".length;
+    if (afterName < html.length && /[a-z0-9]/i.test(html[afterName] ?? "")) {
+      cursor = afterName;
+      continue;
+    }
+    const openEnd = html.indexOf(">", openIdx);
+    if (openEnd === -1) {
+      break;
+    }
+    const closeIdx = lower.indexOf("</script", openEnd + 1);
+    if (closeIdx === -1) {
+      break;
+    }
+    const closeEnd = html.indexOf(">", closeIdx);
+    if (closeEnd === -1) {
+      break;
+    }
+    const open = html.slice(openIdx, openEnd + 1);
+    const body = html.slice(openEnd + 1, closeIdx);
+    const close = html.slice(closeIdx, closeEnd + 1);
+    const attrs = open.slice("<script".length, open.length - 1);
     const typeMatch = /type\s*=\s*"([^"]+)"/i.exec(attrs);
-    const openEnd = match[0].indexOf(">") + 1;
-    const close = match[0].slice(match[0].lastIndexOf("<"));
     scripts.push({
       type: typeMatch?.[1] ?? "",
-      body: match[2] ?? "",
-      start: match.index,
-      end: re.lastIndex,
-      open: match[0].slice(0, openEnd),
+      body,
+      start: openIdx,
+      end: closeEnd + 1,
+      open,
       close,
     });
+    cursor = closeEnd + 1;
   }
   const manifestScript = scripts.filter((script) => script.type === "__bundler/manifest");
   const templateScript = scripts.filter((script) => script.type === "__bundler/template");
