@@ -14,6 +14,16 @@ if (files.length === 0) {
   process.exit(1);
 }
 
+function locationOf(result) {
+  const physical =
+    result.locations?.[0]?.physicalLocation ??
+    result.relatedLocations?.[0]?.physicalLocation ??
+    null;
+  const artifact = physical?.artifactLocation?.uri ?? physical?.artifactLocation?.uriBaseId ?? "";
+  const startLine = physical?.region?.startLine ?? physical?.contextRegion?.startLine ?? "";
+  return { artifact, startLine };
+}
+
 const blocking = [];
 for (const relativePath of files) {
   const sarif = JSON.parse(readFileSync(resolve(directory, relativePath), "utf8"));
@@ -21,11 +31,14 @@ for (const relativePath of files) {
     for (const result of run.results ?? []) {
       const level = result.level ?? "warning";
       if (level === "error" || level === "warning") {
+        const { artifact, startLine } = locationOf(result);
         blocking.push({
           file: relativePath,
           ruleId: result.ruleId ?? "unknown",
           level,
           message: result.message?.text ?? "",
+          artifact,
+          startLine,
         });
       }
     }
@@ -35,7 +48,11 @@ for (const relativePath of files) {
 if (blocking.length > 0) {
   console.error("CodeQL SARIF gate: blocking findings");
   for (const finding of blocking) {
-    console.error(`- [${finding.level}] ${finding.ruleId}: ${finding.message}`);
+    const where =
+      finding.artifact || finding.startLine
+        ? ` @ ${finding.artifact || "?"}:${finding.startLine || "?"}`
+        : "";
+    console.error(`- [${finding.level}] ${finding.ruleId}${where}: ${finding.message}`);
   }
   process.exit(1);
 }
