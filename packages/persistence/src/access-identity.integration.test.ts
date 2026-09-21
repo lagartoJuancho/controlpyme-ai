@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
+  advanceMembershipAuthorizationVersion,
   applyMigrations,
   assertPostgreSqlMajor18,
   createPersistenceClient,
@@ -241,12 +242,14 @@ describe.runIf(runIntegration)("Access identity model (EP-14-004 / #64)", () => 
           workosOrganizationId: `org_role_${role}`,
         });
 
+        // SELLER uses INVITED status (ACTIVE SELLER requires association from EP-14-008)
+        // Other roles use ACTIVE to verify the enum accepts them
         await expect(
           client.db.insert(membership).values({
             workspaceId: tempWorkspaceId,
             userId,
             role: role as any,
-            status: "ACTIVE",
+            status: role === "SELLER" ? "INVITED" : "ACTIVE",
           }),
         ).resolves.not.toThrow();
       }
@@ -348,7 +351,7 @@ describe.runIf(runIntegration)("Access identity model (EP-14-004 / #64)", () => 
       expect(row.authorizationVersion).toBe(1);
     });
 
-    it("allows manual authorization_version updates (D-ARCH-252)", async () => {
+    it("advances authorization_version monotonically (D-ARCH-252, G3-7)", async () => {
       await client.db.insert(membership).values({
         workspaceId: workspaceId1,
         userId,
@@ -356,13 +359,15 @@ describe.runIf(runIntegration)("Access identity model (EP-14-004 / #64)", () => 
         status: "ACTIVE",
       });
 
-      await client.db
-        .update(membership)
-        .set({ authorizationVersion: 42 })
-        .where(
-          sql`${membership.workspaceId} = ${workspaceId1} AND ${membership.userId} = ${userId}`,
-        );
+      // First advance: 1 → 2
+      const v2 = await advanceMembershipAuthorizationVersion(client, workspaceId1, userId);
+      expect(v2).toBe(2);
 
+      // Second advance: 2 → 3
+      const v3 = await advanceMembershipAuthorizationVersion(client, workspaceId1, userId);
+      expect(v3).toBe(3);
+
+      // Verify persistence
       const result = await client.db
         .select()
         .from(membership)
@@ -374,7 +379,51 @@ describe.runIf(runIntegration)("Access identity model (EP-14-004 / #64)", () => 
       const row = result[0];
       expect(row).toBeDefined();
       if (!row) throw new Error("Expected row to exist");
-      expect(row.authorizationVersion).toBe(42);
+      expect(row.authorizationVersion).toBe(3);
+    });
+
+    it("authorization_version advance is transaction-safe with concurrency", async () => {
+      await client.db.insert(membership).values({
+        workspaceId: workspaceId1,
+        userId,
+        role: "ADMIN",
+        status: "ACTIVE",
+      });
+
+      // Simulate two concurrent advances
+      const [v1, v2] = await Promise.all([
+        advanceMembershipAuthorizationVersion(client, workspaceId1, userId),
+        advanceMembershipAuthorizationVersion(client, workspaceId1, userId),
+      ]);
+
+      // Both advances should succeed with different values
+      expect(v1).toBeGreaterThan(1);
+      expect(v2).toBeGreaterThan(1);
+      expect(v1).not.toBe(v2);
+
+      // Final version should reflect both increments
+      const result = await client.db
+        .select()
+        .from(membership)
+        .where(
+          sql`${membership.workspaceId} = ${workspaceId1} AND ${membership.userId} = ${userId}`,
+        );
+
+      expect(result).toHaveLength(1);
+      const row = result[0];
+      expect(row).toBeDefined();
+      if (!row) throw new Error("Expected row to exist");
+      // Starting from 1, two increments = 3
+      expect(row.authorizationVersion).toBe(3);
+    });
+
+    it("authorization_version advance fails for non-existent membership", async () => {
+      const nonExistentWorkspaceId = crypto.randomUUID();
+      const nonExistentUserId = crypto.randomUUID();
+
+      await expect(
+        advanceMembershipAuthorizationVersion(client, nonExistentWorkspaceId, nonExistentUserId),
+      ).rejects.toThrow(/Membership not found/);
     });
 
     it("cascades workspace delete to memberships (referential integrity)", async () => {
@@ -457,7 +506,7 @@ describe.runIf(runIntegration)("Access identity model (EP-14-004 / #64)", () => 
         {
           workspaceId: workspaceId2,
           userId,
-          role: "SELLER",
+          role: "OPERATOR",
           status: "ACTIVE",
         },
       ]);

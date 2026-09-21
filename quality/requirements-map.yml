@@ -1179,8 +1179,28 @@ requirements:
     status: IMPLEMENTED_UNVERIFIED
     notes: >
       Membership role enum (ADMIN, OPERATOR, SELLER, OWNER) persisted with PostgreSQL constraint.
-      Integration tests verify all four roles and reject invalid enum values. Capabilities/scopes
+      Integration tests verify enum acceptance and reject invalid values. ACTIVE SELLER association
+      requirement (G3-3) validation deferred to EP-14-008 activation Command. Capabilities/scopes
       runtime resolution and ActorContext remain EP-14-004 continuation scope.
+
+  - id: D-ARCH-252
+    source: CPY-BASE-13
+    criticality: CRITICAL
+    milestone: M0
+    epics: [EP-14-004]
+    vertical_slices: []
+    implementation:
+      modules: [persistence]
+      issue: "#64"
+    verification:
+      - type: postgresql-integration
+        ref: packages/persistence/src/access-identity.integration.test.ts
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      Monotonic authorization_version advance primitive implemented with transaction-safe increment
+      (G3-7). Integration tests verify monotonic increment, concurrency safety, and error handling.
+      Session runtime, ActorContext invalidation workflow, and WorkOS session synchronization remain
+      EP-14-004 continuation scope. Persistence foundation only.
 
   - id: D-ARCH-272
     source: CPY-BASE-13
@@ -1199,8 +1219,10 @@ requirements:
     status: IMPLEMENTED_UNVERIFIED
     notes: >
       Membership status enum (INVITED, ACTIVE, SUSPENDED, DEACTIVATED) persisted with PostgreSQL
-      constraint. Integration tests verify all four states, default to INVITED, and reject invalid
-      enum values. Lifecycle transition workflow logic remains EP-14-004 continuation scope.
+      constraint. Integration tests verify enum acceptance, default to INVITED, and reject invalid
+      values. Lifecycle state transition Commands and workflow logic (SUSPENDED→ACTIVE, etc.)
+      deferred to EP-14-006. Last ACTIVE ADMIN invariant (G3-4) validation deferred to EP-14-006
+      management Command. Persistence model only.
 
   - id: D-ARCH-349
     source: CPY-BASE-13
