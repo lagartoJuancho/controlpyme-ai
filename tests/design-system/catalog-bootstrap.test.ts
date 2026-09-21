@@ -135,6 +135,7 @@ describe("design system v1.5 source bootstrap", () => {
     ["lowercase", "<script", "</script>"],
     ["uppercase", "<SCRIPT", "</SCRIPT>"],
     ["mixed-case", "<ScRiPt", "</ScRiPt>"],
+    ["space before close >", "<script", "</script >"],
   ] as const)("parses %s SCRIPT tags", (_label, open, close) => {
     const html = htmlFor(
       {
@@ -146,7 +147,7 @@ describe("design system v1.5 source bootstrap", () => {
       close,
     );
     const parsed = parseBundlerHtml(html);
-    expect(parsed.manifestScript.close.toLowerCase()).toBe("</script>");
+    expect(parsed.manifestScript.close.toLowerCase().replace(/\s+/g, "")).toBe("</script>");
     expect(findCatalogAsset(parsed.manifest).uuid).toBe("a");
   });
 

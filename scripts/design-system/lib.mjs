@@ -51,8 +51,9 @@ export function parseBundlerHtml(html) {
     throw new Error("provenance HTML is empty");
   }
   const scripts = [];
-  // Case-insensitive open/close tags (CodeQL js/bad-tag-filter).
-  const re = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
+  // Case-insensitive open/close tags, including optional whitespace before `>`
+  // (CodeQL js/bad-tag-filter: `</script >`).
+  const re = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
   let match;
   while ((match = re.exec(html)) !== null) {
     const attrs = match[1] ?? "";
