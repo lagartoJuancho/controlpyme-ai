@@ -34,6 +34,14 @@ Regenerate it with `pnpm design-system:build`. Do not hand-edit it, and do not t
 
 The repository already ignores every `dist/` directory. This bootstrap does not override that rule, so the generated file is a local handoff output, not a second committed copy of the provenance bundle. `pnpm design-system:verify` rebuilds it twice and requires the two outputs to match.
 
+The generated v1.5 HTML is a **handoff/reference artifact only**. It is a historical handoff shell with accepted provenance-only security debt. Under the approved CodeQL provenance exception it **MUST NOT** be:
+
+- embedded into the production ControlPyme app;
+- served from the production app origin;
+- used as an executable product UI surface.
+
+Do not treat the artifact as safe for product runtime. A future repo-owned renderer does not inherit the provenance exception.
+
 ## Commands
 
 - `pnpm design-system:extract-check` — provenance SHA, unique catalog asset, source parity
