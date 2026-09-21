@@ -45,7 +45,7 @@ The repository already ignores every `dist/` directory. This bootstrap does not 
 
 The catalog is now editable repository source. The historical renderer and bundler runtime stay opaque provenance and are reused as the handoff shell. This task does not reverse-engineer that renderer into React components. A later task may replace the shell if a repo-owned renderer is actually needed.
 
-Compression used for the catalog asset is Node `zlib.gzipSync` at level 6 with `mtime: 0`. On Node 24 that matches the provenance gzip header, including OS byte `0x13`, so an unchanged catalog recompresses byte-for-byte. Two builds from the same source are byte-identical. For this bootstrap the generated handoff file is also byte-identical to the provenance artifact, because the catalog bytes were copied unchanged and the gzip payload recompresses to the same bytes.
+Compression used for the catalog asset is Node `zlib.gzipSync` at level 6 with `mtime: 0`, then the gzip OS byte is explicitly set to `0x13` to match the provenance header. Host OS must not affect the encoded payload: Linux zlib writes `0x03`, macOS writes `0x13`. Without that header normalization, CI fails the exact compressed parity check even when decompressed catalog bytes match. Two builds from the same source are byte-identical. For this bootstrap the unchanged catalog also regenerates a handoff file whose SHA-256 equals the provenance artifact.
 
 ## Render smoke
 

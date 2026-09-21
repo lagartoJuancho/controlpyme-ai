@@ -11,10 +11,15 @@ export const DIST_RELATIVE = "design-system/dist/ControlPyme AI - Design System 
 export const SHA_RELATIVE = "design-system/provenance/SHA256SUMS";
 
 /**
- * Historical catalog gzip is Node zlib level 6 with mtime 0.
- * That header (OS byte 0x13) recompresses the unchanged catalog byte-for-byte.
+ * Historical catalog gzip uses Node zlib level 6 with mtime 0.
+ * zlib also writes a host OS byte (macOS 0x13, Linux 0x03). That byte is
+ * normalized after compression so the payload is platform-independent and can
+ * match the provenance catalog gzip on CI Linux.
  */
 export const CATALOG_GZIP_OPTIONS = { level: 6, mtime: 0 };
+/** Provenance catalog gzip OS byte (unknown / other). */
+export const CATALOG_GZIP_OS_BYTE = 0x13;
+export const PROVENANCE_SHA256 = "ac9308a94f1899042899549a59392a47d74afb43de907c2beed12b91e238ba54";
 
 const B4_IDS = [
   "directional-invoice-detail",
@@ -46,17 +51,21 @@ export function parseBundlerHtml(html) {
     throw new Error("provenance HTML is empty");
   }
   const scripts = [];
-  const re = /<script\b([^>]*)>([\s\S]*?)<\/script>/g;
+  // Case-insensitive open/close tags (CodeQL js/bad-tag-filter).
+  const re = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
   let match;
   while ((match = re.exec(html)) !== null) {
     const attrs = match[1] ?? "";
-    const typeMatch = /type="([^"]+)"/.exec(attrs);
+    const typeMatch = /type\s*=\s*"([^"]+)"/i.exec(attrs);
+    const openEnd = match[0].indexOf(">") + 1;
+    const close = match[0].slice(match[0].lastIndexOf("<"));
     scripts.push({
       type: typeMatch?.[1] ?? "",
       body: match[2] ?? "",
       start: match.index,
       end: re.lastIndex,
-      open: match[0].slice(0, match[0].indexOf(">") + 1),
+      open: match[0].slice(0, openEnd),
+      close,
     });
   }
   const manifestScript = scripts.filter((script) => script.type === "__bundler/manifest");
@@ -104,7 +113,9 @@ export function decodeAsset(entry) {
 }
 
 export function encodeCatalogAsset(sourceBytes) {
-  const gzip = gzipSync(sourceBytes, CATALOG_GZIP_OPTIONS);
+  const gzip = Buffer.from(gzipSync(sourceBytes, CATALOG_GZIP_OPTIONS));
+  // zlib sets OS from the host; force the historical provenance OS byte.
+  gzip[9] = CATALOG_GZIP_OS_BYTE;
   return gzip.toString("base64");
 }
 
@@ -185,7 +196,7 @@ export function buildBundleHtml(provenanceHtml, catalogSource) {
   const nextBody = serializeManifest(parsed.manifestScript.body, nextManifest);
   const html =
     provenanceHtml.slice(0, parsed.manifestScript.start) +
-    `${parsed.manifestScript.open}${nextBody}</script>` +
+    `${parsed.manifestScript.open}${nextBody}${parsed.manifestScript.close}` +
     provenanceHtml.slice(parsed.manifestScript.end);
   const rebuilt = parseBundlerHtml(html);
   if (!rebuilt.templateScript) {

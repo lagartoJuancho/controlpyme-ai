@@ -22,6 +22,14 @@ describe("CodeQL SARIF gate", () => {
                 ruleId: "js/example",
                 level: "error",
                 message: { text: "controlled finding" },
+                locations: [
+                  {
+                    physicalLocation: {
+                      artifactLocation: { uri: "scripts/example.js" },
+                      region: { startLine: 12 },
+                    },
+                  },
+                ],
               },
             ],
           },
@@ -34,6 +42,7 @@ describe("CodeQL SARIF gate", () => {
     });
     expect(result.status).not.toBe(0);
     expect(`${result.stdout}\n${result.stderr}`).toMatch(/js\/example/);
+    expect(`${result.stdout}\n${result.stderr}`).toMatch(/@ scripts\/example\.js:12/);
   });
 
   it("passes when SARIF has no blocking findings", () => {
