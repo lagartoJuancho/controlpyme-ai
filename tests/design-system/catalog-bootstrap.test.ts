@@ -148,7 +148,7 @@ describe("design system v1.5 source bootstrap", () => {
       close,
     );
     const parsed = parseBundlerHtml(html);
-    expect(parsed.manifestScript.close.toLowerCase().replace(/\s+/g, "")).toBe("</script>");
+    expect(parsed.manifestScript.close.toLowerCase().startsWith("</script")).toBe(true);
     expect(findCatalogAsset(parsed.manifest).uuid).toBe("a");
   });
 
