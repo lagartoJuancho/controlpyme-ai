@@ -26,6 +26,7 @@ function run(script) {
 
 run("scripts/design-system/extract-check.mjs");
 run("scripts/design-system/validate-v1.5.mjs");
+run("scripts/design-system/baseline-check.mjs");
 run("scripts/design-system/build-v1.5-bundle.mjs");
 const first = sha256(readFileSync(join(repoRoot, DIST_RELATIVE)));
 run("scripts/design-system/build-v1.5-bundle.mjs");

@@ -20,6 +20,7 @@
     "architecture": "node ./scripts/architecture.mjs",
     "design-system:extract-check": "node ./scripts/design-system/extract-check.mjs",
     "design-system:validate": "node ./scripts/design-system/validate-v1.5.mjs",
+    "design-system:baseline-check": "node ./scripts/design-system/baseline-check.mjs",
     "design-system:build": "node ./scripts/design-system/build-v1.5-bundle.mjs",
     "design-system:verify": "node ./scripts/design-system/verify.mjs",
     "coverage": "vitest run --config vitest.coverage.config.ts --coverage",

@@ -30,6 +30,16 @@ Raw vendored architecture/planning sources also include:
 - 11 non-route contexts
 - additional design contract `NEW-UX-AUD-001`
 
+Editable Design System v1.5 source (does not supersede `CPY-DESIGN-BASELINE v1.0`):
+
+- source: `design-system/src/ds-catalog.js`
+- generator: `pnpm design-system:build`
+- verifier: `pnpm design-system:verify`
+- provenance: `design-system/provenance/ControlPyme AI - Design System v1.5.html`
+- approved provenance SHA-256: `ac9308a94f1899042899549a59392a47d74afb43de907c2beed12b91e238ba54`
+
+The editable source implements the Design System v1.5 authority. It does not outrank `CPY-BASE-01…14` or `CPY-DESIGN-BASELINE v1.0`.
+
 ## Precedence
 
 1. `CPY-BASE-01…14` — domain, financial rules, ownership, states, permissions, Commands, source of truth, architecture, security and roadmap.
