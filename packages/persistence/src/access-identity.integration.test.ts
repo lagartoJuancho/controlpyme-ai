@@ -9,6 +9,7 @@ import {
   type PersistenceClient,
 } from "./client.js";
 import { resolveHarnessConnectionString } from "./connection.js";
+import { withTransactionClient } from "./locking/transaction.js";
 import { accessSchema, membership, user, workspace } from "./schema/access-identity.js";
 
 /**
@@ -359,12 +360,16 @@ describe.runIf(runIntegration)("Access identity model (EP-14-004 / #64)", () => 
         status: "ACTIVE",
       });
 
-      // First advance: 1 → 2
-      const v2 = await advanceMembershipAuthorizationVersion(client, workspaceId1, userId);
+      // First advance: 1 → 2 (in transaction)
+      const v2 = await withTransactionClient(client.pool, async (txn) => {
+        return advanceMembershipAuthorizationVersion(txn, workspaceId1, userId);
+      });
       expect(v2).toBe(2);
 
-      // Second advance: 2 → 3
-      const v3 = await advanceMembershipAuthorizationVersion(client, workspaceId1, userId);
+      // Second advance: 2 → 3 (in transaction)
+      const v3 = await withTransactionClient(client.pool, async (txn) => {
+        return advanceMembershipAuthorizationVersion(txn, workspaceId1, userId);
+      });
       expect(v3).toBe(3);
 
       // Verify persistence
@@ -382,7 +387,7 @@ describe.runIf(runIntegration)("Access identity model (EP-14-004 / #64)", () => 
       expect(row.authorizationVersion).toBe(3);
     });
 
-    it("authorization_version advance is transaction-safe with concurrency", async () => {
+    it("authorization_version advance rolls back with transaction (G3-7)", async () => {
       await client.db.insert(membership).values({
         workspaceId: workspaceId1,
         userId,
@@ -390,18 +395,17 @@ describe.runIf(runIntegration)("Access identity model (EP-14-004 / #64)", () => 
         status: "ACTIVE",
       });
 
-      // Simulate two concurrent advances
-      const [v1, v2] = await Promise.all([
-        advanceMembershipAuthorizationVersion(client, workspaceId1, userId),
-        advanceMembershipAuthorizationVersion(client, workspaceId1, userId),
-      ]);
+      // Advance inside transaction, then force rollback
+      await expect(
+        withTransactionClient(client.pool, async (txn) => {
+          const newVersion = await advanceMembershipAuthorizationVersion(txn, workspaceId1, userId);
+          expect(newVersion).toBe(2);
+          // Force rollback by throwing
+          throw new Error("forced rollback");
+        }),
+      ).rejects.toThrow("forced rollback");
 
-      // Both advances should succeed with different values
-      expect(v1).toBeGreaterThan(1);
-      expect(v2).toBeGreaterThan(1);
-      expect(v1).not.toBe(v2);
-
-      // Final version should reflect both increments
+      // Verify version did not advance (still 1)
       const result = await client.db
         .select()
         .from(membership)
@@ -413,7 +417,44 @@ describe.runIf(runIntegration)("Access identity model (EP-14-004 / #64)", () => 
       const row = result[0];
       expect(row).toBeDefined();
       if (!row) throw new Error("Expected row to exist");
-      // Starting from 1, two increments = 3
+      expect(row.authorizationVersion).toBe(1);
+    });
+
+    it("authorization_version advance is atomic across concurrent transactions", async () => {
+      await client.db.insert(membership).values({
+        workspaceId: workspaceId1,
+        userId,
+        role: "ADMIN",
+        status: "ACTIVE",
+      });
+
+      // Two independent transactions, each advancing the version
+      const [v1, v2] = await Promise.all([
+        withTransactionClient(client.pool, async (txn) => {
+          return advanceMembershipAuthorizationVersion(txn, workspaceId1, userId);
+        }),
+        withTransactionClient(client.pool, async (txn) => {
+          return advanceMembershipAuthorizationVersion(txn, workspaceId1, userId);
+        }),
+      ]);
+
+      // Both transactions should succeed with different values
+      expect(v1).toBeGreaterThan(1);
+      expect(v2).toBeGreaterThan(1);
+      expect(v1).not.toBe(v2);
+
+      // Final version should reflect both increments (1 → 2 → 3)
+      const result = await client.db
+        .select()
+        .from(membership)
+        .where(
+          sql`${membership.workspaceId} = ${workspaceId1} AND ${membership.userId} = ${userId}`,
+        );
+
+      expect(result).toHaveLength(1);
+      const row = result[0];
+      expect(row).toBeDefined();
+      if (!row) throw new Error("Expected row to exist");
       expect(row.authorizationVersion).toBe(3);
     });
 
@@ -422,7 +463,13 @@ describe.runIf(runIntegration)("Access identity model (EP-14-004 / #64)", () => 
       const nonExistentUserId = crypto.randomUUID();
 
       await expect(
-        advanceMembershipAuthorizationVersion(client, nonExistentWorkspaceId, nonExistentUserId),
+        withTransactionClient(client.pool, async (txn) => {
+          return advanceMembershipAuthorizationVersion(
+            txn,
+            nonExistentWorkspaceId,
+            nonExistentUserId,
+          );
+        }),
       ).rejects.toThrow(/Membership not found/);
     });
 
