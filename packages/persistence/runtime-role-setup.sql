@@ -1,0 +1,206 @@
+-- Runtime DB role setup for tenant-safe PostgreSQL access (D-ARCH-411, EP-14-004 / #67)
+--
+-- This script creates a restricted runtime role for application connection pools.
+-- It is NOT part of the standard migration chain (migrations are executed with elevated
+-- privileges). This script should be run once during database provisioning/setup.
+--
+-- Role requirements (D-ARCH-411, INV-SEC-031/032/033):
+-- 1. NOT owner of any schemas or tables
+-- 2. NOT superuser
+-- 3. NOT granted BYPASSRLS (Row-Level Security bypass) privilege
+-- 4. CAN connect to database
+-- 5. CAN use schemas
+-- 6. CAN read/write tables within tenant context (future RLS will enforce boundaries)
+--
+-- Baseline: D-ARCH-411, C-ARCH-003, C-ARCH-008
+-- Related: #68 (RLS policies), #65 (WorkOS sessions), #66 (ActorContext)
+
+-- ============================================================================
+-- Role creation
+-- ============================================================================
+
+-- Create runtime role (if not exists)
+-- Password should be set separately via secure credential management
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'controlpyme_runtime') THEN
+    -- Create role without superuser, createdb, or createrole privileges
+    CREATE ROLE controlpyme_runtime WITH
+      LOGIN
+      NOSUPERUSER
+      NOCREATEDB
+      NOCREATEROLE
+      NOREPLICATION
+      INHERIT
+      -- Password must be set via ALTER ROLE or during provisioning
+      PASSWORD NULL;
+    
+    RAISE NOTICE 'Created role controlpyme_runtime';
+  ELSE
+    RAISE NOTICE 'Role controlpyme_runtime already exists';
+  END IF;
+END
+$$;
+
+-- Explicitly ensure NO BYPASSRLS privilege
+-- (BYPASSRLS allows bypassing Row-Level Security policies; forbidden by D-ARCH-411)
+ALTER ROLE controlpyme_runtime WITH NOBYPASSRLS;
+
+-- ============================================================================
+-- Database and schema permissions
+-- ============================================================================
+
+-- Grant connection to database
+GRANT CONNECT ON DATABASE controlpyme TO controlpyme_runtime;
+
+-- Grant USAGE on all logical and platform schemas
+-- (USAGE allows role to access objects in schema; does not grant object permissions)
+GRANT USAGE ON SCHEMA
+  access,
+  organization,
+  parties,
+  sales,
+  expenses,
+  treasury,
+  documents,
+  reconciliation,
+  commissions,
+  tax,
+  ai,
+  imports,
+  audit,
+  system,
+  channels,
+  projections,
+  persistence
+TO controlpyme_runtime;
+
+-- ============================================================================
+-- Table permissions (current and future)
+-- ============================================================================
+
+-- Grant SELECT, INSERT, UPDATE, DELETE on all existing tables in schemas
+-- These are the standard CRUD operations needed for application logic
+DO $$
+DECLARE
+  schema_name TEXT;
+  schemas TEXT[] := ARRAY[
+    'access', 'organization', 'parties', 'sales', 'expenses', 'treasury',
+    'documents', 'reconciliation', 'commissions', 'tax', 'ai', 'imports',
+    'audit', 'system', 'channels', 'projections', 'persistence'
+  ];
+BEGIN
+  FOREACH schema_name IN ARRAY schemas
+  LOOP
+    -- Check if schema exists before granting
+    IF EXISTS (SELECT 1 FROM information_schema.schemata WHERE schema_name = schema_name) THEN
+      EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA %I TO controlpyme_runtime', schema_name);
+      RAISE NOTICE 'Granted table permissions on schema %', schema_name;
+    END IF;
+  END LOOP;
+END
+$$;
+
+-- Grant USAGE, SELECT on all existing sequences (for SERIAL/generated columns)
+DO $$
+DECLARE
+  schema_name TEXT;
+  schemas TEXT[] := ARRAY[
+    'access', 'organization', 'parties', 'sales', 'expenses', 'treasury',
+    'documents', 'reconciliation', 'commissions', 'tax', 'ai', 'imports',
+    'audit', 'system', 'channels', 'projections', 'persistence'
+  ];
+BEGIN
+  FOREACH schema_name IN ARRAY schemas
+  LOOP
+    IF EXISTS (SELECT 1 FROM information_schema.schemata WHERE schema_name = schema_name) THEN
+      EXECUTE format('GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA %I TO controlpyme_runtime', schema_name);
+    END IF;
+  END LOOP;
+END
+$$;
+
+-- Alter default privileges so future tables/sequences are automatically accessible
+-- This ensures new migrations create objects that controlpyme_runtime can access
+DO $$
+DECLARE
+  schema_name TEXT;
+  schemas TEXT[] := ARRAY[
+    'access', 'organization', 'parties', 'sales', 'expenses', 'treasury',
+    'documents', 'reconciliation', 'commissions', 'tax', 'ai', 'imports',
+    'audit', 'system', 'channels', 'projections', 'persistence'
+  ];
+BEGIN
+  FOREACH schema_name IN ARRAY schemas
+  LOOP
+    IF EXISTS (SELECT 1 FROM information_schema.schemata WHERE schema_name = schema_name) THEN
+      -- Future tables
+      EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA %I GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO controlpyme_runtime', schema_name);
+      -- Future sequences
+      EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA %I GRANT USAGE, SELECT ON SEQUENCES TO controlpyme_runtime', schema_name);
+    END IF;
+  END LOOP;
+END
+$$;
+
+-- ============================================================================
+-- Verification queries (for manual inspection)
+-- ============================================================================
+
+-- Verify role attributes
+SELECT
+  rolname,
+  rolsuper AS is_superuser,
+  rolcreatedb AS can_create_db,
+  rolcreaterole AS can_create_role,
+  rolcanlogin AS can_login,
+  rolreplication AS can_replicate,
+  rolbypassrls AS can_bypass_rls
+FROM pg_roles
+WHERE rolname = 'controlpyme_runtime';
+
+-- Expected output:
+-- rolname              | is_superuser | can_create_db | can_create_role | can_login | can_replicate | can_bypass_rls
+-- controlpyme_runtime  | f            | f             | f               | t         | f             | f
+
+-- Verify schema permissions
+SELECT
+  grantee,
+  table_schema,
+  privilege_type
+FROM information_schema.schema_privileges
+WHERE grantee = 'controlpyme_runtime'
+ORDER BY table_schema, privilege_type;
+
+-- Verify table permissions (sample from access schema)
+SELECT
+  grantee,
+  table_schema,
+  table_name,
+  privilege_type
+FROM information_schema.table_privileges
+WHERE grantee = 'controlpyme_runtime'
+  AND table_schema = 'access'
+ORDER BY table_name, privilege_type;
+
+-- ============================================================================
+-- Production deployment notes
+-- ============================================================================
+
+-- 1. This script should be executed ONCE during initial database setup,
+--    AFTER migrations have created the schemas and tables.
+--
+-- 2. Password management:
+--    ALTER ROLE controlpyme_runtime WITH PASSWORD '<strong-password>';
+--    Store password in AWS Secrets Manager / similar secure storage.
+--
+-- 3. Connection strings:
+--    - Migration runner: uses elevated role (e.g., controlpyme owner or postgres)
+--    - Application pool (apps/api, apps/worker): uses controlpyme_runtime
+--
+-- 4. RLS policies (#68) will be added in future migrations. Once active, RLS will
+--    enforce workspace_id boundaries at the database level, providing defense-in-depth
+--    beyond TenantDbContext application logic.
+--
+-- 5. Re-running this script is safe (idempotent DO blocks), but password should
+--    only be set once or via secure rotation procedures.

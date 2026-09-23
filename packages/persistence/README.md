@@ -31,9 +31,41 @@ Tenant-owned convention (fixtures prove it; product tables inherit later):
 - composite FK including `workspace_id` so PostgreSQL rejects cross-workspace relations
 - tenant-leading indexes for expected access paths
 - UUIDv7 material IDs from `@controlpyme/shared-kernel` (`newMaterialId`); **ID ≠ authorization**
-- `TenantDbContext` / RLS deferred to EP-14-004 (D-ARCH-411)
 
 Technical fixtures `persistence.tenancy_parent` / `persistence.tenancy_child` / `persistence.money_rate_probe` are **not** product authority.
+
+## TenantDbContext — tenant-safe transaction wrapper (D-ARCH-411, EP-14-004 / #67)
+
+All tenant-scoped database access MUST use `withTenantDbContext`:
+
+```typescript
+import { withTenantDbContext, type TenantContext } from "@controlpyme/persistence";
+
+const context: TenantContext = {
+  workspaceId: "01234567-89ab-7cde-f012-3456789abcde", // from ActorContext (future #66)
+  actorId: "fedcba98-7654-7321-0fed-cba987654321",     // optional; omit for system ops
+};
+
+await withTenantDbContext(
+  pool,
+  { tenantContext: context, readOnly: false },
+  async (txn) => {
+    // All queries here execute within:
+    // - BEGIN ... COMMIT transaction
+    // - SET LOCAL app.workspace_id = <workspace>
+    // - SET LOCAL app.actor_id = <actor> (when provided)
+    // - READ COMMITTED isolation
+    const result = await txn.query("SELECT * FROM sales.sale WHERE ...");
+    return result.rows;
+  }
+);
+```
+
+**Pool safety (INV-SEC-031):** `SET LOCAL` is transaction-scoped; released connections never inherit tenant context from previous operations.
+
+**Context authority (INV-SEC-033):** `TenantContext` MUST come from authenticated ActorContext (#66, future), persisted authorized job state, or explicit service-level trusted context. NEVER from unvalidated HTTP params.
+
+**Runtime role:** Application pool MUST use `controlpyme_runtime` role (not owner/superuser/BYPASSRLS). See `runtime-role-setup.sql` for provisioning script. Local harness uses elevated `controlpyme` user for migration/test convenience; production distinguishes migration runner (elevated) from runtime pool (restricted).
 
 ## Money / rate persistence primitives (D-ARCH-041 / 042 / 334 / 335)
 
