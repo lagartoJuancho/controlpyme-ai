@@ -1267,6 +1267,94 @@ requirements:
       WorkOS Organization callbacks and synchronization logic remain EP-14-004 continuation scope.
       Membership, roles, capabilities and authorization_version remain in PostgreSQL per baseline.
 
+  - id: D-ARCH-411
+    source: CPY-BASE-13
+    criticality: CRITICAL
+    milestone: M0
+    epics: [EP-14-004]
+    vertical_slices: []
+    implementation:
+      modules: [persistence]
+      issue: "#67"
+    verification:
+      - type: postgresql-integration
+        ref: packages/persistence/src/tenant-db-context.integration.test.ts
+      - type: unit-test
+        ref: packages/persistence/src/tenant-db-context.test.ts
+      - type: architecture-test
+        ref: packages/persistence/README.md
+      - type: runtime-role-setup
+        ref: packages/persistence/runtime-role-setup.sql
+    status: COVERED
+    notes: >
+      TenantDbContext wraps all tenant-scoped PostgreSQL access with transaction-scoped SET LOCAL
+      app.workspace_id (mandatory) and app.actor_id (optional). Integration tests verify pool
+      leakage protection (SET LOCAL cleared on transaction end), concurrent tenant isolation,
+      rollback behavior, and fail-closed validation. Runtime role setup script creates
+      controlpyme_runtime (no owner/superuser/BYPASSRLS). RLS policies (#68), ActorContext (#66),
+      WorkOS sessions (#65), and Membership Commands (#86) remain continuation scope.
+
+  - id: INV-SEC-031
+    source: CPY-BASE-13
+    criticality: CRITICAL
+    milestone: M0
+    epics: [EP-14-004]
+    vertical_slices: []
+    implementation:
+      modules: [persistence]
+      issue: "#67"
+    verification:
+      - type: postgresql-integration
+        ref: packages/persistence/src/tenant-db-context.integration.test.ts
+    status: COVERED
+    notes: >
+      Pool leakage protection verified: SET LOCAL app.workspace_id and app.actor_id are
+      transaction-scoped and automatically cleared by PostgreSQL on COMMIT/ROLLBACK. Released
+      connections never inherit tenant context from previous operations. Integration tests prove
+      sequential operations with different tenants do not leak context.
+
+  - id: INV-SEC-032
+    source: CPY-BASE-13
+    criticality: CRITICAL
+    milestone: M0
+    epics: [EP-14-004]
+    vertical_slices: []
+    implementation:
+      modules: [persistence]
+      issue: "#67"
+    verification:
+      - type: architecture-test
+        ref: packages/persistence/README.md
+      - type: postgresql-integration
+        ref: packages/persistence/src/tenant-db-context.integration.test.ts
+    status: COVERED
+    notes: >
+      All tenant-owned database access MUST use withTenantDbContext (documented in README). Future
+      application Command/Query layers will enforce this at the architecture boundary. Integration
+      tests prove transaction lifecycle and tenant context establishment.
+
+  - id: INV-SEC-033
+    source: CPY-BASE-13
+    criticality: CRITICAL
+    milestone: M0
+    epics: [EP-14-004]
+    vertical_slices: []
+    implementation:
+      modules: [persistence]
+      issue: "#67"
+    verification:
+      - type: unit-test
+        ref: packages/persistence/src/tenant-db-context.test.ts
+      - type: postgresql-integration
+        ref: packages/persistence/src/tenant-db-context.integration.test.ts
+    status: COVERED
+    notes: >
+      TenantContext workspace_id must be non-empty and come from validated/authorized source
+      (ActorContext #66 future, persisted job state, or explicit service-level trusted context).
+      Validation rejects empty/whitespace workspace_id and actor_id. Tests verify fail-closed
+      behavior before pool connection acquisition. Direct HTTP parameter mapping is explicitly
+      forbidden and documented in type contract.
+
   - id: D-ARCH-341
     source: CPY-BASE-13
     criticality: MATERIAL
