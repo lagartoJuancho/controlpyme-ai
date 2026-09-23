@@ -11,6 +11,7 @@ export const persistencePackage = {
 } as const;
 
 export {
+  advanceMembershipAuthorizationVersion,
   applyMigrations,
   assertPostgreSqlMajor18,
   createPersistenceClient,
