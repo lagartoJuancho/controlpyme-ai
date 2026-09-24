@@ -12,11 +12,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createPersistenceClient, type PersistenceClient } from "./client.js";
 import { resolveHarnessConnectionString } from "./connection.js";
-import {
-  readTenantContext,
-  withTenantDbContext,
-  type TenantContext,
-} from "./tenant-db-context.js";
+import { readTenantContext, withTenantDbContext, type TenantContext } from "./tenant-db-context.js";
 
 describe("TenantDbContext (D-ARCH-411, INV-SEC-031/032/033)", () => {
   let client: PersistenceClient;
@@ -56,15 +52,11 @@ describe("TenantDbContext (D-ARCH-411, INV-SEC-031/032/033)", () => {
         actorId: "user-789",
       };
 
-      await withTenantDbContext(
-        client.pool,
-        { tenantContext: context },
-        async (txn) => {
-          const settings = await readTenantContext(txn);
-          expect(settings.workspaceId).toBe("workspace-456");
-          expect(settings.actorId).toBe("user-789");
-        },
-      );
+      await withTenantDbContext(client.pool, { tenantContext: context }, async (txn) => {
+        const settings = await readTenantContext(txn);
+        expect(settings.workspaceId).toBe("workspace-456");
+        expect(settings.actorId).toBe("user-789");
+      });
     });
 
     it("supports read-only transactions", async () => {
@@ -108,9 +100,7 @@ describe("TenantDbContext (D-ARCH-411, INV-SEC-031/032/033)", () => {
       // Create a test table within the transaction, then force an error
       await expect(
         withTenantDbContext(client.pool, { tenantContext: context }, async (txn) => {
-          await txn.query(
-            "CREATE TEMP TABLE tenant_test (id INTEGER PRIMARY KEY, value TEXT)",
-          );
+          await txn.query("CREATE TEMP TABLE tenant_test (id INTEGER PRIMARY KEY, value TEXT)");
           await txn.query("INSERT INTO tenant_test (id, value) VALUES (1, 'test')");
           // Force a constraint violation
           await txn.query("INSERT INTO tenant_test (id, value) VALUES (1, 'duplicate')");
@@ -128,25 +118,17 @@ describe("TenantDbContext (D-ARCH-411, INV-SEC-031/032/033)", () => {
       const context2: TenantContext = { workspaceId: "workspace-B" };
 
       // First transaction with workspace A
-      await withTenantDbContext(
-        client.pool,
-        { tenantContext: context1 },
-        async (txn) => {
-          const settings = await readTenantContext(txn);
-          expect(settings.workspaceId).toBe("workspace-A");
-        },
-      );
+      await withTenantDbContext(client.pool, { tenantContext: context1 }, async (txn) => {
+        const settings = await readTenantContext(txn);
+        expect(settings.workspaceId).toBe("workspace-A");
+      });
 
       // Second transaction with workspace B (may reuse same connection from pool)
-      await withTenantDbContext(
-        client.pool,
-        { tenantContext: context2 },
-        async (txn) => {
-          const settings = await readTenantContext(txn);
-          // Must NOT see workspace-A; SET LOCAL is transaction-scoped
-          expect(settings.workspaceId).toBe("workspace-B");
-        },
-      );
+      await withTenantDbContext(client.pool, { tenantContext: context2 }, async (txn) => {
+        const settings = await readTenantContext(txn);
+        // Must NOT see workspace-A; SET LOCAL is transaction-scoped
+        expect(settings.workspaceId).toBe("workspace-B");
+      });
     });
 
     it("does not leak actor_id between sequential operations", async () => {
@@ -160,27 +142,19 @@ describe("TenantDbContext (D-ARCH-411, INV-SEC-031/032/033)", () => {
       };
 
       // First transaction with actor_id
-      await withTenantDbContext(
-        client.pool,
-        { tenantContext: context1 },
-        async (txn) => {
-          const settings = await readTenantContext(txn);
-          expect(settings.workspaceId).toBe("workspace-X");
-          expect(settings.actorId).toBe("user-1");
-        },
-      );
+      await withTenantDbContext(client.pool, { tenantContext: context1 }, async (txn) => {
+        const settings = await readTenantContext(txn);
+        expect(settings.workspaceId).toBe("workspace-X");
+        expect(settings.actorId).toBe("user-1");
+      });
 
       // Second transaction without actor_id (may reuse same connection)
-      await withTenantDbContext(
-        client.pool,
-        { tenantContext: context2 },
-        async (txn) => {
-          const settings = await readTenantContext(txn);
-          expect(settings.workspaceId).toBe("workspace-X");
-          // Must NOT see user-1; SET LOCAL cleared on previous transaction end
-          expect(settings.actorId).toBeUndefined();
-        },
-      );
+      await withTenantDbContext(client.pool, { tenantContext: context2 }, async (txn) => {
+        const settings = await readTenantContext(txn);
+        expect(settings.workspaceId).toBe("workspace-X");
+        // Must NOT see user-1; SET LOCAL cleared on previous transaction end
+        expect(settings.actorId).toBeUndefined();
+      });
     });
 
     it("clears tenant context on rollback (connection is clean on release)", async () => {
@@ -201,15 +175,11 @@ describe("TenantDbContext (D-ARCH-411, INV-SEC-031/032/033)", () => {
 
       // Next transaction (may reuse connection): verify no leakage
       const context2: TenantContext = { workspaceId: "workspace-clean" };
-      await withTenantDbContext(
-        client.pool,
-        { tenantContext: context2 },
-        async (txn) => {
-          const settings = await readTenantContext(txn);
-          expect(settings.workspaceId).toBe("workspace-clean");
-          expect(settings.actorId).toBeUndefined();
-        },
-      );
+      await withTenantDbContext(client.pool, { tenantContext: context2 }, async (txn) => {
+        const settings = await readTenantContext(txn);
+        expect(settings.workspaceId).toBe("workspace-clean");
+        expect(settings.actorId).toBeUndefined();
+      });
     });
   });
 
@@ -220,25 +190,17 @@ describe("TenantDbContext (D-ARCH-411, INV-SEC-031/032/033)", () => {
 
       // Start two transactions in parallel
       const [resultA, resultB] = await Promise.all([
-        withTenantDbContext(
-          client.pool,
-          { tenantContext: contextA },
-          async (txn) => {
-            const settings = await readTenantContext(txn);
-            // Small delay to increase chance of concurrent execution
-            await new Promise((resolve) => setTimeout(resolve, 10));
-            return settings.workspaceId;
-          },
-        ),
-        withTenantDbContext(
-          client.pool,
-          { tenantContext: contextB },
-          async (txn) => {
-            const settings = await readTenantContext(txn);
-            await new Promise((resolve) => setTimeout(resolve, 10));
-            return settings.workspaceId;
-          },
-        ),
+        withTenantDbContext(client.pool, { tenantContext: contextA }, async (txn) => {
+          const settings = await readTenantContext(txn);
+          // Small delay to increase chance of concurrent execution
+          await new Promise((resolve) => setTimeout(resolve, 10));
+          return settings.workspaceId;
+        }),
+        withTenantDbContext(client.pool, { tenantContext: contextB }, async (txn) => {
+          const settings = await readTenantContext(txn);
+          await new Promise((resolve) => setTimeout(resolve, 10));
+          return settings.workspaceId;
+        }),
       ]);
 
       // Each transaction must see only its own workspace
@@ -317,15 +279,11 @@ describe("TenantDbContext (D-ARCH-411, INV-SEC-031/032/033)", () => {
         actorId: "fedcba98-7654-7321-0fed-cba987654321",
       };
 
-      await withTenantDbContext(
-        client.pool,
-        { tenantContext: context },
-        async (txn) => {
-          const settings = await readTenantContext(txn);
-          expect(settings.workspaceId).toBe("01234567-89ab-7cde-f012-3456789abcde");
-          expect(settings.actorId).toBe("fedcba98-7654-7321-0fed-cba987654321");
-        },
-      );
+      await withTenantDbContext(client.pool, { tenantContext: context }, async (txn) => {
+        const settings = await readTenantContext(txn);
+        expect(settings.workspaceId).toBe("01234567-89ab-7cde-f012-3456789abcde");
+        expect(settings.actorId).toBe("fedcba98-7654-7321-0fed-cba987654321");
+      });
     });
   });
 
@@ -333,16 +291,12 @@ describe("TenantDbContext (D-ARCH-411, INV-SEC-031/032/033)", () => {
     it("uses READ COMMITTED isolation (D-ARCH-052)", async () => {
       const context: TenantContext = { workspaceId: "workspace-isolation" };
 
-      await withTenantDbContext(
-        client.pool,
-        { tenantContext: context },
-        async (txn) => {
-          const result = await txn.query<{ transaction_isolation: string }>(
-            "SHOW transaction_isolation",
-          );
-          expect(result.rows[0]?.transaction_isolation.toLowerCase()).toBe("read committed");
-        },
-      );
+      await withTenantDbContext(client.pool, { tenantContext: context }, async (txn) => {
+        const result = await txn.query<{ transaction_isolation: string }>(
+          "SHOW transaction_isolation",
+        );
+        expect(result.rows[0]?.transaction_isolation.toLowerCase()).toBe("read committed");
+      });
     });
   });
 
@@ -367,15 +321,11 @@ describe("TenantDbContext (D-ARCH-411, INV-SEC-031/032/033)", () => {
         actorId: "user-read-test",
       };
 
-      await withTenantDbContext(
-        client.pool,
-        { tenantContext: context },
-        async (txn) => {
-          const settings = await readTenantContext(txn);
-          expect(settings.workspaceId).toBe("workspace-read-test");
-          expect(settings.actorId).toBe("user-read-test");
-        },
-      );
+      await withTenantDbContext(client.pool, { tenantContext: context }, async (txn) => {
+        const settings = await readTenantContext(txn);
+        expect(settings.workspaceId).toBe("workspace-read-test");
+        expect(settings.actorId).toBe("user-read-test");
+      });
     });
   });
 });

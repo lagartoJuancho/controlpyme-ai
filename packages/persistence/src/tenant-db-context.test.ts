@@ -95,7 +95,9 @@ describe("TenantDbContext validation (unit)", () => {
         query: vi.fn().mockResolvedValue({ rows: [] }),
         release: vi.fn(),
       };
-      vi.mocked(pool.connect).mockResolvedValue(mockClient as unknown as pg.PoolClient);
+      (pool.connect as ReturnType<typeof vi.fn>).mockResolvedValue(
+        mockClient as unknown as pg.PoolClient,
+      );
 
       const context: TenantContext = {
         workspaceId: "workspace-ok",
@@ -153,7 +155,9 @@ describe("TenantDbContext validation (unit)", () => {
         query: vi.fn().mockResolvedValue({ rows: [] }),
         release: vi.fn(),
       };
-      vi.mocked(pool.connect).mockResolvedValue(mockClient as unknown as pg.PoolClient);
+      (pool.connect as ReturnType<typeof vi.fn>).mockResolvedValue(
+        mockClient as unknown as pg.PoolClient,
+      );
 
       const context: TenantContext = {
         workspaceId: "01234567-89ab-7cde-f012-3456789abcde",
@@ -176,7 +180,9 @@ describe("TenantDbContext validation (unit)", () => {
         query: vi.fn().mockResolvedValue({ rows: [] }),
         release: vi.fn(),
       };
-      vi.mocked(pool.connect).mockResolvedValue(mockClient as unknown as pg.PoolClient);
+      (pool.connect as ReturnType<typeof vi.fn>).mockResolvedValue(
+        mockClient as unknown as pg.PoolClient,
+      );
 
       const context: TenantContext = {
         workspaceId: "01234567-89ab-7cde-f012-3456789abcde",

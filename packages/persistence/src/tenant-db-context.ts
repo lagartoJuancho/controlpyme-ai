@@ -167,9 +167,7 @@ async function setTenantContextVariables(
  */
 function validateTenantContext(context: TenantContext): void {
   if (!context.workspaceId || context.workspaceId.trim() === "") {
-    throw new Error(
-      "TenantContext.workspaceId is required and must be non-empty (INV-SEC-033)",
-    );
+    throw new Error("TenantContext.workspaceId is required and must be non-empty (INV-SEC-033)");
   }
 
   if (context.actorId !== undefined && context.actorId.trim() === "") {

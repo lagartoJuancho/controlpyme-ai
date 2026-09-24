@@ -43,22 +43,18 @@ import { withTenantDbContext, type TenantContext } from "@controlpyme/persistenc
 
 const context: TenantContext = {
   workspaceId: "01234567-89ab-7cde-f012-3456789abcde", // from ActorContext (future #66)
-  actorId: "fedcba98-7654-7321-0fed-cba987654321",     // optional; omit for system ops
+  actorId: "fedcba98-7654-7321-0fed-cba987654321", // optional; omit for system ops
 };
 
-await withTenantDbContext(
-  pool,
-  { tenantContext: context, readOnly: false },
-  async (txn) => {
-    // All queries here execute within:
-    // - BEGIN ... COMMIT transaction
-    // - SET LOCAL app.workspace_id = <workspace>
-    // - SET LOCAL app.actor_id = <actor> (when provided)
-    // - READ COMMITTED isolation
-    const result = await txn.query("SELECT * FROM sales.sale WHERE ...");
-    return result.rows;
-  }
-);
+await withTenantDbContext(pool, { tenantContext: context, readOnly: false }, async (txn) => {
+  // All queries here execute within:
+  // - BEGIN ... COMMIT transaction
+  // - SET LOCAL app.workspace_id = <workspace>
+  // - SET LOCAL app.actor_id = <actor> (when provided)
+  // - READ COMMITTED isolation
+  const result = await txn.query("SELECT * FROM sales.sale WHERE ...");
+  return result.rows;
+});
 ```
 
 **Pool safety (INV-SEC-031):** `SET LOCAL` is transaction-scoped; released connections never inherit tenant context from previous operations.
