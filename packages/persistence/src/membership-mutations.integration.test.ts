@@ -748,7 +748,9 @@ describe.runIf(runIntegration)("Membership mutations (EP-14-004 / #86)", () => {
       const admins = await client.db
         .select()
         .from(membership)
-        .where(sql`${membership.workspaceId} = ${workspaceId} AND ${membership.role} = 'ADMIN' AND ${membership.status} = 'ACTIVE'`);
+        .where(
+          sql`${membership.workspaceId} = ${workspaceId} AND ${membership.role} = 'ADMIN' AND ${membership.status} = 'ACTIVE'`,
+        );
       expect(admins).toHaveLength(1);
     });
   });
