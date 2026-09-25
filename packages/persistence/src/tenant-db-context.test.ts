@@ -24,7 +24,7 @@ describe("TenantDbContext validation (unit)", () => {
         withTenantDbContext(pool, { tenantContext: context }, async () => {
           return "should not execute";
         }),
-      ).rejects.toThrow(/workspace_id.*required.*non-empty/i);
+      ).rejects.toThrow(/workspaceId.*required.*non-empty/i);
 
       expect(pool.connect).not.toHaveBeenCalled();
     });
@@ -37,7 +37,7 @@ describe("TenantDbContext validation (unit)", () => {
         withTenantDbContext(pool, { tenantContext: context }, async () => {
           return "should not execute";
         }),
-      ).rejects.toThrow(/workspace_id.*required.*non-empty/i);
+      ).rejects.toThrow(/workspaceId.*required.*non-empty/i);
 
       expect(pool.connect).not.toHaveBeenCalled();
     });
@@ -50,7 +50,7 @@ describe("TenantDbContext validation (unit)", () => {
         withTenantDbContext(pool, { tenantContext: context }, async () => {
           return "should not execute";
         }),
-      ).rejects.toThrow(/workspace_id.*required.*non-empty/i);
+      ).rejects.toThrow(/workspaceId.*required.*non-empty/i);
 
       expect(pool.connect).not.toHaveBeenCalled();
     });
@@ -68,7 +68,7 @@ describe("TenantDbContext validation (unit)", () => {
         withTenantDbContext(pool, { tenantContext: context }, async () => {
           return "should not execute";
         }),
-      ).rejects.toThrow(/actor_id.*non-empty/i);
+      ).rejects.toThrow(/actorId.*non-empty/i);
 
       expect(pool.connect).not.toHaveBeenCalled();
     });
@@ -84,7 +84,7 @@ describe("TenantDbContext validation (unit)", () => {
         withTenantDbContext(pool, { tenantContext: context }, async () => {
           return "should not execute";
         }),
-      ).rejects.toThrow(/actor_id.*non-empty/i);
+      ).rejects.toThrow(/actorId.*non-empty/i);
 
       expect(pool.connect).not.toHaveBeenCalled();
     });
@@ -125,7 +125,7 @@ describe("TenantDbContext validation (unit)", () => {
         withTenantDbContext(pool, { tenantContext: context }, async () => {
           return "should not execute";
         }),
-      ).rejects.toThrow(/workspace_id/i);
+      ).rejects.toThrow(/workspaceId/i);
 
       // Pool.connect should NOT be called when validation fails
       expect(pool.connect).not.toHaveBeenCalled();
@@ -142,7 +142,7 @@ describe("TenantDbContext validation (unit)", () => {
         withTenantDbContext(pool, { tenantContext: context }, async () => {
           return "should not execute";
         }),
-      ).rejects.toThrow(/actor_id/i);
+      ).rejects.toThrow(/actorId/i);
 
       expect(pool.connect).not.toHaveBeenCalled();
     });

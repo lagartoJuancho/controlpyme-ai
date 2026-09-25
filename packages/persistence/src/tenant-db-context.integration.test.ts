@@ -14,7 +14,9 @@ import { createPersistenceClient, type PersistenceClient } from "./client.js";
 import { resolveHarnessConnectionString } from "./connection.js";
 import { readTenantContext, withTenantDbContext, type TenantContext } from "./tenant-db-context.js";
 
-describe("TenantDbContext (D-ARCH-411, INV-SEC-031/032/033)", () => {
+const runIntegration = process.env.PERSISTENCE_INTEGRATION === "1";
+
+describe.runIf(runIntegration)("TenantDbContext (D-ARCH-411, INV-SEC-031/032/033)", () => {
   let client: PersistenceClient;
 
   beforeAll(async () => {
