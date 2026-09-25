@@ -21,7 +21,7 @@
     "@nestjs/common": "catalog:",
     "@nestjs/core": "catalog:",
     "@nestjs/platform-fastify": "catalog:",
-    "@fastify/cookie": "^13.0.0",
+    "@fastify/cookie": "^11.1.2",
     "drizzle-orm": "^0.40.0",
     "fastify": "catalog:",
     "pg": "^8.13.1",
