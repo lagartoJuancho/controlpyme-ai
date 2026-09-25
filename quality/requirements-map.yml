@@ -1077,16 +1077,105 @@ requirements:
     epics: [EP-14-004]
     vertical_slices: []
     implementation:
-      modules: [web, identity]
+      modules: [access, api]
+      issue: "#65"
     verification:
       - type: unit-test
-        ref: tests/toolchain/web-runtime-guard.test.ts
-      - type: staging-smoke
-        ref: planned/workos-authkit
-    status: PLANNED
+        ref: packages/access/src/workos-client.test.ts
+      - type: unit-test
+        ref: apps/api/src/auth.controller.ts
+    status: IMPLEMENTED_UNVERIFIED
     notes: >
-      Clerk was removed in #17. Web auth runtime is NONE by design until EP-14-004.
-      WorkOS AuthKit is not installed and must not be mocked here.
+      WorkOS AuthKit integration boundary implemented with fake client for #65 (no live credentials).
+      Real WorkOS SDK integration and production IdP config remain deferred. ControlPyme authorizes
+      from PostgreSQL; WorkOS only authenticates.
+
+  - id: D-ARCH-250
+    source: CPY-BASE-13
+    criticality: CRITICAL
+    milestone: M0
+    epics: [EP-14-004]
+    vertical_slices: []
+    implementation:
+      modules: [access, api]
+      issue: "#65"
+    verification:
+      - type: unit-test
+        ref: packages/access/src/session-service.test.ts
+      - type: unit-test
+        ref: apps/api/src/session.guard.ts
+      - type: unit-test
+        ref: apps/api/src/auth.controller.ts
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      HttpOnly secure cookie-based session (cpy_session). No bearer token in localStorage. Session
+      token is opaque (not JWT). SessionGuard validates cookie on every authenticated request.
+
+  - id: D-ARCH-251
+    source: CPY-BASE-13
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-004]
+    vertical_slices: []
+    implementation:
+      modules: [access]
+      issue: "#65"
+    verification:
+      - type: unit-test
+        ref: packages/access/src/session-service.test.ts
+      - type: integration-test
+        ref: planned/idle-timeout-enforcement
+      - type: integration-test
+        ref: planned/absolute-timeout-enforcement
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      Idle timeout 30 minutes, absolute lifetime 12 hours from auth_time. SessionService validates
+      both on every request and updates last_activity_at. Expired sessions return session invalid.
+      Integration tests for timeout edge cases deferred.
+
+  - id: D-ARCH-350
+    source: CPY-BASE-13
+    criticality: CRITICAL
+    milestone: M0
+    epics: [EP-14-004]
+    vertical_slices: []
+    implementation:
+      modules: [persistence, access]
+      issue: "#65"
+    verification:
+      - type: migration-test
+        ref: packages/persistence/migrations/0005_session.sql
+      - type: unit-test
+        ref: packages/access/src/session-service.test.ts
+      - type: integration-test
+        ref: planned/migration-upgrade-session-table
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      Session table with all D-ARCH-350 fields: session_id, token_hash, user_id, workspace_id,
+      external_session_id, auth_time, authorization_version, created_at, last_activity_at,
+      expires_at, revoked_at. Opaque server-side session; token stored as SHA-256 hash.
+
+  - id: D-ARCH-247
+    source: CPY-BASE-13
+    criticality: CRITICAL
+    milestone: M0
+    epics: [EP-14-004]
+    vertical_slices: []
+    implementation:
+      modules: [access, api]
+      issue: "#65"
+    verification:
+      - type: unit-test
+        ref: packages/access/src/types.ts
+      - type: unit-test
+        ref: packages/access/src/session-service.test.ts
+      - type: unit-test
+        ref: apps/api/src/actor.decorator.ts
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      ActorContext type with user, workspace, membership, role, capabilities, scopes, auth assurance
+      and session. Minimal implementation for #65; full capabilities/scopes matrix deferred to #66.
+      SessionGuard attaches ActorContext to request; @Actor() decorator injects it into controllers.
 
   - id: D-ARCH-240
     source: CPY-BASE-13
@@ -1221,8 +1310,8 @@ requirements:
     epics: [EP-14-004]
     vertical_slices: []
     implementation:
-      modules: [persistence]
-      issue: "#64, #86"
+      modules: [persistence, access]
+      issue: "#64, #65, #86"
     verification:
       - type: postgresql-integration
         ref: packages/persistence/src/access-identity.integration.test.ts
@@ -1232,19 +1321,22 @@ requirements:
         ref: packages/persistence/src/membership-mutations.integration.test.ts
       - type: unit-test
         ref: packages/persistence/src/membership-mutations.unit.test.ts
+      - type: unit-test
+        ref: packages/access/src/session-service.test.ts
     status: IMPLEMENTED_UNVERIFIED
     notes: >
       Membership status enum (INVITED, ACTIVE, SUSPENDED, DEACTIVATED) persisted with PostgreSQL
-      constraint. Integration tests verify enum acceptance, default to INVITED, and reject invalid
+      constraint (#64). Integration tests verify enum acceptance, default to INVITED, and reject invalid
       values. #86 implements lifecycle state transition Commands: complete transition matrix
       (INVITED→ACTIVE, ACTIVE→SUSPENDED/DEACTIVATED, explicit reactivateMembership for
       SUSPENDED→ACTIVE, explicit reinviteMembership for DEACTIVATED→INVITED), last ACTIVE ADMIN
       (G3-4) with workspace-level locking, INVITED SELLER allowed, ACTIVE SELLER requires
       association (G3-3 fail-closed port). membership-mutations.integration.test.ts executes in the
       PostgreSQL 18 persistence harness and membership-mutations.unit.test.ts provides deterministic
-      unit coverage.
-      ActorContext/capabilities runtime (#66) consumes current Membership state. Persistence and
-      mutation logic complete; WorkOS/session/RLS remain continuation scope.
+      unit coverage. SessionService enforces ACTIVE status at session creation and validation;
+      INVITED/SUSPENDED/DEACTIVATED fail closed (#65). ActorContext/capabilities runtime (#66)
+      consumes current Membership state. Persistence and mutation logic complete; WorkOS/session/RLS
+      remain continuation scope.
 
   - id: D-ARCH-349
     source: CPY-BASE-13
