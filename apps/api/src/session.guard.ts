@@ -6,7 +6,7 @@
 
 import {
   Injectable,
-  CanActivate,
+  type CanActivate,
   type ExecutionContext,
   UnauthorizedException,
   type NestInterceptor,

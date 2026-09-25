@@ -79,6 +79,14 @@ export {
   tenantLeadingIndex,
   tenantOwnedForeignKey,
   tenantOwnedPrimaryKey,
+  // Access identity schema tables (#65)
+  accessSchema,
+  membership,
+  membershipRoleEnum,
+  membershipStatusEnum,
+  session,
+  user,
+  workspace,
   type LogicalSchemaName,
   type PlatformSchemaName,
 } from "./schema/index.js";

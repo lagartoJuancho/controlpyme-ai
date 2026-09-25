@@ -13,10 +13,8 @@ import { OBSERVABILITY_RUNTIME, RUNTIME_CONFIG } from "./tokens.js";
 export class AppModule {
   static register(config: RuntimeConfig, observability: ObservabilityRuntime): DynamicModule {
     // Database connection for SessionService
-    // For #65: use TEST_DATABASE_URL if postgres config not available
-    const dbUrl = config.postgres
-      ? `postgresql://${config.postgres.user}:${config.postgres.password.value}@${config.postgres.host}:${config.postgres.port}/${config.postgres.database}`
-      : process.env.TEST_DATABASE_URL || "postgresql://test:test@localhost:5432/test";
+    // For #65: use TEST_DATABASE_URL (SecretReference retrieval not implemented)
+    const dbUrl = process.env.TEST_DATABASE_URL || "postgresql://test:test@localhost:5432/test";
 
     const pool = new pg.Pool({ connectionString: dbUrl });
     const db = drizzle(pool);
