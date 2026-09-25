@@ -198,4 +198,186 @@ describe("TenantDbContext validation (unit)", () => {
       expect(pool.connect).toHaveBeenCalled();
     });
   });
+
+  describe("Transaction execution with mocked behavior", () => {
+    it("executes complete transaction lifecycle without actor", async () => {
+      const pool = createMockPool();
+      const mockClient = {
+        query: vi.fn().mockResolvedValue({ rows: [{ transaction_isolation: "read committed" }] }),
+        release: vi.fn(),
+      };
+      (pool.connect as ReturnType<typeof vi.fn>).mockResolvedValue(
+        mockClient as unknown as pg.PoolClient,
+      );
+
+      const context: TenantContext = { workspaceId: "workspace-123" };
+      const userFn = vi.fn().mockResolvedValue("user-result");
+
+      const result = await withTenantDbContext(pool, { tenantContext: context }, userFn);
+
+      expect(result).toBe("user-result");
+      expect(pool.connect).toHaveBeenCalled();
+      expect(mockClient.query).toHaveBeenCalledWith("BEGIN ISOLATION LEVEL READ COMMITTED");
+      expect(mockClient.query).toHaveBeenCalledWith("SHOW transaction_isolation");
+      expect(mockClient.query).toHaveBeenCalledWith("SET LOCAL app.workspace_id = $1", [
+        "workspace-123",
+      ]);
+      expect(mockClient.query).toHaveBeenCalledWith("COMMIT");
+      expect(userFn).toHaveBeenCalledWith(mockClient);
+      expect(mockClient.release).toHaveBeenCalled();
+    });
+
+    it("executes complete transaction lifecycle with actor", async () => {
+      const pool = createMockPool();
+      const mockClient = {
+        query: vi.fn().mockResolvedValue({ rows: [{ transaction_isolation: "read committed" }] }),
+        release: vi.fn(),
+      };
+      (pool.connect as ReturnType<typeof vi.fn>).mockResolvedValue(
+        mockClient as unknown as pg.PoolClient,
+      );
+
+      const context: TenantContext = {
+        workspaceId: "workspace-456",
+        actorId: "user-789",
+      };
+      const userFn = vi.fn().mockResolvedValue("user-result");
+
+      const result = await withTenantDbContext(pool, { tenantContext: context }, userFn);
+
+      expect(result).toBe("user-result");
+      expect(mockClient.query).toHaveBeenCalledWith("SET LOCAL app.workspace_id = $1", [
+        "workspace-456",
+      ]);
+      expect(mockClient.query).toHaveBeenCalledWith("SET LOCAL app.actor_id = $1", ["user-789"]);
+      expect(mockClient.query).toHaveBeenCalledWith("COMMIT");
+      expect(mockClient.release).toHaveBeenCalled();
+    });
+
+    it("sets transaction to read-only when requested", async () => {
+      const pool = createMockPool();
+      const mockClient = {
+        query: vi.fn().mockResolvedValue({ rows: [{ transaction_isolation: "read committed" }] }),
+        release: vi.fn(),
+      };
+      (pool.connect as ReturnType<typeof vi.fn>).mockResolvedValue(
+        mockClient as unknown as pg.PoolClient,
+      );
+
+      const context: TenantContext = { workspaceId: "workspace-readonly" };
+      const userFn = vi.fn().mockResolvedValue("result");
+
+      await withTenantDbContext(pool, { tenantContext: context, readOnly: true }, userFn);
+
+      expect(mockClient.query).toHaveBeenCalledWith("SET TRANSACTION READ ONLY");
+      expect(mockClient.query).toHaveBeenCalledWith("COMMIT");
+    });
+
+    it("does not set read-only when readOnly is false", async () => {
+      const pool = createMockPool();
+      const mockClient = {
+        query: vi.fn().mockResolvedValue({ rows: [{ transaction_isolation: "read committed" }] }),
+        release: vi.fn(),
+      };
+      (pool.connect as ReturnType<typeof vi.fn>).mockResolvedValue(
+        mockClient as unknown as pg.PoolClient,
+      );
+
+      const context: TenantContext = { workspaceId: "workspace-rw" };
+      const userFn = vi.fn().mockResolvedValue("result");
+
+      await withTenantDbContext(pool, { tenantContext: context, readOnly: false }, userFn);
+
+      const readOnlyCalls = mockClient.query.mock.calls.filter((call) =>
+        call[0]?.includes("READ ONLY"),
+      );
+      expect(readOnlyCalls).toHaveLength(0);
+    });
+
+    it("rolls back transaction on user function error", async () => {
+      const pool = createMockPool();
+      const mockClient = {
+        query: vi.fn().mockResolvedValue({ rows: [{ transaction_isolation: "read committed" }] }),
+        release: vi.fn(),
+      };
+      (pool.connect as ReturnType<typeof vi.fn>).mockResolvedValue(
+        mockClient as unknown as pg.PoolClient,
+      );
+
+      const context: TenantContext = { workspaceId: "workspace-error" };
+      const userError = new Error("user function error");
+      const userFn = vi.fn().mockRejectedValue(userError);
+
+      await expect(withTenantDbContext(pool, { tenantContext: context }, userFn)).rejects.toThrow(
+        "user function error",
+      );
+
+      expect(mockClient.query).toHaveBeenCalledWith("ROLLBACK");
+      expect(mockClient.release).toHaveBeenCalled();
+    });
+
+    it("releases connection even when rollback fails", async () => {
+      const pool = createMockPool();
+      const rollbackError = new Error("rollback failed");
+      const mockClient = {
+        query: vi.fn().mockImplementation((sql: string) => {
+          if (sql === "ROLLBACK") {
+            return Promise.reject(rollbackError);
+          }
+          return Promise.resolve({ rows: [{ transaction_isolation: "read committed" }] });
+        }),
+        release: vi.fn(),
+      };
+      (pool.connect as ReturnType<typeof vi.fn>).mockResolvedValue(
+        mockClient as unknown as pg.PoolClient,
+      );
+
+      const context: TenantContext = { workspaceId: "workspace-rollback-fail" };
+      const userError = new Error("original error");
+      const userFn = vi.fn().mockRejectedValue(userError);
+
+      await expect(withTenantDbContext(pool, { tenantContext: context }, userFn)).rejects.toThrow(
+        "original error",
+      );
+
+      expect(mockClient.query).toHaveBeenCalledWith("ROLLBACK");
+      expect(mockClient.release).toHaveBeenCalled();
+    });
+
+    it("releases connection on success", async () => {
+      const pool = createMockPool();
+      const mockClient = {
+        query: vi.fn().mockResolvedValue({ rows: [{ transaction_isolation: "read committed" }] }),
+        release: vi.fn(),
+      };
+      (pool.connect as ReturnType<typeof vi.fn>).mockResolvedValue(
+        mockClient as unknown as pg.PoolClient,
+      );
+
+      const context: TenantContext = { workspaceId: "workspace-release" };
+      await withTenantDbContext(pool, { tenantContext: context }, async () => "result");
+
+      expect(mockClient.release).toHaveBeenCalledTimes(1);
+    });
+
+    it("releases connection on error", async () => {
+      const pool = createMockPool();
+      const mockClient = {
+        query: vi.fn().mockResolvedValue({ rows: [{ transaction_isolation: "read committed" }] }),
+        release: vi.fn(),
+      };
+      (pool.connect as ReturnType<typeof vi.fn>).mockResolvedValue(
+        mockClient as unknown as pg.PoolClient,
+      );
+
+      const context: TenantContext = { workspaceId: "workspace-release-error" };
+      await expect(
+        withTenantDbContext(pool, { tenantContext: context }, async () => {
+          throw new Error("test error");
+        }),
+      ).rejects.toThrow("test error");
+
+      expect(mockClient.release).toHaveBeenCalledTimes(1);
+    });
+  });
 });
