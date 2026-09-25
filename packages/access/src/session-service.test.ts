@@ -11,7 +11,8 @@ import { membership, session, user, workspace } from "@controlpyme/persistence";
 import { SessionService } from "./session-service.js";
 import type { CreateSessionParams } from "./types.js";
 
-const TEST_DATABASE_URL = process.env.TEST_DATABASE_URL || "postgresql://test:test@localhost:5432/test";
+const TEST_DATABASE_URL =
+  process.env.TEST_DATABASE_URL || "postgresql://test:test@localhost:5432/test";
 
 describe("SessionService", () => {
   let db: NodePgDatabase<any>;

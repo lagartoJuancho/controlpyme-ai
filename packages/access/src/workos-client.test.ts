@@ -42,7 +42,9 @@ describe("FakeWorkOSClient", () => {
         organizationId: "org_123",
       });
 
-      await expect(client.verifyAuthCode("test-code")).rejects.toThrow("WorkOS provider unavailable");
+      await expect(client.verifyAuthCode("test-code")).rejects.toThrow(
+        "WorkOS provider unavailable",
+      );
     });
   });
 

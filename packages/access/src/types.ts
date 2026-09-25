@@ -42,8 +42,7 @@ export interface CreateSessionParams {
  * Session validation result.
  */
 export type SessionValidationResult =
-  | { valid: true; context: ActorContext }
-  | { valid: false; reason: SessionInvalidReason };
+  { valid: true; context: ActorContext } | { valid: false; reason: SessionInvalidReason };
 
 /**
  * Reasons why a session might be invalid (D-ARCH-251, D-ARCH-272).

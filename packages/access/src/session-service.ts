@@ -40,7 +40,9 @@ export class SessionService {
     const mbr = await this.db
       .select()
       .from(membership)
-      .where(and(eq(membership.userId, params.userId), eq(membership.workspaceId, params.workspaceId)))
+      .where(
+        and(eq(membership.userId, params.userId), eq(membership.workspaceId, params.workspaceId)),
+      )
       .limit(1)
       .then((rows) => rows[0]);
 
@@ -142,10 +144,7 @@ export class SessionService {
     }
 
     // Update last activity (refresh idle timeout)
-    await this.db
-      .update(session)
-      .set({ lastActivityAt: now })
-      .where(eq(session.id, sess.id));
+    await this.db.update(session).set({ lastActivityAt: now }).where(eq(session.id, sess.id));
 
     // Build ActorContext
     const context: ActorContext = {
@@ -168,10 +167,7 @@ export class SessionService {
     const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
     const now = new Date();
 
-    await this.db
-      .update(session)
-      .set({ revokedAt: now })
-      .where(eq(session.tokenHash, tokenHash));
+    await this.db.update(session).set({ revokedAt: now }).where(eq(session.tokenHash, tokenHash));
   }
 
   /**
@@ -192,9 +188,7 @@ export class SessionService {
   async cleanupExpiredSessions(): Promise<number> {
     const now = new Date();
 
-    const result = await this.db
-      .delete(session)
-      .where(lte(session.expiresAt, now));
+    const result = await this.db.delete(session).where(lte(session.expiresAt, now));
 
     return result.rowCount || 0;
   }
