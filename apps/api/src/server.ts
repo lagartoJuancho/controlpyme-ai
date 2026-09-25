@@ -25,11 +25,16 @@ export async function createApiApp(
   config: RuntimeConfig,
   observability: ObservabilityRuntime,
 ): Promise<NestFastifyApplication> {
-  return NestFactory.create<NestFastifyApplication>(
+  const app = await NestFactory.create<NestFastifyApplication>(
     AppModule.register(config, observability),
     new FastifyAdapter({ logger: false }),
     { abortOnError: false, logger: false },
   );
+
+  // Register @fastify/cookie for session cookies
+  await app.register(import("@fastify/cookie"));
+
+  return app;
 }
 
 export async function startApi(env: EnvSource): Promise<ApiRuntime> {

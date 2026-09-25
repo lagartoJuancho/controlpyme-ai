@@ -14,12 +14,17 @@
     "build": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@controlpyme/access": "workspace:*",
     "@controlpyme/config": "workspace:*",
     "@controlpyme/observability": "workspace:*",
+    "@controlpyme/persistence": "workspace:*",
     "@nestjs/common": "catalog:",
     "@nestjs/core": "catalog:",
     "@nestjs/platform-fastify": "catalog:",
+    "@fastify/cookie": "^13.0.0",
+    "drizzle-orm": "^0.40.0",
     "fastify": "catalog:",
+    "pg": "^8.13.1",
     "reflect-metadata": "catalog:",
     "rxjs": "catalog:"
   },
