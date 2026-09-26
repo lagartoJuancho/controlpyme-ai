@@ -47,7 +47,12 @@ export default defineConfig({
       "apps/api/vitest.config.ts",
       "apps/worker/vitest.config.ts",
       "apps/scheduler/vitest.config.ts",
+<<<<<<< HEAD
       "apps/web/vitest.config.ts",
+=======
+      "apps/web/vite.config.ts",
+      "packages/access",
+>>>>>>> 3f7650e (fix: include @controlpyme/access in coverage config)
       "packages/persistence",
       "packages/shared-kernel",
     ],
