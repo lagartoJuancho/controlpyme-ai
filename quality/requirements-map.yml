@@ -1177,15 +1177,15 @@ requirements:
       - type: migration-test
         ref: packages/persistence/src/migration-fresh.integration.test.ts
       - type: postgresql-integration
-        ref: planned/membership-mutations-pg18
+        ref: packages/persistence/src/membership-mutations.integration.test.ts
     status: IMPLEMENTED_UNVERIFIED
     notes: >
       Membership role enum (ADMIN, OPERATOR, SELLER, OWNER) persisted with PostgreSQL constraint.
       Integration tests verify enum acceptance and reject invalid values. #86 implements role
       mutation logic with ACTIVE SELLER association requirement (G3-3) validated via fail-closed
       port (Seller association provided by EP-14-008). Workspace-level locking strategy and
-      explicit lifecycle Commands added per review. membership-mutations.integration.test.ts +
-      membership-mutations.unit.test.ts exist; must execute via persistence harness for coverage.
+      explicit lifecycle Commands added per review. membership-mutations.integration.test.ts executes in the PostgreSQL 18 persistence harness and
+      membership-mutations.unit.test.ts provides deterministic unit coverage.
       Capabilities/scopes runtime resolution and ActorContext remain EP-14-004 continuation (#66).
 
   - id: D-ARCH-252
@@ -1201,7 +1201,7 @@ requirements:
       - type: postgresql-integration
         ref: packages/persistence/src/access-identity.integration.test.ts
       - type: postgresql-integration
-        ref: planned/membership-mutations-pg18
+        ref: packages/persistence/src/membership-mutations.integration.test.ts
     status: IMPLEMENTED_UNVERIFIED
     notes: >
       Transaction-bound monotonic authorization_version advance primitive implemented (G3-7).
@@ -1227,7 +1227,7 @@ requirements:
       - type: migration-test
         ref: packages/persistence/src/migration-fresh.integration.test.ts
       - type: postgresql-integration
-        ref: planned/membership-mutations-pg18
+        ref: packages/persistence/src/membership-mutations.integration.test.ts
       - type: unit-test
         ref: packages/persistence/src/membership-mutations.unit.test.ts
     status: IMPLEMENTED_UNVERIFIED
@@ -1238,8 +1238,8 @@ requirements:
       (INVITED→ACTIVE, ACTIVE→SUSPENDED/DEACTIVATED, explicit reactivateMembership for
       SUSPENDED→ACTIVE, explicit reinviteMembership for DEACTIVATED→INVITED), last ACTIVE ADMIN
       (G3-4) with workspace-level locking, INVITED SELLER allowed, ACTIVE SELLER requires
-      association (G3-3 fail-closed port). membership-mutations.integration.test.ts +
-      membership-mutations.unit.test.ts exist; must execute via persistence harness for coverage.
+      association (G3-3 fail-closed port). membership-mutations.integration.test.ts executes in the PostgreSQL 18 persistence harness and
+      membership-mutations.unit.test.ts provides deterministic unit coverage.
       ActorContext/capabilities runtime (#66) consumes current Membership state. Persistence and
       mutation logic complete; WorkOS/session/RLS remain continuation scope.
 
