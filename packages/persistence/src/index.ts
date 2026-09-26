@@ -99,3 +99,16 @@ export {
   type JournalEntry,
   type MigrationJournal,
 } from "./migration-journal.js";
+export {
+  createStubSellerValidator,
+  reactivateMembership,
+  reinviteMembership,
+  updateMembershipRole,
+  updateMembershipRoleAndStatus,
+  updateMembershipStatus,
+  type MembershipMutationConflict,
+  type MembershipMutationResult,
+  type MembershipRole,
+  type MembershipStatus,
+  type SellerAssociationValidator,
+} from "./membership-mutations.js";

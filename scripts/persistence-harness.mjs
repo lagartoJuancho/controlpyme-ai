@@ -166,6 +166,8 @@ try {
       "src/tenancy.integration.test.ts",
       "src/money.integration.test.ts",
       "src/concurrency.integration.test.ts",
+      "src/access-identity.integration.test.ts",
+      "src/membership-mutations.integration.test.ts",
     ],
     {
       env: {
