@@ -760,7 +760,7 @@ describe("SessionService (unit - no DB)", () => {
     it("handles sessions at exact idle timeout boundary", async () => {
       const now = new Date();
       const idleTimeout = 30 * 60 * 1000; // 30 minutes
-      
+
       // Mock two calls: session lookup, then membership lookup (but should short-circuit at idle check)
       const selectFn = vi
         .fn()
@@ -799,7 +799,7 @@ describe("SessionService (unit - no DB)", () => {
             }),
           }),
         });
-      
+
       mockDb.select = selectFn;
 
       const result = await service.validateSession("valid-token");
