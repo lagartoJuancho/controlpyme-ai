@@ -1,8 +1,12 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, beforeEach } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { ModulePlaceholder } from "./ModulePlaceholder.js";
 
 describe("ModulePlaceholder", () => {
+  beforeEach(() => {
+    document.body.innerHTML = "";
+  });
+
   it("renders the module name", () => {
     render(<ModulePlaceholder moduleName="Test Module" description="Test description" />);
 
