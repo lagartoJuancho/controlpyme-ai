@@ -72,7 +72,9 @@ describe("Membership mutations (unit)", () => {
       );
 
       expect(result.success).toBe(true);
-      expect(result.newAuthorizationVersion).toBe(5);
+      if (result.success) {
+        expect(result.newAuthorizationVersion).toBe(5);
+      }
       // Should not call update query
       expect(mockTxn.query).toHaveBeenCalledTimes(1);
     });
@@ -95,7 +97,9 @@ describe("Membership mutations (unit)", () => {
       );
 
       expect(result.success).toBe(true);
-      expect(result.newAuthorizationVersion).toBe(6);
+      if (result.success) {
+        expect(result.newAuthorizationVersion).toBe(6);
+      }
     });
 
     it("rejects ACTIVE SELLER without association", async () => {
@@ -114,7 +118,9 @@ describe("Membership mutations (unit)", () => {
       );
 
       expect(result.success).toBe(false);
-      expect(result.conflict).toBe("ACTIVE_SELLER_WITHOUT_ASSOCIATION");
+      if (!result.success) {
+        expect(result.conflict).toBe("ACTIVE_SELLER_WITHOUT_ASSOCIATION");
+      }
     });
 
     it("allows INVITED SELLER without association", async () => {
@@ -136,7 +142,9 @@ describe("Membership mutations (unit)", () => {
       );
 
       expect(result.success).toBe(true);
-      expect(result.newAuthorizationVersion).toBe(6);
+      if (result.success) {
+        expect(result.newAuthorizationVersion).toBe(6);
+      }
     });
 
     it("prevents demoting last ACTIVE ADMIN", async () => {
@@ -157,7 +165,9 @@ describe("Membership mutations (unit)", () => {
       );
 
       expect(result.success).toBe(false);
-      expect(result.conflict).toBe("LAST_ACTIVE_ADMIN");
+      if (!result.success) {
+        expect(result.conflict).toBe("LAST_ACTIVE_ADMIN");
+      }
     });
 
     it("allows demoting ADMIN when others exist", async () => {
@@ -180,7 +190,9 @@ describe("Membership mutations (unit)", () => {
       );
 
       expect(result.success).toBe(true);
-      expect(result.newAuthorizationVersion).toBe(6);
+      if (result.success) {
+        expect(result.newAuthorizationVersion).toBe(6);
+      }
     });
 
     it("does not check last ADMIN when promoting to ADMIN", async () => {
@@ -201,7 +213,9 @@ describe("Membership mutations (unit)", () => {
       );
 
       expect(result.success).toBe(true);
-      expect(result.newAuthorizationVersion).toBe(6);
+      if (result.success) {
+        expect(result.newAuthorizationVersion).toBe(6);
+      }
       // Should not query for admin count
       expect(mockTxn.query).toHaveBeenCalledTimes(3);
     });
@@ -231,7 +245,9 @@ describe("Membership mutations (unit)", () => {
       );
 
       expect(result.success).toBe(true);
-      expect(result.newAuthorizationVersion).toBe(5);
+      if (result.success) {
+        expect(result.newAuthorizationVersion).toBe(5);
+      }
     });
 
     it("allows INVITED → ACTIVE", async () => {
@@ -252,7 +268,9 @@ describe("Membership mutations (unit)", () => {
       );
 
       expect(result.success).toBe(true);
-      expect(result.newAuthorizationVersion).toBe(6);
+      if (result.success) {
+        expect(result.newAuthorizationVersion).toBe(6);
+      }
     });
 
     it("allows ACTIVE → SUSPENDED", async () => {
@@ -273,7 +291,9 @@ describe("Membership mutations (unit)", () => {
       );
 
       expect(result.success).toBe(true);
-      expect(result.newAuthorizationVersion).toBe(6);
+      if (result.success) {
+        expect(result.newAuthorizationVersion).toBe(6);
+      }
     });
 
     it("allows ACTIVE → DEACTIVATED", async () => {
@@ -294,7 +314,9 @@ describe("Membership mutations (unit)", () => {
       );
 
       expect(result.success).toBe(true);
-      expect(result.newAuthorizationVersion).toBe(6);
+      if (result.success) {
+        expect(result.newAuthorizationVersion).toBe(6);
+      }
     });
 
     it("allows SUSPENDED → DEACTIVATED", async () => {
@@ -315,7 +337,9 @@ describe("Membership mutations (unit)", () => {
       );
 
       expect(result.success).toBe(true);
-      expect(result.newAuthorizationVersion).toBe(6);
+      if (result.success) {
+        expect(result.newAuthorizationVersion).toBe(6);
+      }
     });
 
     it("rejects SUSPENDED → ACTIVE (requires explicit reactivation)", async () => {
@@ -333,7 +357,9 @@ describe("Membership mutations (unit)", () => {
       );
 
       expect(result.success).toBe(false);
-      expect(result.conflict).toBe("INVALID_TRANSITION");
+      if (!result.success) {
+        expect(result.conflict).toBe("INVALID_TRANSITION");
+      }
     });
 
     it("rejects DEACTIVATED → INVITED (requires explicit reinvitation)", async () => {
@@ -351,7 +377,9 @@ describe("Membership mutations (unit)", () => {
       );
 
       expect(result.success).toBe(false);
-      expect(result.conflict).toBe("INVALID_TRANSITION");
+      if (!result.success) {
+        expect(result.conflict).toBe("INVALID_TRANSITION");
+      }
     });
 
     it("rejects DEACTIVATED → ACTIVE", async () => {
@@ -369,7 +397,9 @@ describe("Membership mutations (unit)", () => {
       );
 
       expect(result.success).toBe(false);
-      expect(result.conflict).toBe("INVALID_TRANSITION");
+      if (!result.success) {
+        expect(result.conflict).toBe("INVALID_TRANSITION");
+      }
     });
 
     it("rejects DEACTIVATED → SUSPENDED", async () => {
@@ -387,7 +417,9 @@ describe("Membership mutations (unit)", () => {
       );
 
       expect(result.success).toBe(false);
-      expect(result.conflict).toBe("INVALID_TRANSITION");
+      if (!result.success) {
+        expect(result.conflict).toBe("INVALID_TRANSITION");
+      }
     });
 
     it("rejects INVITED → SUSPENDED", async () => {
@@ -405,7 +437,9 @@ describe("Membership mutations (unit)", () => {
       );
 
       expect(result.success).toBe(false);
-      expect(result.conflict).toBe("INVALID_TRANSITION");
+      if (!result.success) {
+        expect(result.conflict).toBe("INVALID_TRANSITION");
+      }
     });
 
     it("rejects INVITED → DEACTIVATED", async () => {
@@ -423,7 +457,9 @@ describe("Membership mutations (unit)", () => {
       );
 
       expect(result.success).toBe(false);
-      expect(result.conflict).toBe("INVALID_TRANSITION");
+      if (!result.success) {
+        expect(result.conflict).toBe("INVALID_TRANSITION");
+      }
     });
 
     it("rejects ACTIVE SELLER without association when transitioning to ACTIVE", async () => {
@@ -442,7 +478,9 @@ describe("Membership mutations (unit)", () => {
       );
 
       expect(result.success).toBe(false);
-      expect(result.conflict).toBe("ACTIVE_SELLER_WITHOUT_ASSOCIATION");
+      if (!result.success) {
+        expect(result.conflict).toBe("ACTIVE_SELLER_WITHOUT_ASSOCIATION");
+      }
     });
 
     it("prevents suspending last ACTIVE ADMIN", async () => {
@@ -463,7 +501,9 @@ describe("Membership mutations (unit)", () => {
       );
 
       expect(result.success).toBe(false);
-      expect(result.conflict).toBe("LAST_ACTIVE_ADMIN");
+      if (!result.success) {
+        expect(result.conflict).toBe("LAST_ACTIVE_ADMIN");
+      }
     });
 
     it("prevents deactivating last ACTIVE ADMIN", async () => {
@@ -484,7 +524,9 @@ describe("Membership mutations (unit)", () => {
       );
 
       expect(result.success).toBe(false);
-      expect(result.conflict).toBe("LAST_ACTIVE_ADMIN");
+      if (!result.success) {
+        expect(result.conflict).toBe("LAST_ACTIVE_ADMIN");
+      }
     });
   });
 
@@ -520,7 +562,9 @@ describe("Membership mutations (unit)", () => {
       );
 
       expect(result.success).toBe(true);
-      expect(result.newAuthorizationVersion).toBe(5);
+      if (result.success) {
+        expect(result.newAuthorizationVersion).toBe(5);
+      }
     });
 
     it("succeeds for combined role and status change with single version increment", async () => {
@@ -542,7 +586,9 @@ describe("Membership mutations (unit)", () => {
       );
 
       expect(result.success).toBe(true);
-      expect(result.newAuthorizationVersion).toBe(6);
+      if (result.success) {
+        expect(result.newAuthorizationVersion).toBe(6);
+      }
       // Version should only increment once despite two changes
       expect(mockTxn.query).toHaveBeenCalledTimes(3);
     });
@@ -563,7 +609,9 @@ describe("Membership mutations (unit)", () => {
       );
 
       expect(result.success).toBe(false);
-      expect(result.conflict).toBe("INVALID_TRANSITION");
+      if (!result.success) {
+        expect(result.conflict).toBe("INVALID_TRANSITION");
+      }
     });
   });
 
@@ -588,7 +636,9 @@ describe("Membership mutations (unit)", () => {
       const result = await reactivateMembership(mockTxn, mockValidator, workspaceId, userId);
 
       expect(result.success).toBe(true);
-      expect(result.newAuthorizationVersion).toBe(6);
+      if (result.success) {
+        expect(result.newAuthorizationVersion).toBe(6);
+      }
     });
 
     it("rejects when not SUSPENDED", async () => {
@@ -600,7 +650,9 @@ describe("Membership mutations (unit)", () => {
       const result = await reactivateMembership(mockTxn, mockValidator, workspaceId, userId);
 
       expect(result.success).toBe(false);
-      expect(result.conflict).toBe("INVALID_TRANSITION");
+      if (!result.success) {
+        expect(result.conflict).toBe("INVALID_TRANSITION");
+      }
     });
 
     it("rejects SUSPENDED SELLER without association", async () => {
@@ -613,7 +665,9 @@ describe("Membership mutations (unit)", () => {
       const result = await reactivateMembership(mockTxn, mockValidator, workspaceId, userId);
 
       expect(result.success).toBe(false);
-      expect(result.conflict).toBe("ACTIVE_SELLER_WITHOUT_ASSOCIATION");
+      if (!result.success) {
+        expect(result.conflict).toBe("ACTIVE_SELLER_WITHOUT_ASSOCIATION");
+      }
     });
   });
 
@@ -621,7 +675,7 @@ describe("Membership mutations (unit)", () => {
     it("throws when membership not found", async () => {
       vi.mocked(mockTxn.query).mockResolvedValueOnce({ rows: [], rowCount: 0 } as any);
 
-      await expect(reinviteMembership(mockTxn, mockValidator, workspaceId, userId)).rejects.toThrow(
+      await expect(reinviteMembership(mockTxn, workspaceId, userId)).rejects.toThrow(
         /Membership not found/,
       );
     });
@@ -635,10 +689,12 @@ describe("Membership mutations (unit)", () => {
         .mockResolvedValueOnce({ rows: [{ authorization_version: 6 }] } as any)
         .mockResolvedValueOnce({} as any);
 
-      const result = await reinviteMembership(mockTxn, mockValidator, workspaceId, userId);
+      const result = await reinviteMembership(mockTxn, workspaceId, userId);
 
       expect(result.success).toBe(true);
-      expect(result.newAuthorizationVersion).toBe(6);
+      if (result.success) {
+        expect(result.newAuthorizationVersion).toBe(6);
+      }
     });
 
     it("rejects when not DEACTIVATED", async () => {
@@ -647,10 +703,12 @@ describe("Membership mutations (unit)", () => {
         rowCount: 1,
       } as any);
 
-      const result = await reinviteMembership(mockTxn, mockValidator, workspaceId, userId);
+      const result = await reinviteMembership(mockTxn, workspaceId, userId);
 
       expect(result.success).toBe(false);
-      expect(result.conflict).toBe("INVALID_TRANSITION");
+      if (!result.success) {
+        expect(result.conflict).toBe("INVALID_TRANSITION");
+      }
     });
   });
 
