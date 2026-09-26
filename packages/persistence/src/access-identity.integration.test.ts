@@ -31,28 +31,36 @@ import { accessSchema, membership, user, workspace } from "./schema/access-ident
 const runIntegration = process.env.PERSISTENCE_INTEGRATION === "1";
 
 /**
- * Helper to match PostgreSQL errors within Drizzle-wrapped errors.
+ * Helper to assert PostgreSQL errors within Drizzle-wrapped errors.
  * Drizzle wraps DB errors with "Failed query: ..." but the original
  * PostgreSQL error is in the cause chain or message.
  */
-function expectPostgresError(pattern: RegExp) {
-  return {
-    test: (error: unknown): boolean => {
-      if (!(error instanceof Error)) return false;
+async function expectPostgresError(promise: Promise<unknown>, pattern: RegExp) {
+  try {
+    await promise;
+    throw new Error("Expected query to fail but it succeeded");
+  } catch (error) {
+    if (!(error instanceof Error)) {
+      throw new Error(`Expected Error instance but got ${typeof error}`);
+    }
 
-      // Check direct message
-      if (pattern.test(error.message)) return true;
+    // Check direct message
+    if (pattern.test(error.message)) {
+      return;
+    }
 
-      // Check cause chain
-      let current: Error | undefined = error;
-      while (current) {
-        if (pattern.test(current.message)) return true;
-        current = (current as any).cause;
+    // Check cause chain
+    let current: Error | undefined = error;
+    while (current) {
+      if (pattern.test(current.message)) {
+        return;
       }
+      current = (current as any).cause;
+    }
 
-      return false;
-    },
-  };
+    // If we reach here, pattern was not found
+    throw new Error(`Expected error message to match ${pattern} but got: ${error.message}`);
+  }
 }
 
 describe.runIf(runIntegration)("Access identity model (EP-14-004 / #64)", () => {
@@ -93,13 +101,14 @@ describe.runIf(runIntegration)("Access identity model (EP-14-004 / #64)", () => 
       });
 
       // Attempt to insert duplicate workos_organization_id should fail
-      await expect(
+      await expectPostgresError(
         client.db.insert(workspace).values({
           id: workspaceId2,
           name: "Test Workspace 2",
           workosOrganizationId: orgId,
         }),
-      ).rejects.toThrow(expectPostgresError(/duplicate key value violates unique constraint/));
+        /duplicate key value violates unique constraint/,
+      );
     });
 
     it("stores workspace metadata correctly", async () => {
@@ -145,14 +154,15 @@ describe.runIf(runIntegration)("Access identity model (EP-14-004 / #64)", () => 
       });
 
       // Attempt to insert duplicate workos_user_id should fail
-      await expect(
+      await expectPostgresError(
         client.db.insert(user).values({
           id: userId2,
           workosUserId,
           email: "user2@test.com",
           name: "User 2",
         }),
-      ).rejects.toThrow(expectPostgresError(/duplicate key value violates unique constraint/));
+        /duplicate key value violates unique constraint/,
+      );
     });
 
     it("allows optional name", async () => {
@@ -246,14 +256,15 @@ describe.runIf(runIntegration)("Access identity model (EP-14-004 / #64)", () => 
       });
 
       // Attempt to insert duplicate (workspace_id, user_id) should fail
-      await expect(
+      await expectPostgresError(
         client.db.insert(membership).values({
           workspaceId: workspaceId1,
           userId,
           role: "OWNER",
           status: "ACTIVE",
         }),
-      ).rejects.toThrow(expectPostgresError(/duplicate key value violates unique constraint/));
+        /duplicate key value violates unique constraint/,
+      );
     });
 
     it("enforces valid role enum values (D-ARCH-244)", async () => {
@@ -288,12 +299,13 @@ describe.runIf(runIntegration)("Access identity model (EP-14-004 / #64)", () => 
         workosOrganizationId: "org_invalid_role",
       });
 
-      await expect(
+      await expectPostgresError(
         client.db.execute(sql`
           INSERT INTO ${accessSchema}.membership (workspace_id, user_id, role, status, authorization_version)
           VALUES (${invalidWorkspaceId}, ${userId}, 'INVALID_ROLE', 'ACTIVE', 1)
         `),
-      ).rejects.toThrow(expectPostgresError(/invalid input value for enum/));
+        /invalid input value for enum/,
+      );
     });
 
     it("enforces valid status enum values (D-ARCH-272)", async () => {
@@ -326,12 +338,13 @@ describe.runIf(runIntegration)("Access identity model (EP-14-004 / #64)", () => 
         workosOrganizationId: "org_invalid_status",
       });
 
-      await expect(
+      await expectPostgresError(
         client.db.execute(sql`
           INSERT INTO ${accessSchema}.membership (workspace_id, user_id, role, status, authorization_version)
           VALUES (${invalidWorkspaceId}, ${userId}, 'ADMIN', 'INVALID_STATUS', 1)
         `),
-      ).rejects.toThrow(expectPostgresError(/invalid input value for enum/));
+        /invalid input value for enum/,
+      );
     });
 
     it("defaults status to INVITED (D-ARCH-272)", async () => {
@@ -605,14 +618,15 @@ describe.runIf(runIntegration)("Access identity model (EP-14-004 / #64)", () => 
       });
 
       // FK constraint should prevent orphaned membership
-      await expect(
+      await expectPostgresError(
         client.db.insert(membership).values({
           workspaceId: nonExistentWorkspaceId,
           userId,
           role: "ADMIN",
           status: "ACTIVE",
         }),
-      ).rejects.toThrow(expectPostgresError(/violates foreign key constraint/));
+        /violates foreign key constraint/,
+      );
     });
 
     it("prevents orphaned memberships with non-existent user_id", async () => {
@@ -626,14 +640,15 @@ describe.runIf(runIntegration)("Access identity model (EP-14-004 / #64)", () => 
       });
 
       // FK constraint should prevent orphaned membership
-      await expect(
+      await expectPostgresError(
         client.db.insert(membership).values({
           workspaceId,
           userId: nonExistentUserId,
           role: "ADMIN",
           status: "ACTIVE",
         }),
-      ).rejects.toThrow(expectPostgresError(/violates foreign key constraint/));
+        /violates foreign key constraint/,
+      );
     });
   });
 });
