@@ -1184,8 +1184,9 @@ requirements:
       Integration tests verify enum acceptance and reject invalid values. #86 implements role
       mutation logic with ACTIVE SELLER association requirement (G3-3) validated via fail-closed
       port (Seller association provided by EP-14-008). Workspace-level locking strategy and
-      explicit lifecycle Commands added per review. membership-mutations.integration.test.ts executes in the PostgreSQL 18 persistence harness and
-      membership-mutations.unit.test.ts provides deterministic unit coverage.
+      explicit lifecycle Commands added per review. membership-mutations.integration.test.ts
+      executes in the PostgreSQL 18 persistence harness and membership-mutations.unit.test.ts
+      provides deterministic unit coverage.
       Capabilities/scopes runtime resolution and ActorContext remain EP-14-004 continuation (#66).
 
   - id: D-ARCH-252
@@ -1208,8 +1209,9 @@ requirements:
       MUST be called within existing PostgreSQL transaction to guarantee same-transaction
       participation with role/status mutation. #86 implements mutation Commands that increment
       authorization_version exactly once per material change in same transaction; no-op preserves
-      version. membership-mutations.integration.test.ts + membership-mutations.unit.test.ts exist;
-      must execute via persistence harness for coverage. Session runtime, ActorContext invalidation
+      version. membership-mutations.integration.test.ts executes in the PostgreSQL 18 persistence
+      harness and membership-mutations.unit.test.ts provides deterministic unit coverage. Session
+      runtime, ActorContext invalidation
       workflow, and WorkOS session synchronization remain EP-14-004 continuation scope.
 
   - id: D-ARCH-272
