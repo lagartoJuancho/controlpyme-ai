@@ -1211,8 +1211,8 @@ requirements:
       authorization_version exactly once per material change in same transaction; no-op preserves
       version. membership-mutations.integration.test.ts executes in the PostgreSQL 18 persistence
       harness and membership-mutations.unit.test.ts provides deterministic unit coverage. Session
-      runtime, ActorContext invalidation
-      workflow, and WorkOS session synchronization remain EP-14-004 continuation scope.
+      runtime, ActorContext invalidation workflow, and WorkOS session synchronization remain EP-14-004
+      continuation scope.
 
   - id: D-ARCH-272
     source: CPY-BASE-13
@@ -1240,8 +1240,9 @@ requirements:
       (INVITED→ACTIVE, ACTIVE→SUSPENDED/DEACTIVATED, explicit reactivateMembership for
       SUSPENDED→ACTIVE, explicit reinviteMembership for DEACTIVATED→INVITED), last ACTIVE ADMIN
       (G3-4) with workspace-level locking, INVITED SELLER allowed, ACTIVE SELLER requires
-      association (G3-3 fail-closed port). membership-mutations.integration.test.ts executes in the PostgreSQL 18 persistence harness and
-      membership-mutations.unit.test.ts provides deterministic unit coverage.
+      association (G3-3 fail-closed port). membership-mutations.integration.test.ts executes in the
+      PostgreSQL 18 persistence harness and membership-mutations.unit.test.ts provides deterministic
+      unit coverage.
       ActorContext/capabilities runtime (#66) consumes current Membership state. Persistence and
       mutation logic complete; WorkOS/session/RLS remain continuation scope.
 
