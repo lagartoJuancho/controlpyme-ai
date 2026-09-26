@@ -101,6 +101,8 @@ export {
 } from "./migration-journal.js";
 export {
   createStubSellerValidator,
+  reactivateMembership,
+  reinviteMembership,
   updateMembershipRole,
   updateMembershipRoleAndStatus,
   updateMembershipStatus,

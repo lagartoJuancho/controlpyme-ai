@@ -28,6 +28,8 @@ import { withTransactionClient } from "./locking/transaction.js";
 import { membership, user, workspace } from "./schema/access-identity.js";
 import {
   createStubSellerValidator,
+  reactivateMembership,
+  reinviteMembership,
   updateMembershipRole,
   updateMembershipRoleAndStatus,
   updateMembershipStatus,
@@ -363,11 +365,11 @@ describe.runIf(runIntegration)("Membership mutations (EP-14-004 / #86)", () => {
         expect(row[0]?.status).toBe("DEACTIVATED");
       });
 
-      it("SUSPENDED → ACTIVE allowed (explicit reactivation)", async () => {
+      it("SUSPENDED → ACTIVE via explicit reactivateMembership", async () => {
         const { workspaceId, userId } = await setupTestMembership("OPERATOR", "SUSPENDED");
 
         const result = await withTransactionClient(client.pool, async (txn) => {
-          return updateMembershipStatus(txn, stubValidator, workspaceId, userId, "ACTIVE");
+          return reactivateMembership(txn, stubValidator, workspaceId, userId);
         });
 
         expect(result.success).toBe(true);
@@ -376,6 +378,19 @@ describe.runIf(runIntegration)("Membership mutations (EP-14-004 / #86)", () => {
           .from(membership)
           .where(sql`${membership.workspaceId} = ${workspaceId}`);
         expect(row[0]?.status).toBe("ACTIVE");
+      });
+
+      it("SUSPENDED → ACTIVE rejected by generic updateMembershipStatus", async () => {
+        const { workspaceId, userId } = await setupTestMembership("OPERATOR", "SUSPENDED");
+
+        const result = await withTransactionClient(client.pool, async (txn) => {
+          return updateMembershipStatus(txn, stubValidator, workspaceId, userId, "ACTIVE");
+        });
+
+        expect(result.success).toBe(false);
+        if (!result.success) {
+          expect(result.conflict).toBe("INVALID_TRANSITION");
+        }
       });
 
       it("SUSPENDED → DEACTIVATED allowed", async () => {
@@ -419,11 +434,11 @@ describe.runIf(runIntegration)("Membership mutations (EP-14-004 / #86)", () => {
         }
       });
 
-      it("DEACTIVATED → INVITED allowed (controlled return path)", async () => {
+      it("DEACTIVATED → INVITED via explicit reinviteMembership", async () => {
         const { workspaceId, userId } = await setupTestMembership("OPERATOR", "DEACTIVATED");
 
         const result = await withTransactionClient(client.pool, async (txn) => {
-          return updateMembershipStatus(txn, stubValidator, workspaceId, userId, "INVITED");
+          return reinviteMembership(txn, workspaceId, userId);
         });
 
         expect(result.success).toBe(true);
@@ -434,7 +449,20 @@ describe.runIf(runIntegration)("Membership mutations (EP-14-004 / #86)", () => {
         expect(row[0]?.status).toBe("INVITED");
       });
 
-      it("Any status → INVITED allowed", async () => {
+      it("DEACTIVATED → INVITED rejected by generic updateMembershipStatus", async () => {
+        const { workspaceId, userId } = await setupTestMembership("OPERATOR", "DEACTIVATED");
+
+        const result = await withTransactionClient(client.pool, async (txn) => {
+          return updateMembershipStatus(txn, stubValidator, workspaceId, userId, "INVITED");
+        });
+
+        expect(result.success).toBe(false);
+        if (!result.success) {
+          expect(result.conflict).toBe("INVALID_TRANSITION");
+        }
+      });
+
+      it("ACTIVE/SUSPENDED → INVITED allowed via generic update", async () => {
         for (const fromStatus of ["ACTIVE", "SUSPENDED"] as MembershipStatus[]) {
           const { workspaceId, userId } = await setupTestMembership("OPERATOR", fromStatus);
 
@@ -686,6 +714,91 @@ describe.runIf(runIntegration)("Membership mutations (EP-14-004 / #86)", () => {
         .where(sql`${membership.workspaceId} = ${workspaceId}`);
       expect(row[0]?.role).toBe("OPERATOR");
       expect(row[0]?.status).toBe("DEACTIVATED");
+    });
+  });
+
+  describe("Explicit lifecycle Commands", () => {
+    describe("reactivateMembership", () => {
+      it("reactivates SUSPENDED membership", async () => {
+        const { workspaceId, userId } = await setupTestMembership("OPERATOR", "SUSPENDED");
+
+        const result = await withTransactionClient(client.pool, async (txn) => {
+          return reactivateMembership(txn, stubValidator, workspaceId, userId);
+        });
+
+        expect(result.success).toBe(true);
+        if (result.success) {
+          expect(result.newAuthorizationVersion).toBe(2);
+        }
+
+        const row = await client.db
+          .select()
+          .from(membership)
+          .where(sql`${membership.workspaceId} = ${workspaceId}`);
+        expect(row[0]?.status).toBe("ACTIVE");
+        expect(row[0]?.authorizationVersion).toBe(2);
+      });
+
+      it("rejects reactivation from non-SUSPENDED status", async () => {
+        const { workspaceId, userId } = await setupTestMembership("OPERATOR", "ACTIVE");
+
+        const result = await withTransactionClient(client.pool, async (txn) => {
+          return reactivateMembership(txn, stubValidator, workspaceId, userId);
+        });
+
+        expect(result.success).toBe(false);
+        if (!result.success) {
+          expect(result.conflict).toBe("INVALID_TRANSITION");
+        }
+      });
+
+      it("rejects reactivation of SUSPENDED SELLER without association", async () => {
+        const { workspaceId, userId } = await setupTestMembership("SELLER", "SUSPENDED");
+
+        const result = await withTransactionClient(client.pool, async (txn) => {
+          return reactivateMembership(txn, stubValidator, workspaceId, userId);
+        });
+
+        expect(result.success).toBe(false);
+        if (!result.success) {
+          expect(result.conflict).toBe("ACTIVE_SELLER_WITHOUT_ASSOCIATION");
+        }
+      });
+    });
+
+    describe("reinviteMembership", () => {
+      it("reinvites DEACTIVATED membership", async () => {
+        const { workspaceId, userId } = await setupTestMembership("OPERATOR", "DEACTIVATED");
+
+        const result = await withTransactionClient(client.pool, async (txn) => {
+          return reinviteMembership(txn, workspaceId, userId);
+        });
+
+        expect(result.success).toBe(true);
+        if (result.success) {
+          expect(result.newAuthorizationVersion).toBe(2);
+        }
+
+        const row = await client.db
+          .select()
+          .from(membership)
+          .where(sql`${membership.workspaceId} = ${workspaceId}`);
+        expect(row[0]?.status).toBe("INVITED");
+        expect(row[0]?.authorizationVersion).toBe(2);
+      });
+
+      it("rejects reinvitation from non-DEACTIVATED status", async () => {
+        const { workspaceId, userId } = await setupTestMembership("OPERATOR", "ACTIVE");
+
+        const result = await withTransactionClient(client.pool, async (txn) => {
+          return reinviteMembership(txn, workspaceId, userId);
+        });
+
+        expect(result.success).toBe(false);
+        if (!result.success) {
+          expect(result.conflict).toBe("INVALID_TRANSITION");
+        }
+      });
     });
   });
 

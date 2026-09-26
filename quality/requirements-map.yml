@@ -1177,15 +1177,16 @@ requirements:
       - type: migration-test
         ref: packages/persistence/src/migration-fresh.integration.test.ts
       - type: postgresql-integration
-        ref: packages/persistence/src/membership-mutations.integration.test.ts
-    status: COVERED
+        ref: planned/membership-mutations-pg18
+    status: IMPLEMENTED_UNVERIFIED
     notes: >
       Membership role enum (ADMIN, OPERATOR, SELLER, OWNER) persisted with PostgreSQL constraint.
       Integration tests verify enum acceptance and reject invalid values. #86 implements role
       mutation logic with ACTIVE SELLER association requirement (G3-3) validated via fail-closed
-      port (Seller association provided by EP-14-008). Tests verify role updates, last ACTIVE ADMIN
-      protection, and SELLER validation. Capabilities/scopes runtime resolution and ActorContext
-      remain EP-14-004 continuation scope (#66).
+      port (Seller association provided by EP-14-008). Workspace-level locking strategy and
+      explicit lifecycle Commands added per review. membership-mutations.integration.test.ts +
+      membership-mutations.unit.test.ts exist; must execute via persistence harness for coverage.
+      Capabilities/scopes runtime resolution and ActorContext remain EP-14-004 continuation (#66).
 
   - id: D-ARCH-252
     source: CPY-BASE-13
@@ -1200,17 +1201,16 @@ requirements:
       - type: postgresql-integration
         ref: packages/persistence/src/access-identity.integration.test.ts
       - type: postgresql-integration
-        ref: packages/persistence/src/membership-mutations.integration.test.ts
-    status: COVERED
+        ref: planned/membership-mutations-pg18
+    status: IMPLEMENTED_UNVERIFIED
     notes: >
       Transaction-bound monotonic authorization_version advance primitive implemented (G3-7).
       MUST be called within existing PostgreSQL transaction to guarantee same-transaction
       participation with role/status mutation. #86 implements mutation Commands that increment
       authorization_version exactly once per material change in same transaction; no-op preserves
-      version. Integration tests verify monotonic increment, rollback behavior, concurrent
-      transaction atomicity, and same-transaction coordination with role/status changes. Session
-      runtime, ActorContext invalidation workflow, and WorkOS session synchronization remain
-      EP-14-004 continuation scope.
+      version. membership-mutations.integration.test.ts + membership-mutations.unit.test.ts exist;
+      must execute via persistence harness for coverage. Session runtime, ActorContext invalidation
+      workflow, and WorkOS session synchronization remain EP-14-004 continuation scope.
 
   - id: D-ARCH-272
     source: CPY-BASE-13
@@ -1227,18 +1227,21 @@ requirements:
       - type: migration-test
         ref: packages/persistence/src/migration-fresh.integration.test.ts
       - type: postgresql-integration
-        ref: packages/persistence/src/membership-mutations.integration.test.ts
-    status: COVERED
+        ref: planned/membership-mutations-pg18
+      - type: unit-test
+        ref: packages/persistence/src/membership-mutations.unit.test.ts
+    status: IMPLEMENTED_UNVERIFIED
     notes: >
       Membership status enum (INVITED, ACTIVE, SUSPENDED, DEACTIVATED) persisted with PostgreSQL
       constraint. Integration tests verify enum acceptance, default to INVITED, and reject invalid
-      values. #86 implements lifecycle state transition Commands and workflow logic: complete
-      transition matrix (INVITED→ACTIVE, ACTIVE→SUSPENDED/DEACTIVATED, SUSPENDED→ACTIVE explicit
-      reactivation, DEACTIVATED→INVITED controlled return), last ACTIVE ADMIN validation (G3-4)
-      with concurrent-safe FOR UPDATE, INVITED SELLER allowed, ACTIVE SELLER requires association
-      (G3-3 fail-closed port). Tests verify all transitions, rollback behavior, and concurrency
-      protection. ActorContext/capabilities runtime (#66) consumes current Membership state.
-      Persistence and mutation logic complete; WorkOS/session/RLS remain continuation scope.
+      values. #86 implements lifecycle state transition Commands: complete transition matrix
+      (INVITED→ACTIVE, ACTIVE→SUSPENDED/DEACTIVATED, explicit reactivateMembership for
+      SUSPENDED→ACTIVE, explicit reinviteMembership for DEACTIVATED→INVITED), last ACTIVE ADMIN
+      (G3-4) with workspace-level locking, INVITED SELLER allowed, ACTIVE SELLER requires
+      association (G3-3 fail-closed port). membership-mutations.integration.test.ts +
+      membership-mutations.unit.test.ts exist; must execute via persistence harness for coverage.
+      ActorContext/capabilities runtime (#66) consumes current Membership state. Persistence and
+      mutation logic complete; WorkOS/session/RLS remain continuation scope.
 
   - id: D-ARCH-349
     source: CPY-BASE-13
