@@ -30,6 +30,31 @@ import { accessSchema, membership, user, workspace } from "./schema/access-ident
 
 const runIntegration = process.env.PERSISTENCE_INTEGRATION === "1";
 
+/**
+ * Helper to match PostgreSQL errors within Drizzle-wrapped errors.
+ * Drizzle wraps DB errors with "Failed query: ..." but the original
+ * PostgreSQL error is in the cause chain or message.
+ */
+function expectPostgresError(pattern: RegExp) {
+  return {
+    test: (error: unknown): boolean => {
+      if (!(error instanceof Error)) return false;
+
+      // Check direct message
+      if (pattern.test(error.message)) return true;
+
+      // Check cause chain
+      let current: Error | undefined = error;
+      while (current) {
+        if (pattern.test(current.message)) return true;
+        current = (current as any).cause;
+      }
+
+      return false;
+    },
+  };
+}
+
 describe.runIf(runIntegration)("Access identity model (EP-14-004 / #64)", () => {
   let client: PersistenceClient;
 
@@ -74,7 +99,7 @@ describe.runIf(runIntegration)("Access identity model (EP-14-004 / #64)", () => 
           name: "Test Workspace 2",
           workosOrganizationId: orgId,
         }),
-      ).rejects.toThrow(/duplicate key value violates unique constraint/);
+      ).rejects.toThrow(expectPostgresError(/duplicate key value violates unique constraint/));
     });
 
     it("stores workspace metadata correctly", async () => {
@@ -127,7 +152,7 @@ describe.runIf(runIntegration)("Access identity model (EP-14-004 / #64)", () => 
           email: "user2@test.com",
           name: "User 2",
         }),
-      ).rejects.toThrow(/duplicate key value violates unique constraint/);
+      ).rejects.toThrow(expectPostgresError(/duplicate key value violates unique constraint/));
     });
 
     it("allows optional name", async () => {
@@ -228,7 +253,7 @@ describe.runIf(runIntegration)("Access identity model (EP-14-004 / #64)", () => 
           role: "OWNER",
           status: "ACTIVE",
         }),
-      ).rejects.toThrow(/duplicate key value violates unique constraint/);
+      ).rejects.toThrow(expectPostgresError(/duplicate key value violates unique constraint/));
     });
 
     it("enforces valid role enum values (D-ARCH-244)", async () => {
@@ -268,7 +293,7 @@ describe.runIf(runIntegration)("Access identity model (EP-14-004 / #64)", () => 
           INSERT INTO ${accessSchema}.membership (workspace_id, user_id, role, status, authorization_version)
           VALUES (${invalidWorkspaceId}, ${userId}, 'INVALID_ROLE', 'ACTIVE', 1)
         `),
-      ).rejects.toThrow(/invalid input value for enum/);
+      ).rejects.toThrow(expectPostgresError(/invalid input value for enum/));
     });
 
     it("enforces valid status enum values (D-ARCH-272)", async () => {
@@ -306,7 +331,7 @@ describe.runIf(runIntegration)("Access identity model (EP-14-004 / #64)", () => 
           INSERT INTO ${accessSchema}.membership (workspace_id, user_id, role, status, authorization_version)
           VALUES (${invalidWorkspaceId}, ${userId}, 'ADMIN', 'INVALID_STATUS', 1)
         `),
-      ).rejects.toThrow(/invalid input value for enum/);
+      ).rejects.toThrow(expectPostgresError(/invalid input value for enum/));
     });
 
     it("defaults status to INVITED (D-ARCH-272)", async () => {
@@ -587,7 +612,7 @@ describe.runIf(runIntegration)("Access identity model (EP-14-004 / #64)", () => 
           role: "ADMIN",
           status: "ACTIVE",
         }),
-      ).rejects.toThrow(/violates foreign key constraint/);
+      ).rejects.toThrow(expectPostgresError(/violates foreign key constraint/));
     });
 
     it("prevents orphaned memberships with non-existent user_id", async () => {
@@ -608,7 +633,7 @@ describe.runIf(runIntegration)("Access identity model (EP-14-004 / #64)", () => 
           role: "ADMIN",
           status: "ACTIVE",
         }),
-      ).rejects.toThrow(/violates foreign key constraint/);
+      ).rejects.toThrow(expectPostgresError(/violates foreign key constraint/));
     });
   });
 });

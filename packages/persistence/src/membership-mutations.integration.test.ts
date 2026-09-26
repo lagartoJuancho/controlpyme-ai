@@ -881,16 +881,16 @@ describe.runIf(runIntegration)("Membership mutations (EP-14-004 / #86)", () => {
         expect(r1.newAuthorizationVersion).toBe(2);
       }
 
-      // Second mutation: OPERATOR → ADMIN
+      // Second mutation: OPERATOR → OWNER
       const r2 = await withTransactionClient(client.pool, async (txn) => {
-        return updateMembershipRole(txn, stubValidator, workspaceId, userId, "ADMIN");
+        return updateMembershipRole(txn, stubValidator, workspaceId, userId, "OWNER");
       });
       expect(r2.success).toBe(true);
       if (r2.success) {
         expect(r2.newAuthorizationVersion).toBe(3);
       }
 
-      // Third mutation: ACTIVE → SUSPENDED
+      // Third mutation: ACTIVE → SUSPENDED (OWNER can be suspended without last-ADMIN check)
       const r3 = await withTransactionClient(client.pool, async (txn) => {
         return updateMembershipStatus(txn, stubValidator, workspaceId, userId, "SUSPENDED");
       });
