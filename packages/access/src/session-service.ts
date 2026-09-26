@@ -5,7 +5,7 @@
  */
 
 import crypto from "node:crypto";
-import { eq, and, lte, isNull } from "drizzle-orm";
+import { eq, and, lte } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { membership, session, user, workspace } from "@controlpyme/persistence";
 import type {
@@ -93,11 +93,11 @@ export class SessionService {
     const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
     const now = new Date();
 
-    // Find session
+    // Find session (include revoked sessions so we can report correct reason)
     const sess = await this.db
       .select()
       .from(session)
-      .where(and(eq(session.tokenHash, tokenHash), isNull(session.revokedAt)))
+      .where(eq(session.tokenHash, tokenHash))
       .limit(1)
       .then((rows) => rows[0]);
 
@@ -105,7 +105,7 @@ export class SessionService {
       return { valid: false, reason: "not_found" };
     }
 
-    // Check revoked
+    // Check revoked (must be before other checks for correct failure reason)
     if (sess.revokedAt) {
       return { valid: false, reason: "revoked" };
     }
@@ -176,10 +176,7 @@ export class SessionService {
   async revokeAllUserSessions(userId: string): Promise<void> {
     const now = new Date();
 
-    await this.db
-      .update(session)
-      .set({ revokedAt: now })
-      .where(and(eq(session.userId, userId), isNull(session.revokedAt)));
+    await this.db.update(session).set({ revokedAt: now }).where(eq(session.userId, userId));
   }
 
   /**

@@ -782,7 +782,7 @@ describe("SessionService (unit - no DB)", () => {
 
       const result = await service.validateSession("valid-token");
 
-      // At boundary should be valid (strict greater-than check)
+      // At exact idle timeout boundary should be expired
       expect(result.valid).toBe(false);
       if (!result.valid) {
         expect(result.reason).toBe("expired");
@@ -866,6 +866,7 @@ describe("SessionService (unit - no DB)", () => {
 
       const result = await service.validateSession("valid-token");
 
+      // At exact absolute timeout boundary should be expired
       expect(result.valid).toBe(false);
       if (!result.valid) {
         expect(result.reason).toBe("expired");
@@ -1371,7 +1372,7 @@ describe("SessionService (unit - no DB)", () => {
         authTime: new Date(),
       });
 
-      expect(capturedValues.externalSessionId).toBeUndefined();
+      expect(capturedValues.externalSessionId).toBe(null);
     });
   });
 
