@@ -29,6 +29,7 @@ const serviceToFilter = {
 };
 
 const compileProjects = [
+  "packages/access/tsconfig.json",
   "packages/config/tsconfig.json",
   "packages/observability/tsconfig.json",
   "apps/api/tsconfig.json",
