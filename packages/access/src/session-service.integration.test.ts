@@ -81,8 +81,8 @@ describe("SessionService", () => {
       // Verify session was created
       const sessions = await db.select().from(session);
       expect(sessions).toHaveLength(1);
-      expect(sessions[0].userId).toBe(testUserId);
-      expect(sessions[0].workspaceId).toBe(testWorkspaceId);
+      expect(sessions[0]?.userId).toBe(testUserId);
+      expect(sessions[0]?.workspaceId).toBe(testWorkspaceId);
     });
 
     it("fails closed for INVITED membership", async () => {
