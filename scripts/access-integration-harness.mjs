@@ -53,9 +53,19 @@ try {
     throw new Error(`Expected PostgreSQL 18.x, received ${raw}`);
   }
 
+  // Canonical connection env for persistence CLI and integration tests
+  const connectionUrl = `postgresql://controlpyme:controlpyme@127.0.0.1:${hostPort}/controlpyme`;
   const pgEnv = {
     ...process.env,
-    TEST_DATABASE_URL: `postgresql://controlpyme:controlpyme@127.0.0.1:${hostPort}/controlpyme`,
+    // Primary connection string (used by cli-migrate.ts via resolveHarnessConnectionString)
+    DATABASE_URL: connectionUrl,
+    // Individual components for any fallback paths
+    POSTGRES_HOST: "127.0.0.1",
+    POSTGRES_PORT: hostPort,
+    POSTGRES_DB: "controlpyme",
+    POSTGRES_USER: "controlpyme",
+    POSTGRES_PASSWORD: "controlpyme",
+    // Test-specific marker
     CI_INTEGRATION_TESTS: "true",
   };
 
