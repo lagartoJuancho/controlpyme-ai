@@ -17,6 +17,7 @@ COPY apps/api/package.json apps/api/package.json
 COPY apps/worker/package.json apps/worker/package.json
 COPY apps/scheduler/package.json apps/scheduler/package.json
 COPY apps/web/package.json apps/web/package.json
+COPY packages/access/package.json packages/access/package.json
 COPY packages/config/package.json packages/config/package.json
 COPY packages/observability/package.json packages/observability/package.json
 COPY packages/contracts/package.json packages/contracts/package.json
@@ -28,6 +29,7 @@ FROM deps AS compiled
 ARG SOURCE_DATE_EPOCH=0
 ENV SOURCE_DATE_EPOCH=${SOURCE_DATE_EPOCH}
 COPY tsconfig.base.json ./
+COPY packages/access packages/access
 COPY packages/config packages/config
 COPY packages/observability packages/observability
 COPY packages/contracts packages/contracts
