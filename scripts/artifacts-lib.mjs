@@ -29,6 +29,8 @@ const serviceToFilter = {
 };
 
 const compileProjects = [
+  "packages/shared-kernel/tsconfig.json",
+  "packages/persistence/tsconfig.json",
   "packages/access/tsconfig.json",
   "packages/config/tsconfig.json",
   "packages/observability/tsconfig.json",
@@ -43,9 +45,11 @@ const workspacePackageJsons = [
   "apps/worker/package.json",
   "apps/scheduler/package.json",
   "apps/web/package.json",
+  "packages/access/package.json",
   "packages/config/package.json",
   "packages/observability/package.json",
   "packages/contracts/package.json",
+  "packages/persistence/package.json",
   "packages/shared-kernel/package.json",
 ];
 
@@ -128,6 +132,9 @@ export function dockerfileFromLine(policy = loadArtifactsPolicy()) {
 
 export function compileRuntimePayload() {
   for (const distPath of [
+    "packages/shared-kernel/dist",
+    "packages/persistence/dist",
+    "packages/access/dist",
     "packages/config/dist",
     "packages/observability/dist",
     "apps/api/dist",
@@ -169,6 +176,9 @@ function copyIfExists(from, to) {
 }
 
 export function rewriteInPlaceAndDeploy(payloadRoot) {
+  rewritePackageJson(join(repoRoot, "packages/shared-kernel/package.json"), "library");
+  rewritePackageJson(join(repoRoot, "packages/persistence/package.json"), "library");
+  rewritePackageJson(join(repoRoot, "packages/access/package.json"), "library");
   rewritePackageJson(join(repoRoot, "packages/config/package.json"), "library");
   rewritePackageJson(join(repoRoot, "packages/observability/package.json"), "library");
   rewritePackageJson(join(repoRoot, "apps/api/package.json"), "app");
@@ -208,6 +218,9 @@ export function stageAndDeployPayloads(payloadRoot) {
   }
 
   for (const distPath of [
+    "packages/shared-kernel/dist",
+    "packages/persistence/dist",
+    "packages/access/dist",
     "packages/config/dist",
     "packages/observability/dist",
     "apps/api/dist",
@@ -217,6 +230,9 @@ export function stageAndDeployPayloads(payloadRoot) {
     copyIfExists(join(repoRoot, distPath), join(stageRoot, distPath));
   }
 
+  rewritePackageJson(join(stageRoot, "packages/shared-kernel/package.json"), "library");
+  rewritePackageJson(join(stageRoot, "packages/persistence/package.json"), "library");
+  rewritePackageJson(join(stageRoot, "packages/access/package.json"), "library");
   rewritePackageJson(join(stageRoot, "packages/config/package.json"), "library");
   rewritePackageJson(join(stageRoot, "packages/observability/package.json"), "library");
   rewritePackageJson(join(stageRoot, "apps/api/package.json"), "app");
