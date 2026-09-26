@@ -1,5 +1,6 @@
 /**
- * Session service tests with test doubles (no live credentials required).
+ * Session service integration tests with real PostgreSQL 18.
+ * Gated with CI_INTEGRATION_TESTS=true environment variable.
  * Issue #65.
  */
 
@@ -10,9 +11,9 @@ import pg from "pg";
 import { membership, session, user, workspace } from "@controlpyme/persistence";
 import { SessionService } from "./session-service.js";
 import type { CreateSessionParams } from "./types.js";
+import { resolveHarnessConnectionString } from "@controlpyme/persistence";
 
-const TEST_DATABASE_URL =
-  process.env.TEST_DATABASE_URL || "postgresql://test:test@localhost:5432/test";
+const TEST_DATABASE_URL = resolveHarnessConnectionString();
 
 describe("SessionService", () => {
   let db: NodePgDatabase<any>;
