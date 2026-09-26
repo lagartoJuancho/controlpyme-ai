@@ -53,27 +53,27 @@ ALTER ROLE controlpyme_runtime WITH NOBYPASSRLS;
 -- Grant connection to database
 GRANT CONNECT ON DATABASE controlpyme TO controlpyme_runtime;
 
--- Grant USAGE on all logical and platform schemas
+-- Grant USAGE on all existing logical and platform schemas
 -- (USAGE allows role to access objects in schema; does not grant object permissions)
-GRANT USAGE ON SCHEMA
-  access,
-  organization,
-  parties,
-  sales,
-  expenses,
-  treasury,
-  documents,
-  reconciliation,
-  commissions,
-  tax,
-  ai,
-  imports,
-  audit,
-  system,
-  channels,
-  projections,
-  persistence
-TO controlpyme_runtime;
+-- Only grants on schemas that actually exist to avoid errors during early migrations
+DO $$
+DECLARE
+  target_schema TEXT;
+  schemas TEXT[] := ARRAY[
+    'access', 'organization', 'parties', 'sales', 'expenses', 'treasury',
+    'documents', 'reconciliation', 'commissions', 'tax', 'ai', 'imports',
+    'audit', 'system', 'channels', 'projections', 'persistence'
+  ];
+BEGIN
+  FOREACH target_schema IN ARRAY schemas
+  LOOP
+    IF EXISTS (SELECT 1 FROM information_schema.schemata WHERE schema_name = target_schema) THEN
+      EXECUTE format('GRANT USAGE ON SCHEMA %I TO controlpyme_runtime', target_schema);
+      RAISE NOTICE 'Granted USAGE on schema %', target_schema;
+    END IF;
+  END LOOP;
+END
+$$;
 
 -- ============================================================================
 -- Table permissions (current and future)
