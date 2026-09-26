@@ -760,24 +760,46 @@ describe("SessionService (unit - no DB)", () => {
     it("handles sessions at exact idle timeout boundary", async () => {
       const now = new Date();
       const idleTimeout = 30 * 60 * 1000; // 30 minutes
-      const selectFn = vi.fn().mockReturnValue({
-        from: vi.fn().mockReturnValue({
-          where: vi.fn().mockReturnValue({
-            limit: vi.fn().mockResolvedValue([
-              {
-                id: "sess-1",
-                userId: "user-1",
-                workspaceId: "workspace-1",
-                authorizationVersion: 1,
-                authTime: new Date(now.getTime() - 1000000),
-                lastActivityAt: new Date(now.getTime() - idleTimeout), // Exactly at boundary
-                expiresAt: new Date(now.getTime() + 1000000),
-                revokedAt: null,
-              },
-            ]),
+      
+      // Mock two calls: session lookup, then membership lookup (but should short-circuit at idle check)
+      const selectFn = vi
+        .fn()
+        .mockReturnValueOnce({
+          // First call: session lookup
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue({
+              limit: vi.fn().mockResolvedValue([
+                {
+                  id: "sess-1",
+                  userId: "user-1",
+                  workspaceId: "workspace-1",
+                  authorizationVersion: 1,
+                  authTime: new Date(now.getTime() - 1000000),
+                  lastActivityAt: new Date(now.getTime() - idleTimeout), // Exactly at boundary
+                  expiresAt: new Date(now.getTime() + 1000000),
+                  revokedAt: null,
+                },
+              ]),
+            }),
           }),
-        }),
-      });
+        })
+        .mockReturnValueOnce({
+          // Second call: membership lookup (should not be reached, but provide for safety)
+          from: vi.fn().mockReturnValue({
+            where: vi.fn().mockReturnValue({
+              limit: vi.fn().mockResolvedValue([
+                {
+                  userId: "user-1",
+                  workspaceId: "workspace-1",
+                  role: "ADMIN",
+                  status: "ACTIVE",
+                  authorizationVersion: 1,
+                },
+              ]),
+            }),
+          }),
+        });
+      
       mockDb.select = selectFn;
 
       const result = await service.validateSession("valid-token");
