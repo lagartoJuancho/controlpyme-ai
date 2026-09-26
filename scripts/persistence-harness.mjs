@@ -155,6 +155,80 @@ try {
     throw new Error(`expected harness probe insert, got: ${probe.stdout}`);
   }
 
+  run("docker", [
+    "compose",
+    "-p",
+    project,
+    ...composeFiles,
+    "exec",
+    "-T",
+    "postgres",
+    "psql",
+    "-U",
+    "controlpyme",
+    "-d",
+    "controlpyme",
+    "-v",
+    "ON_ERROR_STOP=1",
+    "-f",
+    "/repo/packages/persistence/runtime-role-setup.sql",
+  ]);
+
+  const roleAttrs = run("docker", [
+    "compose",
+    "-p",
+    project,
+    ...composeFiles,
+    "exec",
+    "-T",
+    "postgres",
+    "psql",
+    "-U",
+    "controlpyme",
+    "-d",
+    "controlpyme",
+    "-v",
+    "ON_ERROR_STOP=1",
+    "-tAc",
+    "SELECT rolsuper, rolcreatedb, rolcreaterole, rolbypassrls FROM pg_roles WHERE rolname = 'controlpyme_runtime';",
+  ]);
+  const attrs = roleAttrs.stdout
+    .trim()
+    .split("|")
+    .map((s) => s.trim());
+  if (attrs[0] !== "f" || attrs[1] !== "f" || attrs[2] !== "f" || attrs[3] !== "f") {
+    throw new Error(
+      `controlpyme_runtime must be NOSUPERUSER, NOCREATEDB, NOCREATEROLE, NOBYPASSRLS; got: ${roleAttrs.stdout}`,
+    );
+  }
+
+  const ownership = run("docker", [
+    "compose",
+    "-p",
+    project,
+    ...composeFiles,
+    "exec",
+    "-T",
+    "postgres",
+    "psql",
+    "-U",
+    "controlpyme",
+    "-d",
+    "controlpyme",
+    "-v",
+    "ON_ERROR_STOP=1",
+    "-tAc",
+    "SELECT COUNT(*) FROM pg_tables WHERE schemaname IN ('access', 'persistence') AND tableowner = 'controlpyme_runtime';",
+  ]);
+  const ownedCount = parseInt(ownership.stdout.trim(), 10);
+  if (ownedCount !== 0) {
+    throw new Error(
+      `controlpyme_runtime must NOT own any tenant tables; found ${ownedCount} owned tables`,
+    );
+  }
+
+  console.log("runtime_role_attributes_verified");
+
   run(
     "pnpm",
     [
@@ -168,6 +242,7 @@ try {
       "src/concurrency.integration.test.ts",
       "src/access-identity.integration.test.ts",
       "src/membership-mutations.integration.test.ts",
+      "src/tenant-db-context.integration.test.ts",
     ],
     {
       env: {

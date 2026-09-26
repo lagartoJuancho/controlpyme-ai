@@ -83,19 +83,19 @@ TO controlpyme_runtime;
 -- These are the standard CRUD operations needed for application logic
 DO $$
 DECLARE
-  schema_name TEXT;
+  target_schema TEXT;
   schemas TEXT[] := ARRAY[
     'access', 'organization', 'parties', 'sales', 'expenses', 'treasury',
     'documents', 'reconciliation', 'commissions', 'tax', 'ai', 'imports',
     'audit', 'system', 'channels', 'projections', 'persistence'
   ];
 BEGIN
-  FOREACH schema_name IN ARRAY schemas
+  FOREACH target_schema IN ARRAY schemas
   LOOP
     -- Check if schema exists before granting
-    IF EXISTS (SELECT 1 FROM information_schema.schemata WHERE schema_name = schema_name) THEN
-      EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA %I TO controlpyme_runtime', schema_name);
-      RAISE NOTICE 'Granted table permissions on schema %', schema_name;
+    IF EXISTS (SELECT 1 FROM information_schema.schemata WHERE schema_name = target_schema) THEN
+      EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA %I TO controlpyme_runtime', target_schema);
+      RAISE NOTICE 'Granted table permissions on schema %', target_schema;
     END IF;
   END LOOP;
 END
@@ -104,17 +104,17 @@ $$;
 -- Grant USAGE, SELECT on all existing sequences (for SERIAL/generated columns)
 DO $$
 DECLARE
-  schema_name TEXT;
+  target_schema TEXT;
   schemas TEXT[] := ARRAY[
     'access', 'organization', 'parties', 'sales', 'expenses', 'treasury',
     'documents', 'reconciliation', 'commissions', 'tax', 'ai', 'imports',
     'audit', 'system', 'channels', 'projections', 'persistence'
   ];
 BEGIN
-  FOREACH schema_name IN ARRAY schemas
+  FOREACH target_schema IN ARRAY schemas
   LOOP
-    IF EXISTS (SELECT 1 FROM information_schema.schemata WHERE schema_name = schema_name) THEN
-      EXECUTE format('GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA %I TO controlpyme_runtime', schema_name);
+    IF EXISTS (SELECT 1 FROM information_schema.schemata WHERE schema_name = target_schema) THEN
+      EXECUTE format('GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA %I TO controlpyme_runtime', target_schema);
     END IF;
   END LOOP;
 END
@@ -124,20 +124,20 @@ $$;
 -- This ensures new migrations create objects that controlpyme_runtime can access
 DO $$
 DECLARE
-  schema_name TEXT;
+  target_schema TEXT;
   schemas TEXT[] := ARRAY[
     'access', 'organization', 'parties', 'sales', 'expenses', 'treasury',
     'documents', 'reconciliation', 'commissions', 'tax', 'ai', 'imports',
     'audit', 'system', 'channels', 'projections', 'persistence'
   ];
 BEGIN
-  FOREACH schema_name IN ARRAY schemas
+  FOREACH target_schema IN ARRAY schemas
   LOOP
-    IF EXISTS (SELECT 1 FROM information_schema.schemata WHERE schema_name = schema_name) THEN
+    IF EXISTS (SELECT 1 FROM information_schema.schemata WHERE schema_name = target_schema) THEN
       -- Future tables
-      EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA %I GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO controlpyme_runtime', schema_name);
+      EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA %I GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO controlpyme_runtime', target_schema);
       -- Future sequences
-      EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA %I GRANT USAGE, SELECT ON SEQUENCES TO controlpyme_runtime', schema_name);
+      EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA %I GRANT USAGE, SELECT ON SEQUENCES TO controlpyme_runtime', target_schema);
     END IF;
   END LOOP;
 END

@@ -12,6 +12,7 @@ services:
       POSTGRES_PASSWORD: controlpyme
     volumes:
       - postgres_harness_data:/var/lib/postgresql/data
+      - ./packages/persistence:/repo/packages/persistence:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U controlpyme -d controlpyme"]
       interval: 5s
