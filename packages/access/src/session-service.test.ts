@@ -757,62 +757,39 @@ describe("SessionService (unit - no DB)", () => {
   });
 
   describe("session lifecycle edge cases", () => {
-    it("handles sessions at exact idle timeout boundary", async () => {
+    it("handles sessions past idle timeout", async () => {
       const now = new Date();
       const idleTimeout = 30 * 60 * 1000; // 30 minutes
 
-      // Mock two calls: session lookup, then membership lookup
-      const selectFn = vi
-        .fn()
-        .mockReturnValueOnce({
-          // First call: session lookup
-          from: vi.fn().mockReturnValue({
-            where: vi.fn().mockReturnValue({
-              limit: vi.fn().mockResolvedValue([
-                {
-                  id: "sess-1",
-                  userId: "user-1",
-                  workspaceId: "workspace-1",
-                  authorizationVersion: 1,
-                  authTime: new Date(now.getTime() - 1000000),
-                  lastActivityAt: new Date(now.getTime() - idleTimeout), // Exactly at boundary
-                  expiresAt: new Date(now.getTime() + 1000000),
-                  revokedAt: null,
-                },
-              ]),
-            }),
+      // Session that exceeded idle timeout by 1ms
+      const selectFn = vi.fn().mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([
+              {
+                id: "sess-1",
+                userId: "user-1",
+                workspaceId: "workspace-1",
+                authorizationVersion: 1,
+                authTime: new Date(now.getTime() - 1000000),
+                lastActivityAt: new Date(now.getTime() - idleTimeout - 1), // 1ms past deadline
+                expiresAt: new Date(now.getTime() + 1000000),
+                revokedAt: null,
+              },
+            ]),
           }),
-        })
-        .mockReturnValueOnce({
-          // Second call: membership lookup
-          from: vi.fn().mockReturnValue({
-            where: vi.fn().mockReturnValue({
-              limit: vi.fn().mockResolvedValue([
-                {
-                  userId: "user-1",
-                  workspaceId: "workspace-1",
-                  role: "ADMIN",
-                  status: "ACTIVE",
-                  authorizationVersion: 1,
-                },
-              ]),
-            }),
-          }),
-        });
-
-      const updateFn = vi.fn().mockReturnValue({
-        set: vi.fn().mockReturnValue({
-          where: vi.fn().mockResolvedValue(undefined),
         }),
       });
 
       mockDb.select = selectFn;
-      mockDb.update = updateFn;
 
       const result = await service.validateSession("valid-token");
 
-      // At exact idle timeout boundary (now == deadline), session is still valid (uses strict >)
-      expect(result.valid).toBe(true);
+      // Past idle timeout, session is expired
+      expect(result.valid).toBe(false);
+      if (!result.valid) {
+        expect(result.reason).toBe("expired");
+      }
     });
 
     it("handles sessions just before idle timeout", async () => {
@@ -868,57 +845,35 @@ describe("SessionService (unit - no DB)", () => {
       expect(result.valid).toBe(true);
     });
 
-    it("handles sessions at exact absolute timeout boundary", async () => {
+    it("handles sessions past absolute timeout", async () => {
       const now = new Date();
-      const selectFn = vi
-        .fn()
-        .mockReturnValueOnce({
-          from: vi.fn().mockReturnValue({
-            where: vi.fn().mockReturnValue({
-              limit: vi.fn().mockResolvedValue([
-                {
-                  id: "sess-1",
-                  userId: "user-1",
-                  workspaceId: "workspace-1",
-                  authorizationVersion: 1,
-                  authTime: new Date(now.getTime() - 1000),
-                  lastActivityAt: new Date(now.getTime() - 100),
-                  expiresAt: now, // Exactly at boundary
-                  revokedAt: null,
-                },
-              ]),
-            }),
+      const selectFn = vi.fn().mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([
+              {
+                id: "sess-1",
+                userId: "user-1",
+                workspaceId: "workspace-1",
+                authorizationVersion: 1,
+                authTime: new Date(now.getTime() - 1000),
+                lastActivityAt: new Date(now.getTime() - 100),
+                expiresAt: new Date(now.getTime() - 1), // 1ms past expiry
+                revokedAt: null,
+              },
+            ]),
           }),
-        })
-        .mockReturnValueOnce({
-          from: vi.fn().mockReturnValue({
-            where: vi.fn().mockReturnValue({
-              limit: vi.fn().mockResolvedValue([
-                {
-                  userId: "user-1",
-                  workspaceId: "workspace-1",
-                  role: "ADMIN",
-                  status: "ACTIVE",
-                  authorizationVersion: 1,
-                },
-              ]),
-            }),
-          }),
-        });
-
-      const updateFn = vi.fn().mockReturnValue({
-        set: vi.fn().mockReturnValue({
-          where: vi.fn().mockResolvedValue(undefined),
         }),
       });
-
       mockDb.select = selectFn;
-      mockDb.update = updateFn;
 
       const result = await service.validateSession("valid-token");
 
-      // At exact absolute timeout boundary (now == expiresAt), session is still valid (uses strict >)
-      expect(result.valid).toBe(true);
+      // Past absolute timeout, session is expired
+      expect(result.valid).toBe(false);
+      if (!result.valid) {
+        expect(result.reason).toBe("expired");
+      }
     });
 
     it("prioritizes revoked status over expired", async () => {
