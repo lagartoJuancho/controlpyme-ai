@@ -132,3 +132,6 @@ jobs:
 
       - name: Persistence harness (migrate + real SQL)
         run: pnpm persistence:harness
+
+      - name: Access integration harness (session + real PostgreSQL)
+        run: node ./scripts/access-integration-harness.mjs
