@@ -54,7 +54,8 @@ async function inspectCanonicalState() {
     );
 
     if (!prsJson || prsJson.trim() === "") {
-      console.error("No PRs found");
+      console.error("Warning: gh pr list returned empty response");
+      // Empty response is acceptable (no PRs exist), but log it
     } else {
       const allPRs = JSON.parse(prsJson);
 
@@ -76,7 +77,10 @@ async function inspectCanonicalState() {
       }
     }
   } catch (error) {
-    console.error("Failed to list PRs:", error.message);
+    // FAIL CLOSED: GitHub state query failure must NOT be converted to success
+    console.error("FATAL: Failed to list PRs:", error.message);
+    console.error("Cannot evaluate delivery state without GitHub API access");
+    process.exit(1);
   }
 
   // Find Ready issues from GitHub
@@ -84,7 +88,11 @@ async function inspectCanonicalState() {
     const issuesJson = execCommand(
       `gh issue list --state open --json number,title,labels,assignees --limit 100`,
     );
-    const allIssues = JSON.parse(issuesJson);
+    
+    if (!issuesJson || issuesJson.trim() === "") {
+      console.error("Warning: gh issue list returned empty response");
+    } else {
+      const allIssues = JSON.parse(issuesJson);
 
     for (const issue of allIssues) {
       const labels = issue.labels.map((l) => l.name);
@@ -107,8 +115,12 @@ async function inspectCanonicalState() {
         }
       }
     }
+    }
   } catch (error) {
-    console.error("Failed to list issues:", error.message);
+    // FAIL CLOSED: GitHub state query failure must NOT be converted to success
+    console.error("FATAL: Failed to list issues:", error.message);
+    console.error("Cannot evaluate delivery state without GitHub API access");
+    process.exit(1);
   }
 
   return state;
