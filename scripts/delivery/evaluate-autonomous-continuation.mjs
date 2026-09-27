@@ -51,22 +51,27 @@ async function inspectCanonicalState() {
     const prsJson = execCommand(
       `gh pr list --json number,title,headRefName,state,isDraft,reviews,statusCheckRollup,mergeable --limit 50`,
     );
-    const allPRs = JSON.parse(prsJson);
 
-    for (const pr of allPRs) {
-      const prBody = execCommand(`gh pr view ${pr.number} --json body --jq '.body'`);
-      if (prBody.includes("CPY_AUTOREVIEW: ENABLED")) {
-        state.activePRs.push({
-          number: pr.number,
-          title: pr.title,
-          branch: pr.headRefName,
-          state: pr.state,
-          isDraft: pr.isDraft,
-          reviews: pr.reviews || [],
-          checks: pr.statusCheckRollup || [],
-          mergeable: pr.mergeable,
-          url: `https://github.com/${getRepoFullName()}/pull/${pr.number}`,
-        });
+    if (!prsJson || prsJson.trim() === "") {
+      console.log("No PRs found");
+    } else {
+      const allPRs = JSON.parse(prsJson);
+
+      for (const pr of allPRs) {
+        const prBody = execCommand(`gh pr view ${pr.number} --json body --jq '.body'`);
+        if (prBody.includes("CPY_AUTOREVIEW: ENABLED")) {
+          state.activePRs.push({
+            number: pr.number,
+            title: pr.title,
+            branch: pr.headRefName,
+            state: pr.state,
+            isDraft: pr.isDraft,
+            reviews: pr.reviews || [],
+            checks: pr.statusCheckRollup || [],
+            mergeable: pr.mergeable,
+            url: `https://github.com/${getRepoFullName()}/pull/${pr.number}`,
+          });
+        }
       }
     }
   } catch (error) {

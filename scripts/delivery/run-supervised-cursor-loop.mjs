@@ -99,19 +99,19 @@ async function runCursor(prompt) {
     const mode = process.argv[0] || "implement";
     const target = process.argv[1] || "";
     const repoFullName = getRepoFullName();
-    
+
     // Create GitHub issue comment with prompt for Cursor to pick up
     const comment = `@cursor ${mode} ${target}\n\n${prompt}`;
-    
+
     if (target && target.match(/^\d+$/)) {
       // Post to issue or PR
       execSync(
         `gh issue comment ${target} --body "${escapeForShell(comment)}" --repo ${repoFullName}`,
-        { encoding: "utf8", stdio: "inherit" }
+        { encoding: "utf8", stdio: "inherit" },
       );
-      
+
       console.log(`Posted Cursor agent signal to #${target}`);
-      
+
       return {
         status: "SUCCESS",
         message: `Cursor Cloud Agent signaled via comment on #${target}`,
