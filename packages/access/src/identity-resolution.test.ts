@@ -4,10 +4,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import {
-  IdentityResolutionService,
-  IdentityResolutionError,
-} from "./identity-resolution.js";
+import { IdentityResolutionService, IdentityResolutionError } from "./identity-resolution.js";
 
 describe("IdentityResolutionService (DB-free unit tests)", () => {
   let service: IdentityResolutionService;
