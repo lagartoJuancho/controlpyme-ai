@@ -63,34 +63,34 @@ async function inspectCanonicalState() {
       for (const pr of allPRs) {
         const prBody = execCommand(`gh pr view ${pr.number} --json body --jq '.body'`);
         if (prBody.includes("CPY_AUTOREVIEW: ENABLED")) {
-          // Fetch status checks using gh pr checks (permission-compatible)
+          // Fetch exact-HEAD checks using REST API (permission-compatible)
           let checks = [];
           try {
-            const checksOutput = execCommand(`gh pr checks ${pr.number} --json name,state,bucket`);
+            // Get PR head SHA for exact-HEAD check query
+            const headSha = execCommand(
+              `gh pr view ${pr.number} --json headRefOid --jq '.headRefOid'`,
+            );
+
+            if (!headSha || headSha.trim() === "") {
+              throw new Error("Could not determine PR head SHA");
+            }
+
+            // Use REST API to get check runs for exact HEAD (no GraphQL permissions required)
+            const checksOutput = execCommand(
+              `gh api repos/${getRepoFullName()}/commits/${headSha}/check-runs --jq '.check_runs'`,
+            );
+
             if (checksOutput && checksOutput.trim() !== "") {
-              // Parse the JSON output from gh pr checks
               const parsedChecks = JSON.parse(checksOutput);
-              // Map bucket to conclusion format (bucket: pass/fail/pending/skipping/cancel)
+              // Map REST API format (status: queued/in_progress/completed, conclusion: success/failure/etc)
               checks = parsedChecks.map((c) => ({
                 name: c.name,
-                status: c.state === "PENDING" || c.state === "QUEUED" ? "IN_PROGRESS" : "COMPLETED",
-                // Map bucket to conclusion
-                conclusion:
-                  c.bucket === "fail"
-                    ? "FAILURE"
-                    : c.bucket === "pass"
-                      ? "SUCCESS"
-                      : c.bucket === "pending"
-                        ? null
-                        : c.bucket === "skipping"
-                          ? "SKIPPED"
-                          : c.bucket === "cancel"
-                            ? "CANCELLED"
-                            : null,
+                status: c.status.toUpperCase(),
+                conclusion: c.conclusion ? c.conclusion.toUpperCase() : null,
               }));
             }
           } catch (error) {
-            // FAIL CLOSED: Cannot evaluate without check data
+            // FAIL CLOSED: Cannot evaluate without exact-HEAD check data
             console.error(`FATAL: Could not fetch checks for PR #${pr.number}:`, error.message);
             console.error("Cannot evaluate delivery state without exact-HEAD check data");
             process.exit(1);
