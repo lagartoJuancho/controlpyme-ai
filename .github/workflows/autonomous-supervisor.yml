@@ -5,13 +5,13 @@ on:
   workflow_dispatch:
     inputs:
       dry_run:
-        description: 'Dry run mode (no actions taken)'
+        description: "Dry run mode (no actions taken)"
         required: false
-        default: 'false'
+        default: "false"
         type: choice
         options:
-          - 'true'
-          - 'false'
+          - "true"
+          - "false"
 
   # Trigger on check suite completion (CI finished)
   check_suite:
@@ -41,13 +41,13 @@ jobs:
   supervisor:
     name: Evaluate and Continue
     runs-on: ubuntu-latest
-    
+
     # Anti-loop protection: skip if triggered by automation itself
     if: |
       !contains(github.event.head_commit.message, '[skip-supervisor]') &&
       (github.event_name == 'workflow_dispatch' ||
        github.event.sender.login != 'github-actions[bot]')
-    
+
     env:
       COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -82,14 +82,14 @@ jobs:
             sudo apt update
             sudo apt install gh -y
           }
-        
+
       - name: Configure GitHub CLI
         run: |
           gh auth status || echo "${{ secrets.GITHUB_TOKEN }}" | gh auth login --with-token
 
       - name: Run Supervisor
         run: node ./scripts/autonomous-supervisor.mjs
-        
+
       - name: Summary
         if: always()
         run: |

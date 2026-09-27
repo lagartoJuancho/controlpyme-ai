@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Autonomous continuation supervisor for ControlPyme AI delivery.
- * 
+ *
  * Ported from Event CRM & Operations autonomous delivery pattern.
  * Provides truly autonomous delivery without human/chat relay.
  *
@@ -36,10 +36,7 @@ import { execSync } from "node:child_process";
 
 const GITHUB_TOKEN = process.env.GITHUB_TOKEN;
 const GITHUB_REPOSITORY = process.env.GITHUB_REPOSITORY;
-const MAX_INVOCATIONS_PER_RUN = parseInt(
-  process.env.SUPERVISOR_MAX_INVOCATIONS || "5",
-  10,
-);
+const MAX_INVOCATIONS_PER_RUN = parseInt(process.env.SUPERVISOR_MAX_INVOCATIONS || "5", 10);
 const DRY_RUN = process.env.SUPERVISOR_DRY_RUN === "true";
 
 if (!GITHUB_TOKEN) {
@@ -76,11 +73,13 @@ const Outcome = {
 function hasActiveIndependentReview(pr) {
   const body = pr.body || "";
   const comments = []; // Would need to fetch comments in real implementation
-  
+
   // Check for review marker in PR body or recent comments
   // Pattern: "AUTONOMOUS INDEPENDENT REVIEW: IN PROGRESS" or similar
-  return body.includes("INDEPENDENT REVIEW: IN PROGRESS") ||
-         body.includes("@Cursor Review this PR independently");
+  return (
+    body.includes("INDEPENDENT REVIEW: IN PROGRESS") ||
+    body.includes("@Cursor Review this PR independently")
+  );
 }
 
 /**
@@ -99,11 +98,11 @@ async function hasIndependentReviewApproval(pr) {
   const independentApproval = reviews.find((r) => {
     const isApproval = r.state === "APPROVED";
     const isForExactHead = r.commit_id === pr.head.sha;
-    const isIndependentReview = r.body && (
-      r.body.includes("INDEPENDENT REVIEW") ||
-      r.body.includes("code-review skill") ||
-      r.user?.login.includes("cursor") // Cursor review agent
-    );
+    const isIndependentReview =
+      r.body &&
+      (r.body.includes("INDEPENDENT REVIEW") ||
+        r.body.includes("code-review skill") ||
+        r.user?.login.includes("cursor")); // Cursor review agent
     return isApproval && isForExactHead && isIndependentReview;
   });
 
@@ -116,7 +115,7 @@ async function hasIndependentReviewApproval(pr) {
  */
 async function evaluatePR(pr) {
   const body = pr.body || "";
-  
+
   // Check if this is a CPY_AUTOREVIEW PR
   if (!body.includes("CPY_AUTOREVIEW: ENABLED")) {
     return null;
@@ -163,15 +162,9 @@ async function evaluatePR(pr) {
     );
   });
 
-  const allChecksPassed = relevantChecks.every(
-    (check) => check.conclusion === "success",
-  );
-  const anyCheckFailed = relevantChecks.some(
-    (check) => check.conclusion === "failure",
-  );
-  const checksInProgress = relevantChecks.some(
-    (check) => check.status !== "completed",
-  );
+  const allChecksPassed = relevantChecks.every((check) => check.conclusion === "success");
+  const anyCheckFailed = relevantChecks.some((check) => check.conclusion === "failure");
+  const checksInProgress = relevantChecks.some((check) => check.status !== "completed");
 
   // Verify exact HEAD (checks must be for current HEAD, not stale)
   const latestCheckSha = relevantChecks[0]?.head_sha;
@@ -184,9 +177,7 @@ async function evaluatePR(pr) {
       outcome: Outcome.CONTINUE_REMEDIATION,
       reason: "CI gates failed on exact HEAD",
       taskNumber,
-      failedChecks: relevantChecks
-        .filter((c) => c.conclusion === "failure")
-        .map((c) => c.name),
+      failedChecks: relevantChecks.filter((c) => c.conclusion === "failure").map((c) => c.name),
     };
   }
 
@@ -195,8 +186,8 @@ async function evaluatePR(pr) {
     return {
       pr,
       outcome: Outcome.WAIT_FOR_CHECKS,
-      reason: checksInProgress 
-        ? "Checks in progress, waiting for completion" 
+      reason: checksInProgress
+        ? "Checks in progress, waiting for completion"
         : "Stale HEAD, waiting for fresh check run",
     };
   }
@@ -204,7 +195,7 @@ async function evaluatePR(pr) {
   // CONTROL LOOP STEP 5: All gates green on exact HEAD -> check for independent review
   if (allChecksPassed && isExactHead) {
     const hasReviewApproval = await hasIndependentReviewApproval(pr);
-    
+
     if (hasReviewApproval) {
       // CONTROL LOOP STEP 7: Independent review approved + gates still green -> MERGE
       return {
@@ -247,7 +238,7 @@ async function findNextReadyIssue() {
 
   // Filter for implementable issues (not blocked, not in progress)
   const eligibleIssues = [];
-  
+
   for (const issue of issues) {
     // Skip if not an issue
     if (issue.pull_request) continue;
@@ -255,10 +246,7 @@ async function findNextReadyIssue() {
     const labels = issue.labels.map((l) => (typeof l === "string" ? l : l.name));
 
     // Skip if blocked or in progress
-    if (
-      labels.includes("status:blocked") ||
-      labels.includes("status:in-progress")
-    ) {
+    if (labels.includes("status:blocked") || labels.includes("status:in-progress")) {
       continue;
     }
 
@@ -339,7 +327,9 @@ This is an autonomous delivery continuation. Implement fixes, push new HEAD, and
  * CONTROL LOOP STEP 5: All gates green -> fresh independent review
  */
 async function invokeIndependentReview(pr, taskNumber) {
-  console.log(`\n[INVOKE] Independent review for PR #${pr.number} at ${pr.head.sha.substring(0, 7)}`);
+  console.log(
+    `\n[INVOKE] Independent review for PR #${pr.number} at ${pr.head.sha.substring(0, 7)}`,
+  );
   console.log(`  Task: #${taskNumber}`);
   console.log(`  Exact HEAD must be reviewed and approved before merge`);
 
@@ -541,9 +531,7 @@ async function run() {
       const evaluation = await evaluatePR(pr);
       if (evaluation) {
         evaluations.push(evaluation);
-        console.log(
-          `  PR #${pr.number}: ${evaluation.outcome || "WAIT"} - ${evaluation.reason}`,
-        );
+        console.log(`  PR #${pr.number}: ${evaluation.outcome || "WAIT"} - ${evaluation.reason}`);
       }
     }
 
@@ -551,18 +539,10 @@ async function run() {
     const humanDecisionPRs = evaluations.filter(
       (e) => e.outcome === Outcome.HUMAN_DECISION_REQUIRED,
     );
-    const remediationPRs = evaluations.filter(
-      (e) => e.outcome === Outcome.CONTINUE_REMEDIATION,
-    );
-    const reviewPRs = evaluations.filter(
-      (e) => e.outcome === Outcome.CONTINUE_INDEPENDENT_REVIEW,
-    );
-    const mergePRs = evaluations.filter(
-      (e) => e.outcome === Outcome.CONTINUE_MERGE,
-    );
-    const waitingPRs = evaluations.filter(
-      (e) => e.outcome === Outcome.WAIT_FOR_CHECKS,
-    );
+    const remediationPRs = evaluations.filter((e) => e.outcome === Outcome.CONTINUE_REMEDIATION);
+    const reviewPRs = evaluations.filter((e) => e.outcome === Outcome.CONTINUE_INDEPENDENT_REVIEW);
+    const mergePRs = evaluations.filter((e) => e.outcome === Outcome.CONTINUE_MERGE);
+    const waitingPRs = evaluations.filter((e) => e.outcome === Outcome.WAIT_FOR_CHECKS);
 
     // TERMINAL STATE: Human decision required
     if (humanDecisionPRs.length > 0) {
@@ -585,7 +565,7 @@ async function run() {
     if (mergePRs.length > 0) {
       const pr = mergePRs[0];
       const merged = await mergePR(pr.pr);
-      
+
       if (!merged) {
         console.log("  → Merge aborted, will re-evaluate");
         continue;
@@ -594,7 +574,7 @@ async function run() {
       // CONTROL LOOP STEP 9: After merge, find next Ready issue
       console.log("\n[CONTINUE] PR merged, checking for next Ready issue");
       const nextIssue = await findNextReadyIssue();
-      
+
       if (nextIssue) {
         await startNextIssue(nextIssue);
         continue; // Next iteration will handle new PR
@@ -622,7 +602,7 @@ async function run() {
     // CONTROL LOOP STEP 1: No active PRs, check for next Ready issue
     console.log("\n[EVALUATE] No active PRs need action, checking backlog");
     const nextIssue = await findNextReadyIssue();
-    
+
     if (nextIssue) {
       await startNextIssue(nextIssue);
       continue; // Next iteration will handle new PR
@@ -638,7 +618,7 @@ async function run() {
 
   // CONTROL LOOP STEP 10: Budget exhausted, check if more work exists
   console.log(`\n[BUDGET] Invocation budget exhausted (${MAX_INVOCATIONS_PER_RUN})`);
-  
+
   const { data: prs } = await octokit.pulls.list({
     owner,
     repo,

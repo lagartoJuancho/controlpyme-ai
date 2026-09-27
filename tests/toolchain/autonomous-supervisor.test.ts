@@ -43,11 +43,11 @@ function hasIndependentReviewApproval(reviews: Review[], prHeadSha: string): boo
   const independentApproval = reviews.find((r) => {
     const isApproval = r.state === "APPROVED";
     const isForExactHead = r.commit_id === prHeadSha;
-    const isIndependentReview = r.body && (
-      r.body.includes("INDEPENDENT REVIEW") ||
-      r.body.includes("code-review skill") ||
-      r.user?.login.includes("cursor")
-    );
+    const isIndependentReview =
+      r.body &&
+      (r.body.includes("INDEPENDENT REVIEW") ||
+        r.body.includes("code-review skill") ||
+        r.user?.login.includes("cursor"));
     return isApproval && isForExactHead && isIndependentReview;
   });
 
@@ -57,21 +57,13 @@ function hasIndependentReviewApproval(reviews: Review[], prHeadSha: string): boo
 /**
  * Core evaluation logic extracted for testing
  */
-function evaluatePRState(
-  pr: PR,
-  checks: Check[],
-  reviews: Review[],
-): Evaluation {
+function evaluatePRState(pr: PR, checks: Check[], reviews: Review[]): Evaluation {
   const body = pr.body || "";
 
   // Check for human decision markers
   const needsProductDecision = body.includes("needs:product-decision");
-  const needsArchitectureDecision = body.includes(
-    "needs:architecture-decision",
-  );
-  const automationStalled = body.includes(
-    "AUTOMATION STALLED — HUMAN REVIEW REQUIRED",
-  );
+  const needsArchitectureDecision = body.includes("needs:architecture-decision");
+  const automationStalled = body.includes("AUTOMATION STALLED — HUMAN REVIEW REQUIRED");
 
   if (needsProductDecision || needsArchitectureDecision || automationStalled) {
     return {
@@ -97,15 +89,9 @@ function evaluatePRState(
     );
   });
 
-  const allChecksPassed = relevantChecks.every(
-    (check) => check.conclusion === "success",
-  );
-  const anyCheckFailed = relevantChecks.some(
-    (check) => check.conclusion === "failure",
-  );
-  const checksInProgress = relevantChecks.some(
-    (check) => check.status !== "completed",
-  );
+  const allChecksPassed = relevantChecks.every((check) => check.conclusion === "success");
+  const anyCheckFailed = relevantChecks.some((check) => check.conclusion === "failure");
+  const checksInProgress = relevantChecks.some((check) => check.status !== "completed");
 
   const latestCheckSha = relevantChecks[0]?.head_sha;
   const isExactHead = !relevantChecks.length || latestCheckSha === pr.head.sha;
@@ -115,9 +101,7 @@ function evaluatePRState(
     return {
       outcome: "CONTINUE_REMEDIATION",
       reason: "CI gates failed on exact HEAD",
-      failedChecks: relevantChecks
-        .filter((c) => c.conclusion === "failure")
-        .map((c) => c.name),
+      failedChecks: relevantChecks.filter((c) => c.conclusion === "failure").map((c) => c.name),
     };
   }
 
@@ -125,8 +109,8 @@ function evaluatePRState(
   if (checksInProgress || !isExactHead) {
     return {
       outcome: "WAIT_FOR_CHECKS",
-      reason: checksInProgress 
-        ? "Checks in progress, waiting for completion" 
+      reason: checksInProgress
+        ? "Checks in progress, waiting for completion"
         : "Stale HEAD, waiting for fresh check run",
     };
   }
@@ -134,7 +118,7 @@ function evaluatePRState(
   // CONTROL LOOP STEP 5-7: All gates green on exact HEAD
   if (allChecksPassed && isExactHead) {
     const hasReviewApproval = hasIndependentReviewApproval(reviews, pr.head.sha);
-    
+
     if (hasReviewApproval) {
       // STEP 7: Independent review approved + gates green -> MERGE
       return {
@@ -163,23 +147,14 @@ describe("Autonomous Supervisor Evaluation Logic (Event CRM Pattern)", () => {
     body,
   });
 
-  const createCheck = (
-    name: string,
-    conclusion: CheckConclusion,
-    sha = "abc123",
-  ): Check => ({
+  const createCheck = (name: string, conclusion: CheckConclusion, sha = "abc123"): Check => ({
     name,
     status: conclusion === null ? "in_progress" : "completed",
     conclusion,
     head_sha: sha,
   });
 
-  const createReview = (
-    state: string,
-    commitId: string,
-    body: string,
-    login = "user",
-  ): Review => ({
+  const createReview = (state: string, commitId: string, body: string, login = "user"): Review => ({
     state,
     commit_id: commitId,
     body,
@@ -239,7 +214,12 @@ describe("Autonomous Supervisor Evaluation Logic (Event CRM Pattern)", () => {
         createCheck("Local PostgreSQL 18", "success", sha),
       ];
       const reviews = [
-        createReview("APPROVED", sha, "INDEPENDENT REVIEW: Approved after code-review skill verification", "cursor-bot"),
+        createReview(
+          "APPROVED",
+          sha,
+          "INDEPENDENT REVIEW: Approved after code-review skill verification",
+          "cursor-bot",
+        ),
       ];
 
       const result = evaluatePRState(pr, checks, reviews);
@@ -252,9 +232,7 @@ describe("Autonomous Supervisor Evaluation Logic (Event CRM Pattern)", () => {
       const currentSha = "abc123";
       const oldSha = "def456";
       const pr = createPR("CPY_AUTOREVIEW: ENABLED", currentSha);
-      const checks = [
-        createCheck("Quality", "success", currentSha),
-      ];
+      const checks = [createCheck("Quality", "success", currentSha)];
       const reviews = [
         createReview("APPROVED", oldSha, "INDEPENDENT REVIEW: Approved", "cursor-bot"),
       ];
@@ -267,9 +245,7 @@ describe("Autonomous Supervisor Evaluation Logic (Event CRM Pattern)", () => {
 
     it("recognizes independent review by body markers", () => {
       const sha = "abc123";
-      const reviews = [
-        createReview("APPROVED", sha, "INDEPENDENT REVIEW completed", "cursor-bot"),
-      ];
+      const reviews = [createReview("APPROVED", sha, "INDEPENDENT REVIEW completed", "cursor-bot")];
 
       expect(hasIndependentReviewApproval(reviews, sha)).toBe(true);
     });
@@ -285,9 +261,7 @@ describe("Autonomous Supervisor Evaluation Logic (Event CRM Pattern)", () => {
 
     it("does not recognize regular approval as independent review", () => {
       const sha = "abc123";
-      const reviews = [
-        createReview("APPROVED", sha, "Looks good to me!", "human-reviewer"),
-      ];
+      const reviews = [createReview("APPROVED", sha, "Looks good to me!", "human-reviewer")];
 
       expect(hasIndependentReviewApproval(reviews, sha)).toBe(false);
     });
@@ -322,9 +296,7 @@ describe("Autonomous Supervisor Evaluation Logic (Event CRM Pattern)", () => {
 
   describe("decision humana -> stop", () => {
     it("stops when product decision is needed", () => {
-      const pr = createPR(
-        "CPY_AUTOREVIEW: ENABLED\nneeds:product-decision\nLorem ipsum",
-      );
+      const pr = createPR("CPY_AUTOREVIEW: ENABLED\nneeds:product-decision\nLorem ipsum");
       const checks = [createCheck("Quality", "success")];
 
       const result = evaluatePRState(pr, checks, []);
@@ -334,9 +306,7 @@ describe("Autonomous Supervisor Evaluation Logic (Event CRM Pattern)", () => {
     });
 
     it("stops when architecture decision is needed", () => {
-      const pr = createPR(
-        "CPY_AUTOREVIEW: ENABLED\nneeds:architecture-decision",
-      );
+      const pr = createPR("CPY_AUTOREVIEW: ENABLED\nneeds:architecture-decision");
       const checks = [createCheck("Quality", "success")];
 
       const result = evaluatePRState(pr, checks, []);
@@ -346,9 +316,7 @@ describe("Autonomous Supervisor Evaluation Logic (Event CRM Pattern)", () => {
     });
 
     it("stops when automation stalls after retries", () => {
-      const pr = createPR(
-        "CPY_AUTOREVIEW: ENABLED\nAUTOMATION STALLED — HUMAN REVIEW REQUIRED",
-      );
+      const pr = createPR("CPY_AUTOREVIEW: ENABLED\nAUTOMATION STALLED — HUMAN REVIEW REQUIRED");
       const checks = [createCheck("Quality", "failure")];
 
       const result = evaluatePRState(pr, checks, []);
@@ -367,9 +335,7 @@ describe("Autonomous Supervisor Evaluation Logic (Event CRM Pattern)", () => {
         createCheck("Some Random Check", "failure", sha), // not relevant
         createCheck("Local PostgreSQL 18", "success", sha),
       ];
-      const reviews = [
-        createReview("APPROVED", sha, "INDEPENDENT REVIEW: Approved", "cursor-bot"),
-      ];
+      const reviews = [createReview("APPROVED", sha, "INDEPENDENT REVIEW: Approved", "cursor-bot")];
 
       const result = evaluatePRState(pr, checks, reviews);
 
@@ -436,7 +402,7 @@ describe("Autonomous Supervisor Workflow Integration", () => {
     expect(fs.existsSync(scriptPath)).toBe(true);
 
     const content = fs.readFileSync(scriptPath, "utf8");
-    
+
     // Event CRM pattern markers
     expect(content).toContain("Event CRM");
     expect(content).toContain("CONTINUE_REMEDIATION");
@@ -445,7 +411,7 @@ describe("Autonomous Supervisor Workflow Integration", () => {
     expect(content).toContain("HUMAN_DECISION_REQUIRED");
     expect(content).toContain("selfDispatch");
     expect(content).toContain("invokeIndependentReview");
-    
+
     // Should NOT have external review waiting
     expect(content).not.toContain("CONTINUE_REVIEW");
     expect(content).not.toContain("requestExternalReview");
