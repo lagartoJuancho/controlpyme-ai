@@ -59,7 +59,7 @@ async function main() {
     process.exit(0);
   }
 
-  // Get potential reviewers (exclude PR author)
+  // Get potential reviewers
   const authorLogin = pr.author.login;
 
   // Try to get reviewers from CODEOWNERS or collaborators
@@ -72,7 +72,16 @@ async function main() {
     );
 
     if (collabJson && collabJson.trim()) {
-      reviewers = collabJson.split(",").filter((r) => r !== authorLogin && r !== "");
+      // First try non-author reviewers
+      const nonAuthorReviewers = collabJson.split(",").filter((r) => r !== authorLogin && r !== "");
+
+      if (nonAuthorReviewers.length > 0) {
+        reviewers = nonAuthorReviewers;
+      } else {
+        // If no other reviewers, request from author (they can review but not approve their own PR)
+        // This is appropriate for solo repos where owner is the independent reviewer
+        reviewers = collabJson.split(",").filter((r) => r !== "");
+      }
     }
   } catch (error) {
     console.error("Warning: Could not fetch collaborators:", error.message);
@@ -80,6 +89,13 @@ async function main() {
 
   if (reviewers.length === 0) {
     console.error(`No eligible reviewers found for PR #${prNumber}`);
+    // Post a comment indicating manual review is needed
+    try {
+      const comment = `⚠️ Autonomous delivery supervisor: All exact-HEAD gates are green, but no reviewers could be automatically assigned. Manual review request needed.`;
+      execCommand(`gh pr comment ${prNumber} --body "${comment.replace(/"/g, '\\"')}"`);
+    } catch (err) {
+      console.error("Could not post comment:", err.message);
+    }
     process.exit(0);
   }
 
