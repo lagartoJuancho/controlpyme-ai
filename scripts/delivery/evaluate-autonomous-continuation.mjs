@@ -49,8 +49,9 @@ async function inspectCanonicalState() {
 
   // Find active CPY_AUTOREVIEW PRs
   try {
+    // Query PRs without statusCheckRollup (requires extra permissions)
     const prsJson = execCommand(
-      `gh pr list --json number,title,headRefName,state,isDraft,reviews,statusCheckRollup,mergeable --limit 50`,
+      `gh pr list --json number,title,headRefName,state,isDraft,reviews,mergeable --limit 50`,
     );
 
     if (!prsJson || prsJson.trim() === "") {
@@ -62,6 +63,20 @@ async function inspectCanonicalState() {
       for (const pr of allPRs) {
         const prBody = execCommand(`gh pr view ${pr.number} --json body --jq '.body'`);
         if (prBody.includes("CPY_AUTOREVIEW: ENABLED")) {
+          // Fetch status checks separately (gh pr view has access)
+          let checks = [];
+          try {
+            const checksJson = execCommand(
+              `gh pr view ${pr.number} --json statusCheckRollup --jq '.statusCheckRollup'`,
+            );
+            if (checksJson && checksJson.trim() !== "" && checksJson !== "null") {
+              checks = JSON.parse(checksJson);
+            }
+          } catch (error) {
+            console.error(`Warning: Could not fetch checks for PR #${pr.number}:`, error.message);
+            // Continue without checks rather than failing completely
+          }
+
           state.activePRs.push({
             number: pr.number,
             title: pr.title,
@@ -69,7 +84,7 @@ async function inspectCanonicalState() {
             state: pr.state,
             isDraft: pr.isDraft,
             reviews: pr.reviews || [],
-            checks: pr.statusCheckRollup || [],
+            checks: checks,
             mergeable: pr.mergeable,
             url: `https://github.com/${getRepoFullName()}/pull/${pr.number}`,
           });
