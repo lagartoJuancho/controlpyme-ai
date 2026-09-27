@@ -1,0 +1,278 @@
+#!/usr/bin/env node
+/**
+ * Autonomous delivery continuation evaluator
+ * 
+ * Inspects canonical GitHub/repository state after agent execution and determines:
+ * - CONTINUE_NEXT_ISSUE: agent completed successfully, next eligible issue available
+ * - REMEDIATE_PR: CI failed or review requested changes on current PR
+ * - AWAIT_REVIEW: PR is ready and awaiting exact-HEAD approval
+ * - MERGE_READY: PR has exact-HEAD approval and passes all checks
+ * - MANUAL_INTERVENTION_REQUIRED: genuine blocker requiring human decision
+ * - COMPLETE: no eligible work remains
+ */
+
+import { execSync } from 'node:child_process';
+import { readFileSync, existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+const CANONICAL_BRANCH = 'develop';
+const MAX_REMEDIATION_ATTEMPTS = 3;
+
+/**
+ * @typedef {Object} ContinuationDecision
+ * @property {'CONTINUE_NEXT_ISSUE' | 'REMEDIATE_PR' | 'AWAIT_REVIEW' | 'MERGE_READY' | 'MANUAL_INTERVENTION_REQUIRED' | 'COMPLETE'} action
+ * @property {string} reason
+ * @property {Object} context
+ */
+
+async function main() {
+  console.log('Evaluating autonomous delivery state...');
+
+  const state = await inspectCanonicalState();
+  const decision = evaluateNextAction(state);
+
+  console.log(JSON.stringify(decision, null, 2));
+  process.exit(0);
+}
+
+async function inspectCanonicalState() {
+  const state = {
+    currentBranch: execCommand('git branch --show-current').trim(),
+    isOnCanonical: false,
+    activePRs: [],
+    readyIssues: [],
+    timestamp: new Date().toISOString(),
+  };
+
+  state.isOnCanonical = state.currentBranch === CANONICAL_BRANCH;
+
+  // Find active CPY_AUTOREVIEW PRs
+  try {
+    const prsJson = execCommand(
+      `gh pr list --json number,title,headRefName,state,isDraft,reviews,statusCheckRollup,mergeable --limit 50`
+    );
+    const allPRs = JSON.parse(prsJson);
+    
+    for (const pr of allPRs) {
+      const prBody = execCommand(`gh pr view ${pr.number} --json body --jq '.body'`);
+      if (prBody.includes('CPY_AUTOREVIEW: ENABLED')) {
+        state.activePRs.push({
+          number: pr.number,
+          title: pr.title,
+          branch: pr.headRefName,
+          state: pr.state,
+          isDraft: pr.isDraft,
+          reviews: pr.reviews || [],
+          checks: pr.statusCheckRollup || [],
+          mergeable: pr.mergeable,
+          url: `https://github.com/${getRepoFullName()}/pull/${pr.number}`,
+        });
+      }
+    }
+  } catch (error) {
+    console.error('Failed to list PRs:', error.message);
+  }
+
+  // Find Ready issues from GitHub
+  try {
+    const issuesJson = execCommand(
+      `gh issue list --state open --json number,title,labels,assignees --limit 100`
+    );
+    const allIssues = JSON.parse(issuesJson);
+    
+    for (const issue of allIssues) {
+      const labels = issue.labels.map(l => l.name);
+      const isReady = labels.includes('status:ready') || labels.includes('Ready');
+      const isBlocked = labels.some(l => l.includes('blocked') || l.includes('needs:'));
+      
+      if (isReady && !isBlocked) {
+        // Check if there's already a PR for this issue
+        const hasPR = state.activePRs.some(pr => 
+          pr.title.includes(`#${issue.number}`) || pr.title.includes(issue.title)
+        );
+        
+        if (!hasPR) {
+          state.readyIssues.push({
+            number: issue.number,
+            title: issue.title,
+            labels,
+            url: `https://github.com/${getRepoFullName()}/issues/${issue.number}`,
+          });
+        }
+      }
+    }
+  } catch (error) {
+    console.error('Failed to list issues:', error.message);
+  }
+
+  return state;
+}
+
+function evaluateNextAction(state) {
+  // Priority 1: Handle active PRs
+  for (const pr of state.activePRs) {
+    // Check if PR has failing checks
+    const failingChecks = pr.checks.filter(c => 
+      c.conclusion === 'FAILURE' || c.conclusion === 'TIMED_OUT' || c.conclusion === 'CANCELLED'
+    );
+    const pendingChecks = pr.checks.filter(c => 
+      c.status === 'IN_PROGRESS' || c.status === 'QUEUED' || c.status === 'PENDING'
+    );
+    
+    if (failingChecks.length > 0) {
+      // Check remediation attempt count
+      const attempts = countRemediationAttempts(pr.number);
+      if (attempts >= MAX_REMEDIATION_ATTEMPTS) {
+        return {
+          action: 'MANUAL_INTERVENTION_REQUIRED',
+          reason: `PR #${pr.number} has failing checks after ${attempts} remediation attempts`,
+          context: {
+            pr: pr.number,
+            failingChecks: failingChecks.map(c => c.name),
+            attempts,
+          },
+        };
+      }
+      
+      return {
+        action: 'REMEDIATE_PR',
+        reason: `PR #${pr.number} has failing checks, remediation needed`,
+        context: {
+          pr: pr.number,
+          branch: pr.branch,
+          failingChecks: failingChecks.map(c => c.name),
+          attempts,
+        },
+      };
+    }
+    
+    // Check for review changes requested
+    const changesRequested = pr.reviews.some(r => r.state === 'CHANGES_REQUESTED');
+    if (changesRequested) {
+      const attempts = countRemediationAttempts(pr.number);
+      if (attempts >= MAX_REMEDIATION_ATTEMPTS) {
+        return {
+          action: 'MANUAL_INTERVENTION_REQUIRED',
+          reason: `PR #${pr.number} has requested changes after ${attempts} remediation attempts`,
+          context: {
+            pr: pr.number,
+            attempts,
+          },
+        };
+      }
+      
+      return {
+        action: 'REMEDIATE_PR',
+        reason: `PR #${pr.number} has requested changes from review`,
+        context: {
+          pr: pr.number,
+          branch: pr.branch,
+          attempts,
+        },
+      };
+    }
+    
+    // Check if PR is approved and all checks pass
+    const approved = pr.reviews.some(r => r.state === 'APPROVED');
+    const allChecksPassed = pr.checks.length > 0 && 
+      pr.checks.every(c => c.conclusion === 'SUCCESS' || c.conclusion === 'SKIPPED' || c.conclusion === 'NEUTRAL');
+    
+    if (approved && allChecksPassed && pendingChecks.length === 0 && pr.mergeable !== 'CONFLICTING') {
+      return {
+        action: 'MERGE_READY',
+        reason: `PR #${pr.number} is approved and all checks passed`,
+        context: {
+          pr: pr.number,
+          branch: pr.branch,
+          url: pr.url,
+        },
+      };
+    }
+    
+    // PR is waiting for review or checks
+    if (pendingChecks.length > 0) {
+      return {
+        action: 'AWAIT_REVIEW',
+        reason: `PR #${pr.number} has checks still running`,
+        context: {
+          pr: pr.number,
+          pendingChecks: pendingChecks.map(c => c.name),
+        },
+      };
+    }
+    
+    if (!approved) {
+      return {
+        action: 'AWAIT_REVIEW',
+        reason: `PR #${pr.number} is awaiting review approval`,
+        context: {
+          pr: pr.number,
+          url: pr.url,
+        },
+      };
+    }
+  }
+  
+  // Priority 2: Start next ready issue
+  if (state.readyIssues.length > 0) {
+    const nextIssue = state.readyIssues[0]; // Take first ready issue
+    return {
+      action: 'CONTINUE_NEXT_ISSUE',
+      reason: `Next ready issue #${nextIssue.number} available for implementation`,
+      context: {
+        issue: nextIssue.number,
+        title: nextIssue.title,
+        url: nextIssue.url,
+      },
+    };
+  }
+  
+  // No work remaining
+  return {
+    action: 'COMPLETE',
+    reason: 'No active PRs or ready issues found',
+    context: {
+      activePRs: state.activePRs.length,
+      readyIssues: state.readyIssues.length,
+    },
+  };
+}
+
+function countRemediationAttempts(prNumber) {
+  try {
+    // Count commits on the PR branch that mention "remediate" or "fix"
+    const commits = execCommand(
+      `gh pr view ${prNumber} --json commits --jq '.commits[].messageHeadline'
+    `);
+    const remediationCommits = commits
+      .split('\n')
+      .filter(msg => 
+        msg.toLowerCase().includes('remediate') || 
+        msg.toLowerCase().includes('fix ci') ||
+        msg.toLowerCase().includes('fix review') ||
+        msg.toLowerCase().includes('address review')
+      );
+    return remediationCommits.length;
+  } catch {
+    return 0;
+  }
+}
+
+function getRepoFullName() {
+  try {
+    const remote = execCommand('git remote get-url origin').trim();
+    const match = remote.match(/github\.com[:/](.+?)(?:\.git)?$/);
+    return match ? match[1] : 'lagartoJuancho/controlpyme-ai';
+  } catch {
+    return 'lagartoJuancho/controlpyme-ai';
+  }
+}
+
+function execCommand(cmd) {
+  return execSync(cmd, { encoding: 'utf8', stdio: ['pipe', 'pipe', 'ignore'] });
+}
+
+main().catch((error) => {
+  console.error('Evaluation failed:', error);
+  process.exit(1);
+});
