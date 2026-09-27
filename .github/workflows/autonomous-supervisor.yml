@@ -1,0 +1,100 @@
+name: Autonomous Supervisor
+
+on:
+  # Manual trigger
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Dry run mode (no actions taken)'
+        required: false
+        default: 'false'
+        type: choice
+        options:
+          - 'true'
+          - 'false'
+
+  # Trigger on check suite completion (CI finished)
+  check_suite:
+    types: [completed]
+    branches:
+      - develop
+
+  # Trigger on PR state changes
+  pull_request:
+    types: [opened, synchronize, closed, reopened]
+    branches:
+      - develop
+
+  # Trigger on PR reviews
+  pull_request_review:
+    types: [submitted]
+    branches:
+      - develop
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+  checks: read
+
+jobs:
+  supervisor:
+    name: Evaluate and Continue
+    runs-on: ubuntu-latest
+    
+    # Anti-loop protection: skip if triggered by automation itself
+    if: |
+      !contains(github.event.head_commit.message, '[skip-supervisor]') &&
+      (github.event_name == 'workflow_dispatch' ||
+       github.event.sender.login != 'github-actions[bot]')
+    
+    env:
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GITHUB_REPOSITORY: ${{ github.repository }}
+      SUPERVISOR_MAX_INVOCATIONS: "5"
+      SUPERVISOR_DRY_RUN: ${{ github.event.inputs.dry_run || 'false' }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: develop
+          fetch-depth: 0
+
+      - name: Setup Node.js 24 LTS
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "24"
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install GitHub CLI
+        run: |
+          type gh >/dev/null 2>&1 || {
+            curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg | sudo dd of=/usr/share/keyrings/githubcli-archive-keyring.gpg
+            sudo chmod go+r /usr/share/keyrings/githubcli-archive-keyring.gpg
+            echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" | sudo tee /etc/apt/sources.list.d/github-cli.list > /dev/null
+            sudo apt update
+            sudo apt install gh -y
+          }
+        
+      - name: Configure GitHub CLI
+        run: |
+          gh auth status || echo "${{ secrets.GITHUB_TOKEN }}" | gh auth login --with-token
+
+      - name: Run Supervisor
+        run: node ./scripts/autonomous-supervisor.mjs
+        
+      - name: Summary
+        if: always()
+        run: |
+          echo "## Autonomous Supervisor Run" >> $GITHUB_STEP_SUMMARY
+          echo "" >> $GITHUB_STEP_SUMMARY
+          echo "**Trigger**: ${{ github.event_name }}" >> $GITHUB_STEP_SUMMARY
+          echo "**Dry Run**: ${{ env.SUPERVISOR_DRY_RUN }}" >> $GITHUB_STEP_SUMMARY
+          echo "**Result**: ${{ job.status }}" >> $GITHUB_STEP_SUMMARY
