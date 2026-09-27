@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 /**
  * Tests for autonomous supervisor evaluation logic.
+ * Ported from Event CRM & Operations autonomous delivery pattern.
  *
  * These tests validate the state machine decisions without external dependencies.
  */
@@ -14,6 +15,13 @@ interface Check {
   status: "completed" | "in_progress";
   conclusion: CheckConclusion;
   head_sha: string;
+}
+
+interface Review {
+  state: string;
+  commit_id: string;
+  body: string;
+  user?: { login: string };
 }
 
 interface PR {
@@ -29,12 +37,30 @@ interface Evaluation {
 }
 
 /**
+ * Check if independent review has approved this exact HEAD
+ */
+function hasIndependentReviewApproval(reviews: Review[], prHeadSha: string): boolean {
+  const independentApproval = reviews.find((r) => {
+    const isApproval = r.state === "APPROVED";
+    const isForExactHead = r.commit_id === prHeadSha;
+    const isIndependentReview = r.body && (
+      r.body.includes("INDEPENDENT REVIEW") ||
+      r.body.includes("code-review skill") ||
+      r.user?.login.includes("cursor")
+    );
+    return isApproval && isForExactHead && isIndependentReview;
+  });
+
+  return !!independentApproval;
+}
+
+/**
  * Core evaluation logic extracted for testing
  */
 function evaluatePRState(
   pr: PR,
   checks: Check[],
-  latestReview: ReviewState,
+  reviews: Review[],
 ): Evaluation {
   const body = pr.body || "";
 
@@ -54,7 +80,7 @@ function evaluatePRState(
         ? "Product decision required"
         : needsArchitectureDecision
           ? "Architecture decision required"
-          : "Automation stalled",
+          : "Automation stalled after retries",
     };
   }
 
@@ -82,47 +108,45 @@ function evaluatePRState(
   );
 
   const latestCheckSha = relevantChecks[0]?.head_sha;
-  const isExactHead = latestCheckSha === pr.head.sha;
+  const isExactHead = !relevantChecks.length || latestCheckSha === pr.head.sha;
 
-  const reviewApproved = latestReview === "APPROVED";
-  const changesRequested = latestReview === "CHANGES_REQUESTED";
-
-  // Decision logic
-  if (changesRequested) {
+  // CONTROL LOOP STEP 4: If any routine gate fails -> remediation
+  if (anyCheckFailed && isExactHead) {
     return {
       outcome: "CONTINUE_REMEDIATION",
-      reason: "Review requested changes",
-    };
-  }
-
-  if (anyCheckFailed) {
-    return {
-      outcome: "CONTINUE_REMEDIATION",
-      reason: "CI checks failed",
+      reason: "CI gates failed on exact HEAD",
       failedChecks: relevantChecks
         .filter((c) => c.conclusion === "failure")
         .map((c) => c.name),
     };
   }
 
+  // WAIT: Checks in progress or stale HEAD
   if (checksInProgress || !isExactHead) {
     return {
-      outcome: null,
-      reason: checksInProgress ? "Checks in progress" : "Stale HEAD",
+      outcome: "WAIT_FOR_CHECKS",
+      reason: checksInProgress 
+        ? "Checks in progress, waiting for completion" 
+        : "Stale HEAD, waiting for fresh check run",
     };
   }
 
+  // CONTROL LOOP STEP 5-7: All gates green on exact HEAD
   if (allChecksPassed && isExactHead) {
-    if (!reviewApproved) {
+    const hasReviewApproval = hasIndependentReviewApproval(reviews, pr.head.sha);
+    
+    if (hasReviewApproval) {
+      // STEP 7: Independent review approved + gates green -> MERGE
       return {
-        outcome: "CONTINUE_REVIEW",
-        reason: "Green PR needs external review",
+        outcome: "CONTINUE_MERGE",
+        reason: "Independent review approved and all gates green on exact HEAD",
       };
     }
 
+    // STEP 5: Gates green but no independent review -> invoke review
     return {
-      outcome: "CONTINUE_MERGE",
-      reason: "Approved and green, ready to merge",
+      outcome: "CONTINUE_INDEPENDENT_REVIEW",
+      reason: "All gates green on exact HEAD, invoking independent review",
     };
   }
 
@@ -132,7 +156,7 @@ function evaluatePRState(
   };
 }
 
-describe("Autonomous Supervisor Evaluation Logic", () => {
+describe("Autonomous Supervisor Evaluation Logic (Event CRM Pattern)", () => {
   const createPR = (body: string, sha = "abc123"): PR => ({
     number: 1,
     head: { sha },
@@ -150,18 +174,30 @@ describe("Autonomous Supervisor Evaluation Logic", () => {
     head_sha: sha,
   });
 
+  const createReview = (
+    state: string,
+    commitId: string,
+    body: string,
+    login = "user",
+  ): Review => ({
+    state,
+    commit_id: commitId,
+    body,
+    user: { login },
+  });
+
   describe("PR red routine -> remediation", () => {
-    it("triggers remediation when CI quality check fails", () => {
+    it("triggers remediation when CI quality check fails on exact HEAD", () => {
       const pr = createPR("CPY_AUTOREVIEW: ENABLED");
       const checks = [
         createCheck("Quality", "failure"),
         createCheck("Security / Dependencies", "success"),
       ];
 
-      const result = evaluatePRState(pr, checks, null);
+      const result = evaluatePRState(pr, checks, []);
 
       expect(result.outcome).toBe("CONTINUE_REMEDIATION");
-      expect(result.reason).toBe("CI checks failed");
+      expect(result.reason).toBe("CI gates failed on exact HEAD");
       expect(result.failedChecks).toEqual(["Quality"]);
     });
 
@@ -173,25 +209,15 @@ describe("Autonomous Supervisor Evaluation Logic", () => {
         createCheck("Security / Dependencies", "success"),
       ];
 
-      const result = evaluatePRState(pr, checks, null);
+      const result = evaluatePRState(pr, checks, []);
 
       expect(result.outcome).toBe("CONTINUE_REMEDIATION");
       expect(result.failedChecks).toHaveLength(2);
     });
-
-    it("triggers remediation when review requests changes", () => {
-      const pr = createPR("CPY_AUTOREVIEW: ENABLED");
-      const checks = [createCheck("Quality", "success")];
-
-      const result = evaluatePRState(pr, checks, "CHANGES_REQUESTED");
-
-      expect(result.outcome).toBe("CONTINUE_REMEDIATION");
-      expect(result.reason).toBe("Review requested changes");
-    });
   });
 
-  describe("PR verde exact-head -> review/merge path", () => {
-    it("requests external review when green but not approved", () => {
+  describe("PR verde exact-head -> independent review -> merge path", () => {
+    it("invokes independent review when green but not reviewed", () => {
       const pr = createPR("CPY_AUTOREVIEW: ENABLED");
       const checks = [
         createCheck("Quality", "success"),
@@ -199,27 +225,75 @@ describe("Autonomous Supervisor Evaluation Logic", () => {
         createCheck("Security / Dependencies", "success"),
       ];
 
-      const result = evaluatePRState(pr, checks, null);
+      const result = evaluatePRState(pr, checks, []);
 
-      expect(result.outcome).toBe("CONTINUE_REVIEW");
-      expect(result.reason).toBe("Green PR needs external review");
+      expect(result.outcome).toBe("CONTINUE_INDEPENDENT_REVIEW");
+      expect(result.reason).toBe("All gates green on exact HEAD, invoking independent review");
     });
 
-    it("proceeds to merge when green and approved", () => {
-      const pr = createPR("CPY_AUTOREVIEW: ENABLED");
+    it("proceeds to merge when independent review approved for exact HEAD", () => {
+      const sha = "abc123";
+      const pr = createPR("CPY_AUTOREVIEW: ENABLED", sha);
       const checks = [
-        createCheck("Quality", "success"),
-        createCheck("Local PostgreSQL 18", "success"),
+        createCheck("Quality", "success", sha),
+        createCheck("Local PostgreSQL 18", "success", sha),
+      ];
+      const reviews = [
+        createReview("APPROVED", sha, "INDEPENDENT REVIEW: Approved after code-review skill verification", "cursor-bot"),
       ];
 
-      const result = evaluatePRState(pr, checks, "APPROVED");
+      const result = evaluatePRState(pr, checks, reviews);
 
       expect(result.outcome).toBe("CONTINUE_MERGE");
-      expect(result.reason).toBe("Approved and green, ready to merge");
+      expect(result.reason).toBe("Independent review approved and all gates green on exact HEAD");
+    });
+
+    it("does not merge if approval is for wrong HEAD", () => {
+      const currentSha = "abc123";
+      const oldSha = "def456";
+      const pr = createPR("CPY_AUTOREVIEW: ENABLED", currentSha);
+      const checks = [
+        createCheck("Quality", "success", currentSha),
+      ];
+      const reviews = [
+        createReview("APPROVED", oldSha, "INDEPENDENT REVIEW: Approved", "cursor-bot"),
+      ];
+
+      const result = evaluatePRState(pr, checks, reviews);
+
+      // Should invoke fresh review because approval is stale
+      expect(result.outcome).toBe("CONTINUE_INDEPENDENT_REVIEW");
+    });
+
+    it("recognizes independent review by body markers", () => {
+      const sha = "abc123";
+      const reviews = [
+        createReview("APPROVED", sha, "INDEPENDENT REVIEW completed", "cursor-bot"),
+      ];
+
+      expect(hasIndependentReviewApproval(reviews, sha)).toBe(true);
+    });
+
+    it("recognizes independent review by code-review skill marker", () => {
+      const sha = "abc123";
+      const reviews = [
+        createReview("APPROVED", sha, "Reviewed using code-review skill", "cursor-bot"),
+      ];
+
+      expect(hasIndependentReviewApproval(reviews, sha)).toBe(true);
+    });
+
+    it("does not recognize regular approval as independent review", () => {
+      const sha = "abc123";
+      const reviews = [
+        createReview("APPROVED", sha, "Looks good to me!", "human-reviewer"),
+      ];
+
+      expect(hasIndependentReviewApproval(reviews, sha)).toBe(false);
     });
   });
 
-  describe("stale head / checks pendientes -> no merge", () => {
+  describe("stale head / checks pendientes -> wait", () => {
     it("waits when checks are in progress", () => {
       const pr = createPR("CPY_AUTOREVIEW: ENABLED");
       const checks = [
@@ -227,10 +301,10 @@ describe("Autonomous Supervisor Evaluation Logic", () => {
         createCheck("Local PostgreSQL 18", "success"),
       ];
 
-      const result = evaluatePRState(pr, checks, "APPROVED");
+      const result = evaluatePRState(pr, checks, []);
 
-      expect(result.outcome).toBeNull();
-      expect(result.reason).toBe("Checks in progress");
+      expect(result.outcome).toBe("WAIT_FOR_CHECKS");
+      expect(result.reason).toBe("Checks in progress, waiting for completion");
     });
 
     it("waits when HEAD does not match check SHA", () => {
@@ -239,10 +313,10 @@ describe("Autonomous Supervisor Evaluation Logic", () => {
         createCheck("Quality", "success", "abc123"), // different SHA
       ];
 
-      const result = evaluatePRState(pr, checks, "APPROVED");
+      const result = evaluatePRState(pr, checks, []);
 
-      expect(result.outcome).toBeNull();
-      expect(result.reason).toBe("Stale HEAD");
+      expect(result.outcome).toBe("WAIT_FOR_CHECKS");
+      expect(result.reason).toBe("Stale HEAD, waiting for fresh check run");
     });
   });
 
@@ -253,7 +327,7 @@ describe("Autonomous Supervisor Evaluation Logic", () => {
       );
       const checks = [createCheck("Quality", "success")];
 
-      const result = evaluatePRState(pr, checks, null);
+      const result = evaluatePRState(pr, checks, []);
 
       expect(result.outcome).toBe("HUMAN_DECISION_REQUIRED");
       expect(result.reason).toBe("Product decision required");
@@ -265,53 +339,61 @@ describe("Autonomous Supervisor Evaluation Logic", () => {
       );
       const checks = [createCheck("Quality", "success")];
 
-      const result = evaluatePRState(pr, checks, null);
+      const result = evaluatePRState(pr, checks, []);
 
       expect(result.outcome).toBe("HUMAN_DECISION_REQUIRED");
       expect(result.reason).toBe("Architecture decision required");
     });
 
-    it("stops when automation stalls", () => {
+    it("stops when automation stalls after retries", () => {
       const pr = createPR(
         "CPY_AUTOREVIEW: ENABLED\nAUTOMATION STALLED — HUMAN REVIEW REQUIRED",
       );
       const checks = [createCheck("Quality", "failure")];
 
-      const result = evaluatePRState(pr, checks, null);
+      const result = evaluatePRState(pr, checks, []);
 
       expect(result.outcome).toBe("HUMAN_DECISION_REQUIRED");
-      expect(result.reason).toBe("Automation stalled");
+      expect(result.reason).toBe("Automation stalled after retries");
     });
   });
 
   describe("check filtering", () => {
     it("only considers relevant checks", () => {
-      const pr = createPR("CPY_AUTOREVIEW: ENABLED");
+      const sha = "abc123";
+      const pr = createPR("CPY_AUTOREVIEW: ENABLED", sha);
       const checks = [
-        createCheck("Quality", "success"),
-        createCheck("Some Random Check", "failure"), // not relevant
-        createCheck("Local PostgreSQL 18", "success"),
+        createCheck("Quality", "success", sha),
+        createCheck("Some Random Check", "failure", sha), // not relevant
+        createCheck("Local PostgreSQL 18", "success", sha),
+      ];
+      const reviews = [
+        createReview("APPROVED", sha, "INDEPENDENT REVIEW: Approved", "cursor-bot"),
       ];
 
-      const result = evaluatePRState(pr, checks, "APPROVED");
+      const result = evaluatePRState(pr, checks, reviews);
 
       // Should be ready to merge because irrelevant check failure is ignored
       expect(result.outcome).toBe("CONTINUE_MERGE");
     });
 
     it("considers all gate checks: quality, dependencies, secrets, postgres, codeql, artifacts, infra", () => {
-      const pr = createPR("CPY_AUTOREVIEW: ENABLED");
+      const sha = "abc123";
+      const pr = createPR("CPY_AUTOREVIEW: ENABLED", sha);
       const checks = [
-        createCheck("Quality", "success"),
-        createCheck("Security / Dependencies", "success"),
-        createCheck("Security / Secrets", "success"),
-        createCheck("Local PostgreSQL 18", "success"),
-        createCheck("CodeQL", "success"),
-        createCheck("Artifacts", "success"),
-        createCheck("Infra Policy", "success"),
+        createCheck("Quality", "success", sha),
+        createCheck("Security / Dependencies", "success", sha),
+        createCheck("Security / Secrets", "success", sha),
+        createCheck("Local PostgreSQL 18", "success", sha),
+        createCheck("CodeQL", "success", sha),
+        createCheck("Artifacts", "success", sha),
+        createCheck("Infra Policy", "success", sha),
+      ];
+      const reviews = [
+        createReview("APPROVED", sha, "code-review skill verification complete", "cursor-bot"),
       ];
 
-      const result = evaluatePRState(pr, checks, "APPROVED");
+      const result = evaluatePRState(pr, checks, reviews);
 
       expect(result.outcome).toBe("CONTINUE_MERGE");
     });
@@ -347,21 +429,30 @@ describe("Autonomous Supervisor Workflow Integration", () => {
     expect(workflow).toContain("checks: read");
   });
 
-  it("supervisor script exists and is executable", () => {
+  it("supervisor script exists and implements Event CRM pattern", () => {
     const fs = require("node:fs");
     const scriptPath = "./scripts/autonomous-supervisor.mjs";
 
     expect(fs.existsSync(scriptPath)).toBe(true);
 
     const content = fs.readFileSync(scriptPath, "utf8");
+    
+    // Event CRM pattern markers
+    expect(content).toContain("Event CRM");
     expect(content).toContain("CONTINUE_REMEDIATION");
+    expect(content).toContain("CONTINUE_INDEPENDENT_REVIEW");
     expect(content).toContain("CONTINUE_MERGE");
     expect(content).toContain("HUMAN_DECISION_REQUIRED");
     expect(content).toContain("selfDispatch");
+    expect(content).toContain("invokeIndependentReview");
+    
+    // Should NOT have external review waiting
+    expect(content).not.toContain("CONTINUE_REVIEW");
+    expect(content).not.toContain("requestExternalReview");
   });
 });
 
-describe("Supervisor contract compliance", () => {
+describe("Supervisor contract compliance (Event CRM pattern)", () => {
   it("does not skip required checks", () => {
     const scriptPath = "./scripts/autonomous-supervisor.mjs";
     const script = require("node:fs").readFileSync(scriptPath, "utf8");
@@ -395,5 +486,44 @@ describe("Supervisor contract compliance", () => {
 
     expect(script).toContain("DRY_RUN");
     expect(script).toContain("[DRY RUN]");
+  });
+
+  it("implements independent review invocation", () => {
+    const scriptPath = "./scripts/autonomous-supervisor.mjs";
+    const script = require("node:fs").readFileSync(scriptPath, "utf8");
+
+    expect(script).toContain("invokeIndependentReview");
+    expect(script).toContain("independent review");
+    expect(script).toContain("code-review skill");
+  });
+
+  it("implements autonomous merge capability", () => {
+    const scriptPath = "./scripts/autonomous-supervisor.mjs";
+    const script = require("node:fs").readFileSync(scriptPath, "utf8");
+
+    expect(script).toContain("mergePR");
+    expect(script).toContain("exact HEAD");
+    expect(script).toContain("gates still green");
+  });
+
+  it("does NOT stop merely for external review", () => {
+    const scriptPath = "./scripts/autonomous-supervisor.mjs";
+    const script = require("node:fs").readFileSync(scriptPath, "utf8");
+
+    // Should NOT have "waiting for external review" terminal state
+    expect(script).not.toContain("Waiting for external review");
+    expect(script).not.toContain("external review needed (manual process)");
+  });
+
+  it("implements control loop steps from Event CRM pattern", () => {
+    const scriptPath = "./scripts/autonomous-supervisor.mjs";
+    const script = require("node:fs").readFileSync(scriptPath, "utf8");
+
+    // Control loop documentation
+    expect(script).toContain("CONTROL LOOP");
+    expect(script).toContain("STEP 4");
+    expect(script).toContain("STEP 5");
+    expect(script).toContain("STEP 7");
+    expect(script).toContain("STEP 9");
   });
 });

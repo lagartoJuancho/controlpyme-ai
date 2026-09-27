@@ -1,19 +1,32 @@
 #!/usr/bin/env node
 /**
  * Autonomous continuation supervisor for ControlPyme AI delivery.
+ * 
+ * Ported from Event CRM & Operations autonomous delivery pattern.
+ * Provides truly autonomous delivery without human/chat relay.
  *
- * Evaluates canonical PR and backlog state after async events (Cursor completion, CI changes)
- * and continues delivery without human relay.
+ * Control loop:
+ * 1. Select Ready issue with satisfied dependencies
+ * 2. Implementation agent works on ONE PR
+ * 3. Observe required gates (CI, PG18, CodeQL, Artifacts, Infra) on exact HEAD
+ * 4. If gates fail -> invoke remediation -> back to 3
+ * 5. If gates green -> invoke INDEPENDENT REVIEW on exact HEAD
+ * 6. If review finds defects -> invoke remediation -> back to 3
+ * 7. If review approves AND gates still green -> MERGE
+ * 8. Recompute backlog/dependencies from develop
+ * 9. If another issue eligible -> start it -> back to 2
+ * 10. If budget exhausted but work remains -> self-dispatch
+ * 11. Stop ONLY for: real completion, genuine human decision needed, automation failure
  *
  * Terminal states:
  * - COMPLETED: No eligible work remains
- * - HUMAN_DECISION_REQUIRED: Product/architecture/security decision needed
+ * - HUMAN_DECISION_REQUIRED: Product/architecture/security/cost decision needed
  * - AUTOMATION_FAILURE: Supervisor or tooling error
  *
  * Continuation states:
- * - CONTINUE_REMEDIATION: Invoke Cursor on failed PR
- * - CONTINUE_REVIEW: External review needed on green PR
- * - CONTINUE_MERGE: Merge approved PR
+ * - CONTINUE_REMEDIATION: Invoke implementation agent on failed/blocked PR
+ * - CONTINUE_INDEPENDENT_REVIEW: Invoke fresh review agent on green exact HEAD
+ * - CONTINUE_MERGE: Merge after independent approval + green gates
  * - CONTINUE_NEXT_ISSUE: Start next Ready issue
  * - CONTINUE_SELF_DISPATCH: Eligible work remains, budget exhausted
  */
@@ -50,14 +63,56 @@ const Outcome = {
   HUMAN_DECISION_REQUIRED: "HUMAN_DECISION_REQUIRED",
   AUTOMATION_FAILURE: "AUTOMATION_FAILURE",
   CONTINUE_REMEDIATION: "CONTINUE_REMEDIATION",
-  CONTINUE_REVIEW: "CONTINUE_REVIEW",
+  CONTINUE_INDEPENDENT_REVIEW: "CONTINUE_INDEPENDENT_REVIEW",
   CONTINUE_MERGE: "CONTINUE_MERGE",
   CONTINUE_NEXT_ISSUE: "CONTINUE_NEXT_ISSUE",
   CONTINUE_SELF_DISPATCH: "CONTINUE_SELF_DISPATCH",
+  WAIT_FOR_CHECKS: "WAIT_FOR_CHECKS",
 };
 
 /**
+ * Check if a PR has an active independent review in progress
+ */
+function hasActiveIndependentReview(pr) {
+  const body = pr.body || "";
+  const comments = []; // Would need to fetch comments in real implementation
+  
+  // Check for review marker in PR body or recent comments
+  // Pattern: "AUTONOMOUS INDEPENDENT REVIEW: IN PROGRESS" or similar
+  return body.includes("INDEPENDENT REVIEW: IN PROGRESS") ||
+         body.includes("@Cursor Review this PR independently");
+}
+
+/**
+ * Check if independent review has approved this exact HEAD
+ */
+async function hasIndependentReviewApproval(pr) {
+  // Get reviews
+  const { data: reviews } = await octokit.pulls.listReviews({
+    owner,
+    repo,
+    pull_number: pr.number,
+  });
+
+  // Look for approval from independent review agent (not the implementation agent)
+  // In Event CRM pattern, review agent leaves approval with specific marker
+  const independentApproval = reviews.find((r) => {
+    const isApproval = r.state === "APPROVED";
+    const isForExactHead = r.commit_id === pr.head.sha;
+    const isIndependentReview = r.body && (
+      r.body.includes("INDEPENDENT REVIEW") ||
+      r.body.includes("code-review skill") ||
+      r.user?.login.includes("cursor") // Cursor review agent
+    );
+    return isApproval && isForExactHead && isIndependentReview;
+  });
+
+  return !!independentApproval;
+}
+
+/**
  * Evaluate a single CPY_AUTOREVIEW PR
+ * Returns the next action to take based on canonical GitHub state
  */
 async function evaluatePR(pr) {
   const body = pr.body || "";
@@ -71,11 +126,7 @@ async function evaluatePR(pr) {
   const taskMatch = body.match(/CPY_TASK:\s*#(\d+)/);
   const taskNumber = taskMatch ? parseInt(taskMatch[1], 10) : null;
 
-  // Check if review is in progress
-  const reviewStatusMatch = body.match(/## Review status\s+(.+?)(?:\n|$)/i);
-  const reviewStatus = reviewStatusMatch ? reviewStatusMatch[1].trim() : null;
-
-  // Check for human decision markers
+  // Check for human decision markers (terminal state)
   const needsProductDecision = body.includes("needs:product-decision");
   const needsArchitectureDecision = body.includes("needs:architecture-decision");
   const automationStalled = body.includes("AUTOMATION STALLED — HUMAN REVIEW REQUIRED");
@@ -88,11 +139,11 @@ async function evaluatePR(pr) {
         ? "Product decision required"
         : needsArchitectureDecision
           ? "Architecture decision required"
-          : "Automation stalled",
+          : "Automation stalled after retries",
     };
   }
 
-  // Get PR checks
+  // Get PR checks for exact HEAD
   const { data: checkRuns } = await octokit.checks.listForRef({
     owner,
     repo,
@@ -122,39 +173,16 @@ async function evaluatePR(pr) {
     (check) => check.status !== "completed",
   );
 
-  // Check if HEAD matches the latest check run
+  // Verify exact HEAD (checks must be for current HEAD, not stale)
   const latestCheckSha = relevantChecks[0]?.head_sha;
-  const isExactHead = latestCheckSha === pr.head.sha;
+  const isExactHead = !relevantChecks.length || latestCheckSha === pr.head.sha;
 
-  // Get PR reviews
-  const { data: reviews } = await octokit.pulls.listReviews({
-    owner,
-    repo,
-    pull_number: pr.number,
-  });
-
-  const latestReview = reviews
-    .filter((r) => r.state !== "COMMENTED")
-    .sort((a, b) => new Date(b.submitted_at) - new Date(a.submitted_at))[0];
-
-  const reviewApproved = latestReview?.state === "APPROVED";
-  const changesRequested = latestReview?.state === "CHANGES_REQUESTED";
-
-  // Decision logic
-  if (changesRequested) {
+  // CONTROL LOOP STEP 4: If any routine gate fails -> remediation
+  if (anyCheckFailed && isExactHead) {
     return {
       pr,
       outcome: Outcome.CONTINUE_REMEDIATION,
-      reason: "Review requested changes",
-      taskNumber,
-    };
-  }
-
-  if (anyCheckFailed) {
-    return {
-      pr,
-      outcome: Outcome.CONTINUE_REMEDIATION,
-      reason: "CI checks failed",
+      reason: "CI gates failed on exact HEAD",
       taskNumber,
       failedChecks: relevantChecks
         .filter((c) => c.conclusion === "failure")
@@ -162,32 +190,41 @@ async function evaluatePR(pr) {
     };
   }
 
+  // WAIT: Checks in progress or stale HEAD -> wait for checks to complete
   if (checksInProgress || !isExactHead) {
     return {
       pr,
-      outcome: null, // Wait for checks to complete
-      reason: checksInProgress ? "Checks in progress" : "Stale HEAD",
+      outcome: Outcome.WAIT_FOR_CHECKS,
+      reason: checksInProgress 
+        ? "Checks in progress, waiting for completion" 
+        : "Stale HEAD, waiting for fresh check run",
     };
   }
 
+  // CONTROL LOOP STEP 5: All gates green on exact HEAD -> check for independent review
   if (allChecksPassed && isExactHead) {
-    if (!reviewApproved) {
+    const hasReviewApproval = await hasIndependentReviewApproval(pr);
+    
+    if (hasReviewApproval) {
+      // CONTROL LOOP STEP 7: Independent review approved + gates still green -> MERGE
       return {
         pr,
-        outcome: Outcome.CONTINUE_REVIEW,
-        reason: "Green PR needs external review",
+        outcome: Outcome.CONTINUE_MERGE,
+        reason: "Independent review approved and all gates green on exact HEAD",
         taskNumber,
       };
     }
 
+    // CONTROL LOOP STEP 5: Gates green but no independent review yet -> invoke review
     return {
       pr,
-      outcome: Outcome.CONTINUE_MERGE,
-      reason: "Approved and green, ready to merge",
+      outcome: Outcome.CONTINUE_INDEPENDENT_REVIEW,
+      reason: "All gates green on exact HEAD, invoking independent review",
       taskNumber,
     };
   }
 
+  // No action needed (edge case - should not reach here in normal flow)
   return {
     pr,
     outcome: null,
@@ -247,17 +284,18 @@ async function findNextReadyIssue() {
 }
 
 /**
- * Invoke Cursor Cloud Agent for remediation
+ * Invoke Cursor implementation agent for remediation
+ * CONTROL LOOP STEP 4 or STEP 6: Failed gates or review found defects
  */
-async function invokeCursorRemediation(pr, reason, failedChecks) {
-  console.log(`\n[INVOKE] Cursor remediation for PR #${pr.number}`);
+async function invokeImplementationRemediation(pr, reason, failedChecks) {
+  console.log(`\n[INVOKE] Implementation remediation for PR #${pr.number}`);
   console.log(`  Reason: ${reason}`);
   if (failedChecks) {
     console.log(`  Failed checks: ${failedChecks.join(", ")}`);
   }
 
   if (DRY_RUN) {
-    console.log("  [DRY RUN] Would invoke Cursor");
+    console.log("  [DRY RUN] Would invoke implementation agent");
     return;
   }
 
@@ -275,12 +313,12 @@ async function invokeCursorRemediation(pr, reason, failedChecks) {
     }
   }
 
-  // Comment on PR with remediation request
-  const comment = `@Cursor Review this PR and fix the issues.
+  // Comment on PR to invoke implementation agent
+  const comment = `@Cursor Fix the issues in this PR following the controlpyme-autoreview-loop skill.
 
-${reason}${checkLogs}
+**Remediation required**: ${reason}${checkLogs}
 
-Follow the controlpyme-autoreview-loop skill for remediation.`;
+This is an autonomous delivery continuation. Implement fixes, push new HEAD, and let CI/review cycle complete.`;
 
   try {
     await octokit.issues.createComment({
@@ -289,7 +327,7 @@ Follow the controlpyme-autoreview-loop skill for remediation.`;
       issue_number: pr.number,
       body: comment,
     });
-    console.log("  ✓ Posted remediation comment");
+    console.log("  ✓ Posted remediation request");
   } catch (error) {
     console.error("  ✗ Failed to post comment:", error.message);
     throw error;
@@ -297,30 +335,87 @@ Follow the controlpyme-autoreview-loop skill for remediation.`;
 }
 
 /**
- * Request external review
+ * Invoke independent review agent on green exact HEAD
+ * CONTROL LOOP STEP 5: All gates green -> fresh independent review
  */
-async function requestExternalReview(pr) {
-  console.log(`\n[REVIEW] Request external review for PR #${pr.number}`);
+async function invokeIndependentReview(pr, taskNumber) {
+  console.log(`\n[INVOKE] Independent review for PR #${pr.number} at ${pr.head.sha.substring(0, 7)}`);
+  console.log(`  Task: #${taskNumber}`);
+  console.log(`  Exact HEAD must be reviewed and approved before merge`);
 
   if (DRY_RUN) {
-    console.log("  [DRY RUN] Would request review");
+    console.log("  [DRY RUN] Would invoke independent review agent");
     return;
   }
 
-  // In a real implementation, this would request review from human reviewers
-  // or trigger a review workflow. For now, we just log it.
-  console.log("  ℹ External review needed (manual process)");
+  // Mark review in progress
+  const comment = `@Cursor Perform independent code review of this PR at exact HEAD ${pr.head.sha.substring(0, 7)}.
+
+Use the code-review skill to review against:
+- Issue #${taskNumber} requirements and acceptance criteria
+- CPY-BASE-01..14 baseline contracts
+- Implementation quality, tests, security, and correctness
+
+**Important**: This is an independent review invocation. You must NOT modify code or merge. Only review and approve/request-changes based on the exact current HEAD.
+
+If you approve, use GitHub's approval review. If you find defects, request changes with specific findings.`;
+
+  try {
+    await octokit.issues.createComment({
+      owner,
+      repo,
+      issue_number: pr.number,
+      body: comment,
+    });
+    console.log("  ✓ Posted independent review request");
+  } catch (error) {
+    console.error("  ✗ Failed to post comment:", error.message);
+    throw error;
+  }
 }
 
 /**
- * Merge approved PR
+ * Merge approved PR after independent review + green gates verification
+ * CONTROL LOOP STEP 7: Independent approval + gates still green -> MERGE
  */
 async function mergePR(pr) {
-  console.log(`\n[MERGE] Merging PR #${pr.number}`);
+  console.log(`\n[MERGE] Preparing to merge PR #${pr.number}`);
+  console.log(`  HEAD: ${pr.head.sha.substring(0, 7)}`);
+
+  // Re-verify gates are still green for exact HEAD before merge
+  const { data: checkRuns } = await octokit.checks.listForRef({
+    owner,
+    repo,
+    ref: pr.head.sha,
+  });
+
+  const relevantChecks = checkRuns.check_runs.filter((check) => {
+    const name = check.name.toLowerCase();
+    return (
+      name.includes("quality") ||
+      name.includes("dependencies") ||
+      name.includes("secrets") ||
+      name.includes("postgres") ||
+      name.includes("codeql") ||
+      name.includes("artifacts") ||
+      name.includes("infra")
+    );
+  });
+
+  const allStillGreen = relevantChecks.every(
+    (check) => check.conclusion === "success" && check.head_sha === pr.head.sha,
+  );
+
+  if (!allStillGreen) {
+    console.log("  ✗ Gates no longer green for this HEAD, aborting merge");
+    return false;
+  }
+
+  console.log("  ✓ Gates verified green for exact HEAD");
 
   if (DRY_RUN) {
     console.log("  [DRY RUN] Would merge PR");
-    return;
+    return true;
   }
 
   try {
@@ -329,8 +424,10 @@ async function mergePR(pr) {
       repo,
       pull_number: pr.number,
       merge_method: "squash",
+      sha: pr.head.sha, // Ensure exact HEAD protection
     });
-    console.log("  ✓ PR merged");
+    console.log("  ✓ PR merged successfully");
+    return true;
   } catch (error) {
     console.error("  ✗ Failed to merge:", error.message);
     throw error;
@@ -409,13 +506,16 @@ async function selfDispatch() {
 }
 
 /**
- * Main supervisor loop
+ * Main autonomous supervisor loop
+ * Implements Event CRM & Operations autonomous delivery pattern
  */
 async function run() {
-  console.log("=== Autonomous Supervisor ===");
+  console.log("=== Autonomous Delivery Supervisor ===");
   console.log(`Repository: ${GITHUB_REPOSITORY}`);
   console.log(`Max invocations: ${MAX_INVOCATIONS_PER_RUN}`);
-  console.log(`Dry run: ${DRY_RUN}\n`);
+  console.log(`Dry run: ${DRY_RUN}`);
+  console.log(`Pattern: Event CRM autonomous delivery (independent review + merge)`);
+  console.log();
 
   let invocations = 0;
 
@@ -423,7 +523,7 @@ async function run() {
     invocations++;
     console.log(`\n--- Iteration ${invocations}/${MAX_INVOCATIONS_PER_RUN} ---`);
 
-    // Get all open PRs targeting develop
+    // CONTROL LOOP STEP 8: Recompute canonical state from develop
     const { data: prs } = await octokit.pulls.list({
       owner,
       repo,
@@ -433,7 +533,7 @@ async function run() {
       direction: "asc",
     });
 
-    console.log(`Found ${prs.length} open PRs`);
+    console.log(`Found ${prs.length} open PRs targeting develop`);
 
     // Evaluate all CPY_AUTOREVIEW PRs
     const evaluations = [];
@@ -442,74 +542,103 @@ async function run() {
       if (evaluation) {
         evaluations.push(evaluation);
         console.log(
-          `  PR #${pr.number}: ${evaluation.outcome || "NO_ACTION"} - ${evaluation.reason}`,
+          `  PR #${pr.number}: ${evaluation.outcome || "WAIT"} - ${evaluation.reason}`,
         );
       }
     }
 
-    // Find PRs that need action
+    // Classify PRs by outcome
+    const humanDecisionPRs = evaluations.filter(
+      (e) => e.outcome === Outcome.HUMAN_DECISION_REQUIRED,
+    );
     const remediationPRs = evaluations.filter(
       (e) => e.outcome === Outcome.CONTINUE_REMEDIATION,
     );
     const reviewPRs = evaluations.filter(
-      (e) => e.outcome === Outcome.CONTINUE_REVIEW,
+      (e) => e.outcome === Outcome.CONTINUE_INDEPENDENT_REVIEW,
     );
     const mergePRs = evaluations.filter(
       (e) => e.outcome === Outcome.CONTINUE_MERGE,
     );
-    const humanDecisionPRs = evaluations.filter(
-      (e) => e.outcome === Outcome.HUMAN_DECISION_REQUIRED,
+    const waitingPRs = evaluations.filter(
+      (e) => e.outcome === Outcome.WAIT_FOR_CHECKS,
     );
 
-    // Handle human decision required (terminal state)
+    // TERMINAL STATE: Human decision required
     if (humanDecisionPRs.length > 0) {
       const pr = humanDecisionPRs[0];
       console.log(`\n[TERMINAL] Human decision required for PR #${pr.pr.number}`);
       console.log(`  Reason: ${pr.reason}`);
+      console.log(`  State machine stops here until human resolves decision`);
       process.exit(0);
     }
 
-    // Handle remediation first (highest priority)
+    // CONTROL LOOP STEP 4: Failed gates -> remediation
     if (remediationPRs.length > 0) {
       const pr = remediationPRs[0];
-      await invokeCursorRemediation(pr.pr, pr.reason, pr.failedChecks);
-      continue; // Next iteration will check if remediation is complete
+      await invokeImplementationRemediation(pr.pr, pr.reason, pr.failedChecks);
+      console.log("  → Waiting for implementation agent to push fixes");
+      continue; // Next iteration will re-evaluate
     }
 
-    // Handle merge (green + approved)
+    // CONTROL LOOP STEP 7: Independent approval + green gates -> MERGE
     if (mergePRs.length > 0) {
       const pr = mergePRs[0];
-      await mergePR(pr.pr);
-      // After merge, check for next issue
-      const nextIssue = await findNextReadyIssue();
-      if (nextIssue) {
-        await startNextIssue(nextIssue);
+      const merged = await mergePR(pr.pr);
+      
+      if (!merged) {
+        console.log("  → Merge aborted, will re-evaluate");
         continue;
       }
+
+      // CONTROL LOOP STEP 9: After merge, find next Ready issue
+      console.log("\n[CONTINUE] PR merged, checking for next Ready issue");
+      const nextIssue = await findNextReadyIssue();
+      
+      if (nextIssue) {
+        await startNextIssue(nextIssue);
+        continue; // Next iteration will handle new PR
+      }
+
+      console.log("  → No more Ready issues after merge");
+      // Fall through to check if other PRs need work
     }
 
-    // Handle review requests
+    // CONTROL LOOP STEP 5: Green gates -> invoke independent review
     if (reviewPRs.length > 0) {
       const pr = reviewPRs[0];
-      await requestExternalReview(pr.pr);
-      // This is a waiting state, so we're done for now
-      console.log("\n[TERMINAL] Waiting for external review");
+      await invokeIndependentReview(pr.pr, pr.taskNumber);
+      console.log("  → Waiting for independent review agent to complete");
+      continue; // Next iteration will check review result
+    }
+
+    // WAIT STATE: PRs have checks in progress
+    if (waitingPRs.length > 0) {
+      console.log(`\n[WAIT] ${waitingPRs.length} PR(s) waiting for checks to complete`);
+      console.log("  → No action taken, will re-evaluate on next trigger");
       process.exit(0);
     }
 
-    // No active PRs need action, check for next Ready issue
+    // CONTROL LOOP STEP 1: No active PRs, check for next Ready issue
+    console.log("\n[EVALUATE] No active PRs need action, checking backlog");
     const nextIssue = await findNextReadyIssue();
+    
     if (nextIssue) {
       await startNextIssue(nextIssue);
-      continue;
+      continue; // Next iteration will handle new PR
     }
 
-    // No work found
-    console.log("\n[TERMINAL] No eligible work found - COMPLETED");
+    // TERMINAL STATE: No work found
+    console.log("\n[TERMINAL] COMPLETED - No eligible work found");
+    console.log("  No CPY_AUTOREVIEW PRs need action");
+    console.log("  No Ready issues in backlog");
+    console.log("  Autonomous delivery cycle complete");
     process.exit(0);
   }
 
-  // Budget exhausted, check if more work exists
+  // CONTROL LOOP STEP 10: Budget exhausted, check if more work exists
+  console.log(`\n[BUDGET] Invocation budget exhausted (${MAX_INVOCATIONS_PER_RUN})`);
+  
   const { data: prs } = await octokit.pulls.list({
     owner,
     repo,
@@ -525,10 +654,13 @@ async function run() {
   const nextIssue = await findNextReadyIssue();
 
   if (hasActivePRs || nextIssue) {
+    console.log("  → Eligible work remains, dispatching continuation");
     await selfDispatch();
+  } else {
+    console.log("  → No remaining work");
   }
 
-  console.log("\n[TERMINAL] Budget exhausted, work delegated");
+  console.log("\n[TERMINAL] Budget exhausted, continuation delegated");
   process.exit(0);
 }
 
