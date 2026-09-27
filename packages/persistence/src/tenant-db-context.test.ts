@@ -219,7 +219,7 @@ describe("TenantDbContext validation (unit)", () => {
       expect(pool.connect).toHaveBeenCalled();
       expect(mockClient.query).toHaveBeenCalledWith("BEGIN ISOLATION LEVEL READ COMMITTED");
       expect(mockClient.query).toHaveBeenCalledWith("SHOW transaction_isolation");
-      expect(mockClient.query).toHaveBeenCalledWith("SET LOCAL app.workspace_id = $1", [
+      expect(mockClient.query).toHaveBeenCalledWith("SELECT set_config('app.workspace_id', $1, true)", [
         "workspace-123",
       ]);
       expect(mockClient.query).toHaveBeenCalledWith("COMMIT");
@@ -246,10 +246,10 @@ describe("TenantDbContext validation (unit)", () => {
       const result = await withTenantDbContext(pool, { tenantContext: context }, userFn);
 
       expect(result).toBe("user-result");
-      expect(mockClient.query).toHaveBeenCalledWith("SET LOCAL app.workspace_id = $1", [
+      expect(mockClient.query).toHaveBeenCalledWith("SELECT set_config('app.workspace_id', $1, true)", [
         "workspace-456",
       ]);
-      expect(mockClient.query).toHaveBeenCalledWith("SET LOCAL app.actor_id = $1", ["user-789"]);
+      expect(mockClient.query).toHaveBeenCalledWith("SELECT set_config('app.actor_id', $1, true)", ["user-789"]);
       expect(mockClient.query).toHaveBeenCalledWith("COMMIT");
       expect(mockClient.release).toHaveBeenCalled();
     });
