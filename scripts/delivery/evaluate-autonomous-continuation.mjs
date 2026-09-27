@@ -26,11 +26,12 @@ const MAX_REMEDIATION_ATTEMPTS = 3;
  */
 
 async function main() {
-  console.log("Evaluating autonomous delivery state...");
+  console.error("Evaluating autonomous delivery state...");
 
   const state = await inspectCanonicalState();
   const decision = evaluateNextAction(state);
 
+  // Output ONLY valid JSON to stdout (scripts/workflows parse this)
   console.log(JSON.stringify(decision, null, 2));
   process.exit(0);
 }
@@ -53,7 +54,7 @@ async function inspectCanonicalState() {
     );
 
     if (!prsJson || prsJson.trim() === "") {
-      console.log("No PRs found");
+      console.error("No PRs found");
     } else {
       const allPRs = JSON.parse(prsJson);
 

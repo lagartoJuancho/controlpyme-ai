@@ -112,7 +112,7 @@ Timestamp: ${new Date().toISOString()}`;
 }
 
 function escapeComment(text) {
-  return text.replace(/"/g, '\\"').replace(/\n/g, "\\n");
+  return text.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n");
 }
 
 function execCommand(cmd) {

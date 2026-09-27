@@ -132,7 +132,12 @@ async function runCursor(prompt) {
 }
 
 function escapeForShell(text) {
-  return text.replace(/"/g, '\\"').replace(/\$/g, "\\$").replace(/`/g, "\\`").replace(/\n/g, "\\n");
+  return text
+    .replace(/\\/g, "\\\\")
+    .replace(/"/g, '\\"')
+    .replace(/\$/g, "\\$")
+    .replace(/`/g, "\\`")
+    .replace(/\n/g, "\\n");
 }
 
 function getRepoFullName() {
