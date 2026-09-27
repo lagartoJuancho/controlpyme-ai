@@ -76,7 +76,7 @@ jobs:
           echo "context=$CONTEXT" >> $GITHUB_OUTPUT
 
           # Determine if we should continue processing
-          if [[ "$ACTION" == "COMPLETE" ]] || [[ "$ACTION" == "AWAIT_REVIEW" ]]; then
+          if [[ "$ACTION" == "COMPLETE" ]]; then
             echo "should_continue=false" >> $GITHUB_OUTPUT
           else
             echo "should_continue=true" >> $GITHUB_OUTPUT
@@ -124,6 +124,10 @@ jobs:
               echo "target=$(echo $CONTEXT | jq -r '.pr')" >> $GITHUB_OUTPUT
               echo "branch=$(echo $CONTEXT | jq -r '.branch')" >> $GITHUB_OUTPUT
               ;;
+            "AWAIT_REVIEW")
+              echo "mode=request-review" >> $GITHUB_OUTPUT
+              echo "target=$(echo $CONTEXT | jq -r '.pr')" >> $GITHUB_OUTPUT
+              ;;
             "MERGE_READY")
               echo "mode=merge" >> $GITHUB_OUTPUT
               echo "target=$(echo $CONTEXT | jq -r '.pr')" >> $GITHUB_OUTPUT
@@ -150,6 +154,15 @@ jobs:
           node scripts/delivery/run-supervised-cursor-loop.mjs \
             ${{ steps.mode.outputs.mode }} \
             ${{ steps.mode.outputs.target }}
+
+      - name: Request independent review
+        if: steps.mode.outputs.mode == 'request-review'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ steps.mode.outputs.target }}
+        run: |
+          echo "Requesting independent review for PR #$PR_NUMBER"
+          node scripts/delivery/request-independent-review.mjs $PR_NUMBER
 
       - name: Merge PR
         if: steps.mode.outputs.mode == 'merge'
@@ -193,7 +206,8 @@ jobs:
         env:
           ACTION: ${{ needs.evaluate.outputs.action }}
         run: |
-          # Chain if we merged or remediated successfully
+          # Chain if we merged, remediated, or implemented successfully
+          # Do NOT chain on AWAIT_REVIEW - wait for review event to re-trigger
           if [[ "$ACTION" == "MERGE_READY" ]] || [[ "$ACTION" == "REMEDIATE_PR" ]] || [[ "$ACTION" == "CONTINUE_NEXT_ISSUE" ]]; then
             echo "should_chain=true" >> $GITHUB_OUTPUT
           else

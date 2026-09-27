@@ -63,14 +63,21 @@ async function inspectCanonicalState() {
       for (const pr of allPRs) {
         const prBody = execCommand(`gh pr view ${pr.number} --json body --jq '.body'`);
         if (prBody.includes("CPY_AUTOREVIEW: ENABLED")) {
-          // Fetch status checks separately (gh pr view has access)
+          // Fetch status checks using gh pr checks (permission-compatible)
           let checks = [];
           try {
-            const checksJson = execCommand(
-              `gh pr view ${pr.number} --json statusCheckRollup --jq '.statusCheckRollup'`,
+            const checksOutput = execCommand(
+              `gh pr checks ${pr.number} --json name,status,conclusion`,
             );
-            if (checksJson && checksJson.trim() !== "" && checksJson !== "null") {
-              checks = JSON.parse(checksJson);
+            if (checksOutput && checksOutput.trim() !== "") {
+              // Parse the JSON output from gh pr checks
+              const parsedChecks = JSON.parse(checksOutput);
+              // Map to format expected by evaluator
+              checks = parsedChecks.map((c) => ({
+                name: c.name,
+                status: c.status.toUpperCase(),
+                conclusion: c.conclusion ? c.conclusion.toUpperCase() : null,
+              }));
             }
           } catch (error) {
             console.error(`Warning: Could not fetch checks for PR #${pr.number}:`, error.message);
