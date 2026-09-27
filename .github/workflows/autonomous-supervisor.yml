@@ -42,15 +42,16 @@ jobs:
     name: Evaluate and Continue
     runs-on: ubuntu-latest
 
-    # Anti-loop protection: skip if triggered by automation itself
+    # Anti-loop protection: prevent infinite self-triggering via commit message marker
+    # Do NOT suppress github-actions[bot] sender - CI completion events need to trigger supervisor
     if: |
-      !contains(github.event.head_commit.message, '[skip-supervisor]') &&
-      (github.event_name == 'workflow_dispatch' ||
-       github.event.sender.login != 'github-actions[bot]')
+      !contains(github.event.head_commit.message, '[skip-supervisor]')
 
     env:
       COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      DELIVERY_GITHUB_TOKEN: ${{ secrets.DELIVERY_GITHUB_TOKEN || secrets.GITHUB_TOKEN }}
+      CURSOR_API_KEY: ${{ secrets.CURSOR_API_KEY }}
       GITHUB_REPOSITORY: ${{ github.repository }}
       SUPERVISOR_MAX_INVOCATIONS: "5"
       SUPERVISOR_DRY_RUN: ${{ github.event.inputs.dry_run || 'false' }}
@@ -59,7 +60,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
-          ref: develop
+          # PR validation: checkout PR HEAD to test new script
+          # Production continuation: checkout develop for canonical state
+          ref: ${{ github.event.pull_request.head.sha || 'develop' }}
           fetch-depth: 0
 
       - name: Setup Node.js 24 LTS
@@ -72,6 +75,21 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Validate credentials
+        run: |
+          if [ -z "$CURSOR_API_KEY" ]; then
+            echo "::error::CURSOR_API_KEY secret required for autonomous delivery"
+            exit 1
+          fi
+          if [ -z "$DELIVERY_GITHUB_TOKEN" ]; then
+            echo "::warning::DELIVERY_GITHUB_TOKEN not set, using GITHUB_TOKEN (may have workflow trigger limitations)"
+          fi
+
+      - name: Install Cursor CLI
+        run: |
+          curl -fsSL https://download.cursor.sh/linux/install.sh | sh
+          echo "$HOME/.cursor/bin" >> $GITHUB_PATH
 
       - name: Install GitHub CLI
         run: |

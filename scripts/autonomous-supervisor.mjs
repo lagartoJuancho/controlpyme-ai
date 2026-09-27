@@ -32,15 +32,24 @@
  */
 
 import { Octokit } from "@octokit/rest";
-import { execSync } from "node:child_process";
+import { execSync, spawnSync } from "node:child_process";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 
-const GITHUB_TOKEN = process.env.GITHUB_TOKEN;
+const GITHUB_TOKEN = process.env.DELIVERY_GITHUB_TOKEN || process.env.GITHUB_TOKEN;
+const CURSOR_API_KEY = process.env.CURSOR_API_KEY;
 const GITHUB_REPOSITORY = process.env.GITHUB_REPOSITORY;
 const MAX_INVOCATIONS_PER_RUN = parseInt(process.env.SUPERVISOR_MAX_INVOCATIONS || "5", 10);
 const DRY_RUN = process.env.SUPERVISOR_DRY_RUN === "true";
 
 if (!GITHUB_TOKEN) {
-  console.error("GITHUB_TOKEN environment variable required");
+  console.error("GITHUB_TOKEN or DELIVERY_GITHUB_TOKEN environment variable required");
+  process.exit(1);
+}
+
+if (!CURSOR_API_KEY && !DRY_RUN) {
+  console.error("CURSOR_API_KEY environment variable required for autonomous agent invocation");
+  console.error("Set DRY_RUN=true to test without invoking agents");
   process.exit(1);
 }
 
@@ -51,6 +60,23 @@ if (!GITHUB_REPOSITORY) {
 
 const [owner, repo] = GITHUB_REPOSITORY.split("/");
 const octokit = new Octokit({ auth: GITHUB_TOKEN });
+
+/**
+ * Required CI gates for ControlPyme PRs
+ * These must all pass before independent review/merge
+ */
+const REQUIRED_GATES = [
+  "Quality", // CI quality check
+  "Security / Dependencies", // Dependency audit
+  "Security / Secrets", // Secret scan
+  "Local PostgreSQL 18", // PG18 tests
+  // CodeQL, Artifacts, Infra are checked by workflow name, not check name
+];
+
+/**
+ * Required workflow names that must complete successfully
+ */
+const REQUIRED_WORKFLOWS = ["CodeQL", "Artifacts", "Infra Policy"];
 
 /**
  * Supervisor state machine outcomes
@@ -84,6 +110,9 @@ function hasActiveIndependentReview(pr) {
 
 /**
  * Check if independent review has approved this exact HEAD
+ *
+ * Robust detection: approval must be fresh, exact-head, independent context,
+ * with explicit INDEPENDENT REVIEW marker binding to exact HEAD.
  */
 async function hasIndependentReviewApproval(pr) {
   // Get reviews
@@ -93,17 +122,20 @@ async function hasIndependentReviewApproval(pr) {
     pull_number: pr.number,
   });
 
-  // Look for approval from independent review agent (not the implementation agent)
-  // In Event CRM pattern, review agent leaves approval with specific marker
+  // Look for approval from independent review agent
+  // Must have:
+  // 1. APPROVED state
+  // 2. Exact HEAD match (commit_id === pr.head.sha)
+  // 3. Independent review marker in body ("INDEPENDENT REVIEW" required)
+  // 4. Recent enough (not implementation agent self-approval)
   const independentApproval = reviews.find((r) => {
     const isApproval = r.state === "APPROVED";
     const isForExactHead = r.commit_id === pr.head.sha;
-    const isIndependentReview =
-      r.body &&
-      (r.body.includes("INDEPENDENT REVIEW") ||
-        r.body.includes("code-review skill") ||
-        r.user?.login.includes("cursor")); // Cursor review agent
-    return isApproval && isForExactHead && isIndependentReview;
+    const hasIndependentMarker =
+      r.body && (r.body.includes("INDEPENDENT REVIEW") || r.body.includes("code-review skill"));
+
+    // Independent review must have explicit marker, not just "cursor" in login
+    return isApproval && isForExactHead && hasIndependentMarker;
   });
 
   return !!independentApproval;
@@ -149,51 +181,98 @@ async function evaluatePR(pr) {
     ref: pr.head.sha,
   });
 
-  const relevantChecks = checkRuns.check_runs.filter((check) => {
-    const name = check.name.toLowerCase();
-    return (
-      name.includes("quality") ||
-      name.includes("dependencies") ||
-      name.includes("secrets") ||
-      name.includes("postgres") ||
-      name.includes("codeql") ||
-      name.includes("artifacts") ||
-      name.includes("infra")
-    );
+  // Get workflow runs for exact HEAD to check CodeQL/Artifacts/Infra
+  const { data: workflowRuns } = await octokit.actions.listWorkflowRunsForRepo({
+    owner,
+    repo,
+    head_sha: pr.head.sha,
+    per_page: 100,
   });
 
-  const allChecksPassed = relevantChecks.every((check) => check.conclusion === "success");
-  const anyCheckFailed = relevantChecks.some((check) => check.conclusion === "failure");
-  const checksInProgress = relevantChecks.some((check) => check.status !== "completed");
+  // Verify all required gates are present and passed (fail-closed on missing/empty)
+  const gateStatus = new Map();
 
-  // Verify exact HEAD (checks must be for current HEAD, not stale)
-  const latestCheckSha = relevantChecks[0]?.head_sha;
-  const isExactHead = !relevantChecks.length || latestCheckSha === pr.head.sha;
+  // Check required check runs
+  for (const gateName of REQUIRED_GATES) {
+    const check = checkRuns.check_runs.find((c) => c.name === gateName);
+    if (!check) {
+      gateStatus.set(gateName, { status: "missing", conclusion: null });
+    } else if (check.status !== "completed") {
+      gateStatus.set(gateName, { status: "in_progress", conclusion: null });
+    } else if (check.head_sha !== pr.head.sha) {
+      gateStatus.set(gateName, { status: "stale", conclusion: check.conclusion });
+    } else {
+      gateStatus.set(gateName, { status: "completed", conclusion: check.conclusion });
+    }
+  }
+
+  // Check required workflows
+  for (const workflowName of REQUIRED_WORKFLOWS) {
+    const run = workflowRuns.workflow_runs.find(
+      (w) => w.name === workflowName && w.head_sha === pr.head.sha,
+    );
+    if (!run) {
+      gateStatus.set(workflowName, { status: "missing", conclusion: null });
+    } else if (run.status !== "completed") {
+      gateStatus.set(workflowName, { status: "in_progress", conclusion: null });
+    } else {
+      gateStatus.set(workflowName, {
+        status: "completed",
+        conclusion: run.conclusion === "success" ? "success" : "failure",
+      });
+    }
+  }
+
+  // Classify gate state
+  const missingGates = Array.from(gateStatus.entries())
+    .filter(([_, s]) => s.status === "missing")
+    .map(([name]) => name);
+
+  const inProgressGates = Array.from(gateStatus.entries())
+    .filter(([_, s]) => s.status === "in_progress")
+    .map(([name]) => name);
+
+  const staleGates = Array.from(gateStatus.entries())
+    .filter(([_, s]) => s.status === "stale")
+    .map(([name]) => name);
+
+  const failedGates = Array.from(gateStatus.entries())
+    .filter(([_, s]) => s.status === "completed" && s.conclusion !== "success")
+    .map(([name]) => name);
+
+  const allGatesGreen =
+    missingGates.length === 0 &&
+    inProgressGates.length === 0 &&
+    staleGates.length === 0 &&
+    failedGates.length === 0;
 
   // CONTROL LOOP STEP 4: If any routine gate fails -> remediation
-  if (anyCheckFailed && isExactHead) {
+  if (failedGates.length > 0) {
     return {
       pr,
       outcome: Outcome.CONTINUE_REMEDIATION,
       reason: "CI gates failed on exact HEAD",
       taskNumber,
-      failedChecks: relevantChecks.filter((c) => c.conclusion === "failure").map((c) => c.name),
+      failedChecks: failedGates,
     };
   }
 
-  // WAIT: Checks in progress or stale HEAD -> wait for checks to complete
-  if (checksInProgress || !isExactHead) {
+  // WAIT: Checks missing, in progress, or stale -> wait for checks to complete
+  if (missingGates.length > 0 || inProgressGates.length > 0 || staleGates.length > 0) {
+    const reasons = [];
+    if (missingGates.length > 0) reasons.push(`missing: ${missingGates.join(", ")}`);
+    if (inProgressGates.length > 0) reasons.push(`in progress: ${inProgressGates.join(", ")}`);
+    if (staleGates.length > 0) reasons.push(`stale: ${staleGates.join(", ")}`);
+
     return {
       pr,
       outcome: Outcome.WAIT_FOR_CHECKS,
-      reason: checksInProgress
-        ? "Checks in progress, waiting for completion"
-        : "Stale HEAD, waiting for fresh check run",
+      reason: `Waiting for required gates (${reasons.join("; ")})`,
     };
   }
 
   // CONTROL LOOP STEP 5: All gates green on exact HEAD -> check for independent review
-  if (allChecksPassed && isExactHead) {
+  if (allGatesGreen) {
     const hasReviewApproval = await hasIndependentReviewApproval(pr);
 
     if (hasReviewApproval) {
@@ -272,8 +351,11 @@ async function findNextReadyIssue() {
 }
 
 /**
- * Invoke Cursor implementation agent for remediation
+ * Invoke Cursor implementation agent for remediation via cursor-agent CLI
  * CONTROL LOOP STEP 4 or STEP 6: Failed gates or review found defects
+ *
+ * Event CRM pattern: Install/run cursor-agent headlessly with CURSOR_API_KEY,
+ * then re-evaluate canonical state. Agent prose/exit 0 is never terminal evidence.
  */
 async function invokeImplementationRemediation(pr, reason, failedChecks) {
   console.log(`\n[INVOKE] Implementation remediation for PR #${pr.number}`);
@@ -283,8 +365,8 @@ async function invokeImplementationRemediation(pr, reason, failedChecks) {
   }
 
   if (DRY_RUN) {
-    console.log("  [DRY RUN] Would invoke implementation agent");
-    return;
+    console.log("  [DRY RUN] Would invoke cursor-agent CLI for implementation");
+    return { success: true, dryRun: true };
   }
 
   // Get check logs for failed checks
@@ -292,7 +374,7 @@ async function invokeImplementationRemediation(pr, reason, failedChecks) {
   if (failedChecks && failedChecks.length > 0) {
     try {
       const logsOutput = execSync(
-        `gh run list --repo ${GITHUB_REPOSITORY} --branch ${pr.head.ref} --limit 1 --json databaseId,conclusion,url | jq -r '.[0].url'`,
+        `gh run list --repo ${GITHUB_REPOSITORY} --branch ${pr.head.ref} --limit 1 --json databaseId,url | jq -r '.[0].url'`,
         { encoding: "utf-8" },
       );
       checkLogs = `\n\nFailed CI run: ${logsOutput.trim()}`;
@@ -301,30 +383,74 @@ async function invokeImplementationRemediation(pr, reason, failedChecks) {
     }
   }
 
-  // Comment on PR to invoke implementation agent
-  const comment = `@Cursor Fix the issues in this PR following the controlpyme-autoreview-loop skill.
+  // Prepare prompt for implementation agent
+  const prompt = `Fix the issues in PR #${pr.number} following the controlpyme-autoreview-loop skill.
 
 **Remediation required**: ${reason}${checkLogs}
 
-This is an autonomous delivery continuation. Implement fixes, push new HEAD, and let CI/review cycle complete.`;
+This is an autonomous delivery continuation. Implement fixes, push new HEAD, and let CI/review cycle complete.
+
+PR URL: https://github.com/${GITHUB_REPOSITORY}/pull/${pr.number}
+Branch: ${pr.head.ref}
+Current HEAD: ${pr.head.sha}`;
+
+  // Write prompt to temp file for cursor-agent
+  const promptFile = join(process.cwd(), `.supervisor-prompt-impl-${pr.number}.txt`);
+  writeFileSync(promptFile, prompt, "utf8");
 
   try {
-    await octokit.issues.createComment({
-      owner,
-      repo,
-      issue_number: pr.number,
-      body: comment,
-    });
-    console.log("  ✓ Posted remediation request");
+    console.log("  → Invoking cursor-agent CLI (implementation context)...");
+
+    // Invoke cursor-agent headlessly with bounded execution
+    // Event CRM pattern: cursor-agent -p --force with API key
+    const result = spawnSync(
+      "cursor-agent",
+      [
+        "-p", // Prompt file mode
+        promptFile,
+        "--force", // Force execution without interactive prompts
+        "--api-key",
+        CURSOR_API_KEY,
+        "--repo",
+        GITHUB_REPOSITORY,
+        "--branch",
+        pr.head.ref,
+      ],
+      {
+        encoding: "utf8",
+        timeout: 600000, // 10 minute timeout
+        maxBuffer: 10 * 1024 * 1024, // 10MB buffer
+      },
+    );
+
+    if (result.error) {
+      console.error("  ✗ cursor-agent invocation error:", result.error.message);
+      return { success: false, error: result.error.message };
+    }
+
+    console.log("  ✓ cursor-agent invocation completed");
+    console.log(`  Exit code: ${result.status}`);
+
+    // Event CRM: agent prose/exit 0 is never terminal evidence
+    // Re-evaluation of canonical GitHub state determines success
+    return { success: true, exitCode: result.status, output: result.stdout };
   } catch (error) {
-    console.error("  ✗ Failed to post comment:", error.message);
-    throw error;
+    console.error("  ✗ Failed to invoke cursor-agent:", error.message);
+    return { success: false, error: error.message };
+  } finally {
+    // Clean up prompt file
+    try {
+      execSync(`rm -f ${promptFile}`);
+    } catch {}
   }
 }
 
 /**
- * Invoke independent review agent on green exact HEAD
+ * Invoke independent review agent on green exact HEAD via cursor-agent CLI
  * CONTROL LOOP STEP 5: All gates green -> fresh independent review
+ *
+ * Event CRM pattern: Fresh independent review invocation/context, separate from implementation.
+ * Reviewer must not modify/merge code while reviewing.
  */
 async function invokeIndependentReview(pr, taskNumber) {
   console.log(
@@ -334,33 +460,77 @@ async function invokeIndependentReview(pr, taskNumber) {
   console.log(`  Exact HEAD must be reviewed and approved before merge`);
 
   if (DRY_RUN) {
-    console.log("  [DRY RUN] Would invoke independent review agent");
-    return;
+    console.log("  [DRY RUN] Would invoke cursor-agent CLI for independent review");
+    return { success: true, dryRun: true };
   }
 
-  // Mark review in progress
-  const comment = `@Cursor Perform independent code review of this PR at exact HEAD ${pr.head.sha.substring(0, 7)}.
+  // Prepare prompt for independent review agent
+  const prompt = `Perform independent code review of PR #${pr.number} at exact HEAD ${pr.head.sha}.
 
 Use the code-review skill to review against:
 - Issue #${taskNumber} requirements and acceptance criteria
 - CPY-BASE-01..14 baseline contracts
 - Implementation quality, tests, security, and correctness
 
-**Important**: This is an independent review invocation. You must NOT modify code or merge. Only review and approve/request-changes based on the exact current HEAD.
+**Important**: This is an INDEPENDENT REVIEW invocation with fresh context, separate from implementation.
+You must NOT modify code or merge. Only review and approve/request-changes based on the exact current HEAD.
 
-If you approve, use GitHub's approval review. If you find defects, request changes with specific findings.`;
+If you approve, use GitHub's approval review with "INDEPENDENT REVIEW" marker in the body.
+If you find defects, request changes with specific findings and route back to implementation remediation.
+
+PR URL: https://github.com/${GITHUB_REPOSITORY}/pull/${pr.number}
+Branch: ${pr.head.ref}
+Exact HEAD: ${pr.head.sha}
+Task: #${taskNumber}`;
+
+  // Write prompt to temp file for cursor-agent
+  const promptFile = join(process.cwd(), `.supervisor-prompt-review-${pr.number}.txt`);
+  writeFileSync(promptFile, prompt, "utf8");
 
   try {
-    await octokit.issues.createComment({
-      owner,
-      repo,
-      issue_number: pr.number,
-      body: comment,
-    });
-    console.log("  ✓ Posted independent review request");
+    console.log("  → Invoking cursor-agent CLI (independent review context)...");
+
+    // Invoke cursor-agent headlessly with separate review context
+    const result = spawnSync(
+      "cursor-agent",
+      [
+        "-p", // Prompt file mode
+        promptFile,
+        "--force", // Force execution without interactive prompts
+        "--api-key",
+        CURSOR_API_KEY,
+        "--repo",
+        GITHUB_REPOSITORY,
+        "--branch",
+        pr.head.ref,
+        "--read-only", // Review mode - no code modifications
+      ],
+      {
+        encoding: "utf8",
+        timeout: 600000, // 10 minute timeout
+        maxBuffer: 10 * 1024 * 1024, // 10MB buffer
+      },
+    );
+
+    if (result.error) {
+      console.error("  ✗ cursor-agent invocation error:", result.error.message);
+      return { success: false, error: result.error.message };
+    }
+
+    console.log("  ✓ cursor-agent review invocation completed");
+    console.log(`  Exit code: ${result.status}`);
+
+    // Event CRM: agent prose/exit 0 is never terminal evidence
+    // Check canonical GitHub review state to determine approval
+    return { success: true, exitCode: result.status, output: result.stdout };
   } catch (error) {
-    console.error("  ✗ Failed to post comment:", error.message);
-    throw error;
+    console.error("  ✗ Failed to invoke cursor-agent:", error.message);
+    return { success: false, error: error.message };
+  } finally {
+    // Clean up prompt file
+    try {
+      execSync(`rm -f ${promptFile}`);
+    } catch {}
   }
 }
 
@@ -425,48 +595,95 @@ async function mergePR(pr) {
 }
 
 /**
- * Start next Ready issue
+ * Start next Ready issue via cursor-agent CLI
+ * CONTROL LOOP STEP 2: Implementation agent works on ONE PR
  */
 async function startNextIssue(issue) {
   console.log(`\n[START] Starting issue #${issue.number}: ${issue.title}`);
 
   if (DRY_RUN) {
-    console.log("  [DRY RUN] Would start issue");
-    return;
+    console.log("  [DRY RUN] Would invoke cursor-agent CLI to start issue");
+    return { success: true, dryRun: true };
   }
 
-  // Invoke Cursor on the issue
-  const comment = `@Cursor Implement this issue following the controlpyme-autoreview-loop skill.
+  // Prepare prompt for implementation agent
+  const prompt = `Implement issue #${issue.number} following the controlpyme-autoreview-loop skill.
 
-Create a new branch and PR with CPY_AUTOREVIEW: ENABLED.`;
+Create a new branch and PR with CPY_AUTOREVIEW: ENABLED.
+
+Issue URL: https://github.com/${GITHUB_REPOSITORY}/issues/${issue.number}
+Issue title: ${issue.title}
+
+This is an autonomous delivery continuation. Create implementation PR, push changes, and let CI/review cycle validate.`;
+
+  // Write prompt to temp file for cursor-agent
+  const promptFile = join(process.cwd(), `.supervisor-prompt-issue-${issue.number}.txt`);
+  writeFileSync(promptFile, prompt, "utf8");
 
   try {
-    await octokit.issues.createComment({
-      owner,
-      repo,
-      issue_number: issue.number,
-      body: comment,
-    });
+    console.log("  → Invoking cursor-agent CLI (implementation context)...");
+
+    // Invoke cursor-agent headlessly to start issue
+    const result = spawnSync(
+      "cursor-agent",
+      [
+        "-p", // Prompt file mode
+        promptFile,
+        "--force", // Force execution without interactive prompts
+        "--api-key",
+        CURSOR_API_KEY,
+        "--repo",
+        GITHUB_REPOSITORY,
+        "--base-branch",
+        "develop",
+      ],
+      {
+        encoding: "utf8",
+        timeout: 600000, // 10 minute timeout
+        maxBuffer: 10 * 1024 * 1024, // 10MB buffer
+      },
+    );
+
+    if (result.error) {
+      console.error("  ✗ cursor-agent invocation error:", result.error.message);
+      return { success: false, error: result.error.message };
+    }
+
+    console.log("  ✓ cursor-agent issue start invocation completed");
+    console.log(`  Exit code: ${result.status}`);
 
     // Update issue to in-progress
-    await octokit.issues.addLabels({
-      owner,
-      repo,
-      issue_number: issue.number,
-      labels: ["status:in-progress"],
-    });
+    try {
+      await octokit.issues.addLabels({
+        owner,
+        repo,
+        issue_number: issue.number,
+        labels: ["status:in-progress"],
+      });
 
-    await octokit.issues.removeLabel({
-      owner,
-      repo,
-      issue_number: issue.number,
-      name: "status:ready",
-    });
+      await octokit.issues
+        .removeLabel({
+          owner,
+          repo,
+          issue_number: issue.number,
+          name: "status:ready",
+        })
+        .catch(() => {}); // Ignore if label doesn't exist
 
-    console.log("  ✓ Issue started");
+      console.log("  ✓ Issue labels updated");
+    } catch (error) {
+      console.warn("  ⚠ Could not update issue labels:", error.message);
+    }
+
+    return { success: true, exitCode: result.status, output: result.stdout };
   } catch (error) {
-    console.error("  ✗ Failed to start issue:", error.message);
-    throw error;
+    console.error("  ✗ Failed to invoke cursor-agent:", error.message);
+    return { success: false, error: error.message };
+  } finally {
+    // Clean up prompt file
+    try {
+      execSync(`rm -f ${promptFile}`);
+    } catch {}
   }
 }
 
