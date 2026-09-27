@@ -1083,12 +1083,21 @@ requirements:
       - type: unit-test
         ref: packages/access/src/workos-client.test.ts
       - type: unit-test
+        ref: packages/access/test/workos-production-client.test.ts
+      - type: unit-test
+        ref: packages/access/test/identity-resolution.test.ts
+      - type: integration-test
+        ref: packages/access/src/identity-resolution.integration.test.ts
+      - type: unit-test
         ref: apps/api/src/auth.controller.ts
     status: IMPLEMENTED_UNVERIFIED
     notes: >
-      WorkOS AuthKit integration boundary implemented with fake client for #65 (no live credentials).
-      Real WorkOS SDK integration and production IdP config remain deferred. ControlPyme authorizes
-      from PostgreSQL; WorkOS only authenticates.
+      WorkOS AuthKit integration boundary (ProductionWorkOSClient using @workos-inc/node SDK) plus
+      external-to-internal identity resolution (WorkOS user_id/organization_id -> ControlPyme User/
+      Workspace/Membership) implemented per security review. Tests use doubles; no live credentials.
+      Fail-closed on provider error/config. Real IdP OAuth flow and production WorkOS environment
+      config remain deferred (env-based fallback to fake for tests). ControlPyme authorizes from
+      PostgreSQL; WorkOS only authenticates.
 
   - id: D-ARCH-250
     source: CPY-BASE-13
@@ -1110,6 +1119,9 @@ requirements:
     notes: >
       HttpOnly secure cookie-based session (cpy_session). No bearer token in localStorage. Session
       token is opaque (not JWT). SessionGuard validates cookie on every authenticated request.
+      Logout revokes server-side session deterministically before clearing cookie (security review
+      finding 5). Identity resolution maps WorkOS IDs to ControlPyme internal IDs; snapshot actual
+      authorization_version from Membership (security review findings 1 & 2).
 
   - id: D-ARCH-251
     source: CPY-BASE-13
@@ -1170,12 +1182,16 @@ requirements:
       - type: unit-test
         ref: packages/access/src/session-service.test.ts
       - type: unit-test
+        ref: packages/access/test/seller-association-validator.test.ts
+      - type: unit-test
         ref: apps/api/src/actor.decorator.ts
     status: IMPLEMENTED_UNVERIFIED
     notes: >
       ActorContext type with user, workspace, membership, role, capabilities, scopes, auth assurance
       and session. Minimal implementation for #65; full capabilities/scopes matrix deferred to #66.
       SessionGuard attaches ActorContext to request; @Actor() decorator injects it into controllers.
+      ACTIVE SELLER fail-closed via ISellerAssociationValidator port (security review finding 3);
+      FailClosedSellerValidator always returns false until EP-14-008 Seller persistence.
 
   - id: D-ARCH-240
     source: CPY-BASE-13
@@ -1345,17 +1361,23 @@ requirements:
     epics: [EP-14-004]
     vertical_slices: []
     implementation:
-      modules: [persistence]
-      issue: "#64"
+      modules: [persistence, access]
+      issue: "#64, #65"
     verification:
       - type: postgresql-integration
         ref: packages/persistence/src/access-identity.integration.test.ts
       - type: migration-test
         ref: packages/persistence/src/migration-fresh.integration.test.ts
+      - type: unit-test
+        ref: packages/access/test/identity-resolution.test.ts
+      - type: integration-test
+        ref: packages/access/src/identity-resolution.integration.test.ts
     status: IMPLEMENTED_UNVERIFIED
     notes: >
       Workspace table with unique workos_organization_id mapping establishes 1:1 WorkOS Organization
-      ↔ Workspace identity foundation. Integration tests verify uniqueness constraint. Runtime
+      ↔ Workspace identity foundation. IdentityResolutionService resolves WorkOS external IDs to
+      internal ControlPyme entities (security review finding 1); fails closed on missing/ambiguous
+      mappings. Integration tests verify uniqueness constraint and resolution scenarios. Runtime
       WorkOS Organization callbacks and synchronization logic remain EP-14-004 continuation scope.
       Membership, roles, capabilities and authorization_version remain in PostgreSQL per baseline.
 

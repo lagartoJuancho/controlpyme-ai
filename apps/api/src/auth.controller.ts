@@ -1,12 +1,17 @@
 /**
  * Authentication controller (WorkOS AuthKit integration boundary).
  * Handles auth callback, session creation, logout.
- * Issue #65.
+ * Issue #65 - security review updates.
  */
 
 import { Controller, Get, Post, Query, Res, HttpStatus, Inject, UseGuards } from "@nestjs/common";
 import { type FastifyReply } from "fastify";
-import { SessionService, type IWorkOSClient, type ActorContext } from "@controlpyme/access";
+import {
+  SessionService,
+  IdentityResolutionService,
+  type IWorkOSClient,
+  type ActorContext,
+} from "@controlpyme/access";
 import { SessionGuard, SESSION_COOKIE_NAME, type AuthenticatedRequest } from "./session.guard.js";
 import { Actor } from "./actor.decorator.js";
 
@@ -16,20 +21,26 @@ import { Actor } from "./actor.decorator.js";
 export const WORKOS_CLIENT = Symbol("WORKOS_CLIENT");
 
 /**
+ * Token for identity resolution service DI.
+ */
+export const IDENTITY_RESOLVER = Symbol("IDENTITY_RESOLVER");
+
+/**
  * Authentication controller.
- * Minimal implementation for #65; full OAuth flow deferred.
+ * Implements WorkOS AuthKit integration boundary with identity resolution.
  */
 @Controller("auth")
 export class AuthController {
   constructor(
     @Inject(WORKOS_CLIENT) private readonly workosClient: IWorkOSClient,
+    @Inject(IDENTITY_RESOLVER) private readonly identityResolver: IdentityResolutionService,
     private readonly sessionService: SessionService,
   ) {}
 
   /**
-   * WorkOS auth callback handler (simplified).
-   * Real implementation would handle full OAuth flow.
-   * For #65: demonstrates session creation after WorkOS authentication.
+   * WorkOS auth callback handler.
+   * Security review finding 1: External ID resolution.
+   * Security review finding 2: Snapshot actual authorization_version.
    */
   @Get("callback")
   async callback(@Query("code") code: string, @Res({ passthrough: false }) reply: FastifyReply) {
@@ -37,16 +48,20 @@ export class AuthController {
       // Step 1: Verify auth code with WorkOS (fails closed on provider error)
       const authResult = await this.workosClient.verifyAuthCode(code);
 
-      // Step 2: Map WorkOS user/organization to ControlPyme User/Workspace
-      // For #65: assume User/Workspace already exist (seeded or from #64)
-      // Real implementation would create/update User/Workspace here
+      // Step 2: Resolve WorkOS external IDs to ControlPyme internal IDs (security review finding 1)
+      const resolvedIdentity = await this.identityResolver.resolveIdentity(
+        authResult.userId,
+        authResult.organizationId,
+      );
 
-      // Step 3: Create ControlPyme session (enforces ACTIVE membership, fail closed)
+      // Step 3: Create ControlPyme session with resolved identity
+      // Uses actual authorization_version from Membership (security review finding 2)
+      // Enforces ACTIVE membership and SELLER association (security review finding 3)
       const { token, sessionId } = await this.sessionService.createSession({
-        userId: authResult.userId,
-        workspaceId: authResult.organizationId,
+        userId: resolvedIdentity.userId,
+        workspaceId: resolvedIdentity.workspaceId,
         externalSessionId: authResult.sessionId,
-        authorizationVersion: 1, // From membership
+        authorizationVersion: resolvedIdentity.authorizationVersion,
         authTime: new Date(),
       });
 
@@ -64,7 +79,7 @@ export class AuthController {
         sessionId,
       });
     } catch (error) {
-      // Fail closed: provider error or membership validation failure
+      // Fail closed: provider error, identity resolution failure, or membership validation failure
       return reply.status(HttpStatus.UNAUTHORIZED).send({
         error: "Authentication failed",
         message: error instanceof Error ? error.message : "Unknown error",
@@ -74,14 +89,13 @@ export class AuthController {
 
   /**
    * Logout endpoint (revoke session).
+   * Security review finding 5: Revoke server-side session before clearing cookie.
    */
   @Post("logout")
   @UseGuards(SessionGuard)
   async logout(@Actor() actor: ActorContext, @Res({ passthrough: false }) reply: FastifyReply) {
-    // Revoke session
-    // Note: SessionGuard already validated the token, but we don't have direct access to it
-    // For #65: revoke by session ID from ActorContext
-    // Real implementation might extract token from cookie again
+    // Revoke session by sessionId (security review finding 5)
+    await this.sessionService.revokeSessionById(actor.sessionId);
 
     // Clear cookie
     reply.clearCookie(SESSION_COOKIE_NAME, {

@@ -8,3 +8,6 @@
 export * from "./types.js";
 export * from "./workos-client.js";
 export * from "./session-service.js";
+export * from "./identity-resolution.js";
+export * from "./seller-association-validator.js";
+export * from "./workos-production-client.js";

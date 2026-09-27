@@ -1379,6 +1379,246 @@ describe("SessionService (unit - no DB)", () => {
     });
   });
 
+  describe("SELLER association enforcement (security review finding 3)", () => {
+    it("creates session for ADMIN without SELLER validation", async () => {
+      const selectFn = vi.fn().mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([
+              {
+                userId: "user-1",
+                workspaceId: "workspace-1",
+                role: "ADMIN",
+                status: "ACTIVE",
+                authorizationVersion: 1,
+              },
+            ]),
+          }),
+        }),
+      });
+
+      const insertFn = vi.fn().mockReturnValue({
+        values: vi.fn().mockResolvedValue(undefined),
+      });
+
+      mockDb.select = selectFn;
+      mockDb.insert = insertFn;
+
+      const mockSellerValidator = {
+        validateSellerAssociation: vi.fn(),
+      };
+
+      const serviceWithValidator = new SessionService(mockDb as any, mockSellerValidator);
+
+      await serviceWithValidator.createSession({
+        userId: "user-1",
+        workspaceId: "workspace-1",
+        authorizationVersion: 1,
+        authTime: new Date(),
+      });
+
+      // ADMIN role should not trigger SELLER validation
+      expect(mockSellerValidator.validateSellerAssociation).not.toHaveBeenCalled();
+    });
+
+    it("creates session for OPERATOR without SELLER validation", async () => {
+      const selectFn = vi.fn().mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([
+              {
+                userId: "user-1",
+                workspaceId: "workspace-1",
+                role: "OPERATOR",
+                status: "ACTIVE",
+                authorizationVersion: 1,
+              },
+            ]),
+          }),
+        }),
+      });
+
+      const insertFn = vi.fn().mockReturnValue({
+        values: vi.fn().mockResolvedValue(undefined),
+      });
+
+      mockDb.select = selectFn;
+      mockDb.insert = insertFn;
+
+      const mockSellerValidator = {
+        validateSellerAssociation: vi.fn(),
+      };
+
+      const serviceWithValidator = new SessionService(mockDb as any, mockSellerValidator);
+
+      await serviceWithValidator.createSession({
+        userId: "user-1",
+        workspaceId: "workspace-1",
+        authorizationVersion: 1,
+        authTime: new Date(),
+      });
+
+      expect(mockSellerValidator.validateSellerAssociation).not.toHaveBeenCalled();
+    });
+
+    it("fails closed for ACTIVE SELLER when validator returns false", async () => {
+      const selectFn = vi.fn().mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([
+              {
+                userId: "user-1",
+                workspaceId: "workspace-1",
+                role: "SELLER",
+                status: "ACTIVE",
+                authorizationVersion: 1,
+              },
+            ]),
+          }),
+        }),
+      });
+
+      mockDb.select = selectFn;
+
+      const mockSellerValidator = {
+        validateSellerAssociation: vi.fn().mockResolvedValue(false),
+      };
+
+      const serviceWithValidator = new SessionService(mockDb as any, mockSellerValidator);
+
+      await expect(
+        serviceWithValidator.createSession({
+          userId: "user-1",
+          workspaceId: "workspace-1",
+          authorizationVersion: 1,
+          authTime: new Date(),
+        }),
+      ).rejects.toThrow("ACTIVE SELLER requires valid Seller association");
+
+      expect(mockSellerValidator.validateSellerAssociation).toHaveBeenCalledWith(
+        "user-1",
+        "workspace-1",
+      );
+    });
+
+    it("creates session for ACTIVE SELLER when validator returns true", async () => {
+      const selectFn = vi.fn().mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([
+              {
+                userId: "user-1",
+                workspaceId: "workspace-1",
+                role: "SELLER",
+                status: "ACTIVE",
+                authorizationVersion: 1,
+              },
+            ]),
+          }),
+        }),
+      });
+
+      const insertFn = vi.fn().mockReturnValue({
+        values: vi.fn().mockResolvedValue(undefined),
+      });
+
+      mockDb.select = selectFn;
+      mockDb.insert = insertFn;
+
+      const mockSellerValidator = {
+        validateSellerAssociation: vi.fn().mockResolvedValue(true),
+      };
+
+      const serviceWithValidator = new SessionService(mockDb as any, mockSellerValidator);
+
+      const result = await serviceWithValidator.createSession({
+        userId: "user-1",
+        workspaceId: "workspace-1",
+        authorizationVersion: 1,
+        authTime: new Date(),
+      });
+
+      expect(result.token).toBeTruthy();
+      expect(mockSellerValidator.validateSellerAssociation).toHaveBeenCalledWith(
+        "user-1",
+        "workspace-1",
+      );
+    });
+
+    it("skips SELLER validation when no validator provided", async () => {
+      const selectFn = vi.fn().mockReturnValue({
+        from: vi.fn().mockReturnValue({
+          where: vi.fn().mockReturnValue({
+            limit: vi.fn().mockResolvedValue([
+              {
+                userId: "user-1",
+                workspaceId: "workspace-1",
+                role: "SELLER",
+                status: "ACTIVE",
+                authorizationVersion: 1,
+              },
+            ]),
+          }),
+        }),
+      });
+
+      const insertFn = vi.fn().mockReturnValue({
+        values: vi.fn().mockResolvedValue(undefined),
+      });
+
+      mockDb.select = selectFn;
+      mockDb.insert = insertFn;
+
+      const serviceWithoutValidator = new SessionService(mockDb as any);
+
+      // Should succeed when no validator (backward compatibility)
+      const result = await serviceWithoutValidator.createSession({
+        userId: "user-1",
+        workspaceId: "workspace-1",
+        authorizationVersion: 1,
+        authTime: new Date(),
+      });
+
+      expect(result.token).toBeTruthy();
+    });
+  });
+
+  describe("revokeSessionById (security review finding 5)", () => {
+    it("revokes session by session ID", async () => {
+      let capturedValues: any;
+      const updateFn = vi.fn().mockReturnValue({
+        set: vi.fn().mockImplementation((vals) => {
+          capturedValues = vals;
+          return {
+            where: vi.fn().mockResolvedValue(undefined),
+          };
+        }),
+      });
+
+      mockDb.update = updateFn;
+
+      await service.revokeSessionById("session-id-123");
+
+      expect(updateFn).toHaveBeenCalled();
+      expect(capturedValues.revokedAt).toBeInstanceOf(Date);
+    });
+
+    it("revokeSessionById is idempotent", async () => {
+      const updateFn = vi.fn().mockReturnValue({
+        set: vi.fn().mockReturnValue({
+          where: vi.fn().mockResolvedValue(undefined),
+        }),
+      });
+
+      mockDb.update = updateFn;
+
+      await service.revokeSessionById("session-id-123");
+      await service.revokeSessionById("session-id-123"); // Second revoke
+
+      expect(updateFn).toHaveBeenCalledTimes(2);
+    });
+  });
+
   describe("cleanup operations", () => {
     it("cleanupExpiredSessions deletes only expired sessions", async () => {
       const deleteFn = vi.fn().mockReturnValue({

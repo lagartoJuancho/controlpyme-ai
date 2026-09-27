@@ -15,6 +15,7 @@ import type {
   MembershipStatus,
   MembershipRole,
 } from "./types.js";
+import type { ISellerAssociationValidator } from "./seller-association-validator.js";
 
 /**
  * Session timeouts per D-ARCH-251.
@@ -26,11 +27,15 @@ const ABSOLUTE_LIFETIME_MS = 12 * 60 * 60 * 1000; // 12 hours
  * Session lifecycle service.
  */
 export class SessionService {
-  constructor(private db: NodePgDatabase<any>) {}
+  constructor(
+    private db: NodePgDatabase<any>,
+    private sellerValidator?: ISellerAssociationValidator,
+  ) {}
 
   /**
    * Create a new session after successful WorkOS authentication.
    * Enforces ACTIVE membership requirement (D-ARCH-272, D-ARCH requirement).
+   * Enforces ACTIVE SELLER association requirement (security review finding 3).
    * Returns opaque session token (not a JWT).
    */
   async createSession(params: CreateSessionParams): Promise<{ token: string; sessionId: string }> {
@@ -52,6 +57,20 @@ export class SessionService {
 
     if (mbr.status !== "ACTIVE") {
       throw new Error(`Membership status ${mbr.status} is not ACTIVE (fail closed)`);
+    }
+
+    // ACTIVE SELLER requires valid Seller association (security review finding 3)
+    if (mbr.role === "SELLER" && this.sellerValidator) {
+      const hasValidAssociation = await this.sellerValidator.validateSellerAssociation(
+        params.userId,
+        params.workspaceId,
+      );
+
+      if (!hasValidAssociation) {
+        throw new Error(
+          "ACTIVE SELLER requires valid Seller association (fail closed until EP-14-008)",
+        );
+      }
     }
 
     // Generate session ID and token
@@ -168,6 +187,16 @@ export class SessionService {
     const now = new Date();
 
     await this.db.update(session).set({ revokedAt: now }).where(eq(session.tokenHash, tokenHash));
+  }
+
+  /**
+   * Revoke session by session ID.
+   * Used by logout endpoint (security review finding 5).
+   */
+  async revokeSessionById(sessionId: string): Promise<void> {
+    const now = new Date();
+
+    await this.db.update(session).set({ revokedAt: now }).where(eq(session.id, sessionId));
   }
 
   /**
