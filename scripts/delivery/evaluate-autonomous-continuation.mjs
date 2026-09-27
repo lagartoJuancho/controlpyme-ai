@@ -88,33 +88,33 @@ async function inspectCanonicalState() {
     const issuesJson = execCommand(
       `gh issue list --state open --json number,title,labels,assignees --limit 100`,
     );
-    
+
     if (!issuesJson || issuesJson.trim() === "") {
       console.error("Warning: gh issue list returned empty response");
     } else {
       const allIssues = JSON.parse(issuesJson);
 
-    for (const issue of allIssues) {
-      const labels = issue.labels.map((l) => l.name);
-      const isReady = labels.includes("status:ready") || labels.includes("Ready");
-      const isBlocked = labels.some((l) => l.includes("blocked") || l.includes("needs:"));
+      for (const issue of allIssues) {
+        const labels = issue.labels.map((l) => l.name);
+        const isReady = labels.includes("status:ready") || labels.includes("Ready");
+        const isBlocked = labels.some((l) => l.includes("blocked") || l.includes("needs:"));
 
-      if (isReady && !isBlocked) {
-        // Check if there's already a PR for this issue
-        const hasPR = state.activePRs.some(
-          (pr) => pr.title.includes(`#${issue.number}`) || pr.title.includes(issue.title),
-        );
+        if (isReady && !isBlocked) {
+          // Check if there's already a PR for this issue
+          const hasPR = state.activePRs.some(
+            (pr) => pr.title.includes(`#${issue.number}`) || pr.title.includes(issue.title),
+          );
 
-        if (!hasPR) {
-          state.readyIssues.push({
-            number: issue.number,
-            title: issue.title,
-            labels,
-            url: `https://github.com/${getRepoFullName()}/issues/${issue.number}`,
-          });
+          if (!hasPR) {
+            state.readyIssues.push({
+              number: issue.number,
+              title: issue.title,
+              labels,
+              url: `https://github.com/${getRepoFullName()}/issues/${issue.number}`,
+            });
+          }
         }
       }
-    }
     }
   } catch (error) {
     // FAIL CLOSED: GitHub state query failure must NOT be converted to success
@@ -299,7 +299,15 @@ function getRepoFullName() {
 }
 
 function execCommand(cmd) {
-  return execSync(cmd, { encoding: "utf8", stdio: ["pipe", "pipe", "ignore"] });
+  try {
+    return execSync(cmd, { encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] }).trim();
+  } catch (error) {
+    const stderr = error.stderr ? error.stderr.toString() : "";
+    const stdout = error.stdout ? error.stdout.toString() : "";
+    throw new Error(
+      `Command failed: ${cmd}\nExit code: ${error.status}\nStderr: ${stderr}\nStdout: ${stdout}`,
+    );
+  }
 }
 
 main().catch((error) => {
