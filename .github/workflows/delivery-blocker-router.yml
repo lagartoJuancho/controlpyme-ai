@@ -3,11 +3,11 @@ name: Delivery Blocker Router
 on:
   pull_request_review:
     types: [submitted]
-  
+
   workflow_dispatch:
     inputs:
       pr_number:
-        description: 'PR number to analyze'
+        description: "PR number to analyze"
         required: true
         type: string
 
@@ -23,16 +23,16 @@ jobs:
     if: |
       github.event_name == 'workflow_dispatch' ||
       github.event.review.state == 'CHANGES_REQUESTED'
-    
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '24'
-      
+          node-version: "24"
+
       - name: Get PR number
         id: pr
         run: |
@@ -41,7 +41,7 @@ jobs:
           else
             echo "number=${{ github.event.pull_request.number }}" >> $GITHUB_OUTPUT
           fi
-      
+
       - name: Check if CPY_AUTOREVIEW PR
         id: check_autoreview
         env:
@@ -49,13 +49,13 @@ jobs:
           PR_NUMBER: ${{ steps.pr.outputs.number }}
         run: |
           PR_BODY=$(gh pr view $PR_NUMBER --json body --jq '.body')
-          
+
           if echo "$PR_BODY" | grep -q "CPY_AUTOREVIEW: ENABLED"; then
             echo "is_autoreview=true" >> $GITHUB_OUTPUT
           else
             echo "is_autoreview=false" >> $GITHUB_OUTPUT
           fi
-      
+
       - name: Analyze blocker
         if: steps.check_autoreview.outputs.is_autoreview == 'true'
         id: analyze
@@ -64,17 +64,17 @@ jobs:
           PR_NUMBER: ${{ steps.pr.outputs.number }}
         run: |
           node scripts/delivery/review-blocker.mjs $PR_NUMBER > blocker-analysis.json
-          
+
           IS_GENUINE=$(jq -r '.isGenuineBlocker' blocker-analysis.json)
           BLOCKER_TYPE=$(jq -r '.blockerType' blocker-analysis.json)
           REASONS=$(jq -c '.reasons' blocker-analysis.json)
-          
+
           echo "is_genuine=$IS_GENUINE" >> $GITHUB_OUTPUT
           echo "blocker_type=$BLOCKER_TYPE" >> $GITHUB_OUTPUT
           echo "reasons=$REASONS" >> $GITHUB_OUTPUT
-          
+
           cat blocker-analysis.json
-      
+
       - name: Add needs:product-decision label
         if: |
           steps.check_autoreview.outputs.is_autoreview == 'true' &&
@@ -85,7 +85,7 @@ jobs:
           PR_NUMBER: ${{ steps.pr.outputs.number }}
         run: |
           gh pr edit $PR_NUMBER --add-label "needs:product-decision"
-      
+
       - name: Trigger remediation if not genuine blocker
         if: |
           steps.check_autoreview.outputs.is_autoreview == 'true' &&
@@ -95,7 +95,7 @@ jobs:
         run: |
           gh workflow run autonomous-delivery-continue.yml \
             --ref develop
-      
+
       - name: Report genuine blocker
         if: |
           steps.check_autoreview.outputs.is_autoreview == 'true' &&

@@ -4,27 +4,27 @@ on:
   workflow_dispatch:
     inputs:
       force_action:
-        description: 'Force specific action (leave empty for auto-evaluation)'
+        description: "Force specific action (leave empty for auto-evaluation)"
         required: false
         type: choice
         options:
-          - ''
+          - ""
           - implement
           - remediate
           - continue
       target:
-        description: 'Target issue or PR number (if force_action is set)'
+        description: "Target issue or PR number (if force_action is set)"
         required: false
         type: string
-  
+
   # Trigger on PR events for CPY_AUTOREVIEW PRs
   pull_request:
     types: [opened, synchronize, ready_for_review]
-  
+
   # Trigger when CI checks complete
   check_suite:
     types: [completed]
-  
+
   # Trigger on PR reviews
   pull_request_review:
     types: [submitted]
@@ -48,67 +48,66 @@ jobs:
       reason: ${{ steps.evaluate.outputs.reason }}
       context: ${{ steps.evaluate.outputs.context }}
       should_continue: ${{ steps.evaluate.outputs.should_continue }}
-    
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
-          ref: ${{ env.CANONICAL_BRANCH }}
           fetch-depth: 0
-      
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '24'
-      
+          node-version: "24"
+
       - name: Evaluate autonomous continuation
         id: evaluate
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           node scripts/delivery/evaluate-autonomous-continuation.mjs > evaluation.json
-          
+
           ACTION=$(jq -r '.action' evaluation.json)
           REASON=$(jq -r '.reason' evaluation.json)
           CONTEXT=$(jq -c '.context' evaluation.json)
-          
+
           echo "action=$ACTION" >> $GITHUB_OUTPUT
           echo "reason=$REASON" >> $GITHUB_OUTPUT
           echo "context=$CONTEXT" >> $GITHUB_OUTPUT
-          
+
           # Determine if we should continue processing
           if [[ "$ACTION" == "COMPLETE" ]] || [[ "$ACTION" == "AWAIT_REVIEW" ]]; then
             echo "should_continue=false" >> $GITHUB_OUTPUT
           else
             echo "should_continue=true" >> $GITHUB_OUTPUT
           fi
-          
+
           echo "Evaluation result: $ACTION"
           echo "Reason: $REASON"
           echo "Context: $CONTEXT"
-  
+
   execute:
     name: Execute Autonomous Action
     needs: evaluate
     if: needs.evaluate.outputs.should_continue == 'true'
     runs-on: ubuntu-latest
-    
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '24'
-      
+          node-version: "24"
+
       - name: Configure Git
         run: |
           git config --global user.name "ControlPyme Supervisor"
           git config --global user.email "supervisor@controlpyme.ai"
-      
+
       - name: Determine execution mode
         id: mode
         env:
@@ -136,13 +135,13 @@ jobs:
               echo "mode=none" >> $GITHUB_OUTPUT
               ;;
           esac
-      
+
       - name: Checkout PR branch (if remediation)
         if: steps.mode.outputs.mode == 'remediate' && steps.mode.outputs.branch != ''
         run: |
           git fetch origin ${{ steps.mode.outputs.branch }}
           git checkout ${{ steps.mode.outputs.branch }}
-      
+
       - name: Run supervised Cursor loop
         if: steps.mode.outputs.mode == 'implement' || steps.mode.outputs.mode == 'remediate'
         env:
@@ -151,7 +150,7 @@ jobs:
           node scripts/delivery/run-supervised-cursor-loop.mjs \
             ${{ steps.mode.outputs.mode }} \
             ${{ steps.mode.outputs.target }}
-      
+
       - name: Merge PR
         if: steps.mode.outputs.mode == 'merge'
         env:
@@ -160,11 +159,11 @@ jobs:
         run: |
           echo "Merging PR #$PR_NUMBER"
           gh pr merge $PR_NUMBER --squash --auto
-          
+
           # Report success
           node scripts/delivery/report-supervisor-result.mjs SUCCESS \
             '{"pr": "'$PR_NUMBER'", "action": "MERGED", "merged": true}'
-      
+
       - name: Report manual intervention required
         if: steps.mode.outputs.mode == 'escalate'
         env:
@@ -175,7 +174,7 @@ jobs:
           node scripts/delivery/report-supervisor-result.mjs \
             MANUAL_INTERVENTION_REQUIRED \
             '{"reason": "'"$REASON"'", "context": '"$CONTEXT"'}'
-  
+
   chain_continuation:
     name: Chain Next Continuation
     needs: [evaluate, execute]
@@ -184,11 +183,11 @@ jobs:
       needs.evaluate.outputs.should_continue == 'true' &&
       (needs.execute.result == 'success' || needs.execute.result == 'skipped')
     runs-on: ubuntu-latest
-    
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      
+
       - name: Check if should chain
         id: check
         env:
@@ -200,7 +199,7 @@ jobs:
           else
             echo "should_chain=false" >> $GITHUB_OUTPUT
           fi
-      
+
       - name: Trigger next continuation
         if: steps.check.outputs.should_chain == 'true'
         env:
@@ -209,5 +208,5 @@ jobs:
           echo "Triggering next autonomous continuation cycle..."
           gh workflow run autonomous-delivery-continue.yml \
             --ref ${{ env.CANONICAL_BRANCH }}
-          
+
           echo "Next cycle dispatched"

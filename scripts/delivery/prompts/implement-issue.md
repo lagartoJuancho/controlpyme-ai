@@ -55,6 +55,7 @@ Canonical base: `develop`
 ## Stop conditions
 
 If you encounter:
+
 - Product/architecture decision outside baseline
 - MFA/login requirement
 - Missing secret/credential/external config

@@ -13,6 +13,7 @@ Canonical base: `develop`
 ## Required behavior
 
 1. **Sync `develop` and verify clean state**
+
    ```bash
    git checkout develop
    git pull origin develop
@@ -45,6 +46,7 @@ Canonical base: `develop`
 ## Stop conditions
 
 Do NOT invent the next issue. If:
+
 - No issues are labeled Ready
 - All Ready issues are blocked
 - Next planned issue requires product/architecture/security decision

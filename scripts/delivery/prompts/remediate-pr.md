@@ -51,6 +51,7 @@ PR: #{TARGET}
 ## Financial invariants (non-negotiable)
 
 Same as implementation mode:
+
 - Economic event != document != money movement
 - No silent double counting
 - Tenant isolation and idempotency
@@ -60,6 +61,7 @@ Same as implementation mode:
 ## Stop conditions
 
 If you encounter:
+
 - Same implementation blocker repeating without progress
 - Review requesting architectural change outside approved contract
 - Product/financial decision required
