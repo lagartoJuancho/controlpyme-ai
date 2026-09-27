@@ -59,49 +59,54 @@ async function main() {
     process.exit(0);
   }
 
-  // Get potential reviewers
-  const authorLogin = pr.author.login;
+  // INDEPENDENT AUTOMATED REVIEW
+  // Product Owner and PR author must NOT be involved in routine automated review
+  // This should be an automated reviewer bot or approval mechanism
 
-  // Try to get reviewers from CODEOWNERS or collaborators
-  let reviewers = [];
+  const authorLogin = pr.author.login;
+  const ownerLogin = "lagartoJuancho"; // Product Owner - never request
+
+  // Check for automated reviewer bot (e.g., cpy-review-bot, cursor-review-bot)
+  let automatedReviewer = null;
 
   try {
-    // Get repository collaborators with write access
+    // Look for a dedicated review bot account
     const collabJson = execCommand(
       `gh api repos/${repo}/collaborators --jq '[.[] | select(.permissions.push == true) | .login] | join(",")'`,
     );
 
     if (collabJson && collabJson.trim()) {
-      // First try non-author reviewers
-      const nonAuthorReviewers = collabJson.split(",").filter((r) => r !== authorLogin && r !== "");
-
-      if (nonAuthorReviewers.length > 0) {
-        reviewers = nonAuthorReviewers;
-      } else {
-        // If no other reviewers, request from author (they can review but not approve their own PR)
-        // This is appropriate for solo repos where owner is the independent reviewer
-        reviewers = collabJson.split(",").filter((r) => r !== "");
-      }
+      const collaborators = collabJson.split(",").filter((r) => r !== "");
+      // Find bot accounts (conventionally end with -bot or [bot])
+      automatedReviewer = collaborators.find(
+        (c) => (c.endsWith("-bot") || c.endsWith("[bot]")) && c !== authorLogin,
+      );
     }
   } catch (error) {
     console.error("Warning: Could not fetch collaborators:", error.message);
   }
 
-  if (reviewers.length === 0) {
-    console.error(`No eligible reviewers found for PR #${prNumber}`);
-    // Post a comment indicating manual review is needed
-    try {
-      const comment = `⚠️ Autonomous delivery supervisor: All exact-HEAD gates are green, but no reviewers could be automatically assigned. Manual review request needed.`;
-      execCommand(`gh pr comment ${prNumber} --body "${comment.replace(/"/g, '\\"')}"`);
-    } catch (err) {
-      console.error("Could not post comment:", err.message);
-    }
-    process.exit(0);
+  if (!automatedReviewer) {
+    console.error(`No automated reviewer bot found for PR #${prNumber}`);
+    console.error(`Required: Configure automated review bot (e.g., cpy-review-bot)`);
+    console.error(`Owner (@${ownerLogin}) should NOT be used for routine automated review`);
+
+    // Emit MANUAL_INTERVENTION_REQUIRED for missing automated reviewer
+    console.log(
+      JSON.stringify({
+        success: false,
+        pr: parseInt(prNumber),
+        error: "MANUAL_INTERVENTION_REQUIRED",
+        reason: "No automated reviewer bot configured",
+        required: "Configure automated review bot (e.g., cpy-review-bot) with push access",
+      }),
+    );
+    process.exit(1); // Fail to trigger MANUAL_INTERVENTION_REQUIRED
   }
 
-  // Request review from first eligible reviewer
-  const reviewer = reviewers[0];
-  console.error(`Requesting review from @${reviewer} for PR #${prNumber}`);
+  // Request review from automated reviewer
+  const reviewer = automatedReviewer;
+  console.error(`Requesting automated review from @${reviewer} for PR #${prNumber}`);
 
   try {
     execCommand(`gh pr edit ${prNumber} --add-reviewer ${reviewer}`);

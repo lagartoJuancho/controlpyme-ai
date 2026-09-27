@@ -66,22 +66,34 @@ async function inspectCanonicalState() {
           // Fetch status checks using gh pr checks (permission-compatible)
           let checks = [];
           try {
-            const checksOutput = execCommand(
-              `gh pr checks ${pr.number} --json name,status,conclusion`,
-            );
+            const checksOutput = execCommand(`gh pr checks ${pr.number} --json name,state,bucket`);
             if (checksOutput && checksOutput.trim() !== "") {
               // Parse the JSON output from gh pr checks
               const parsedChecks = JSON.parse(checksOutput);
-              // Map to format expected by evaluator
+              // Map bucket to conclusion format (bucket: pass/fail/pending/skipping/cancel)
               checks = parsedChecks.map((c) => ({
                 name: c.name,
-                status: c.status.toUpperCase(),
-                conclusion: c.conclusion ? c.conclusion.toUpperCase() : null,
+                status: c.state === "PENDING" || c.state === "QUEUED" ? "IN_PROGRESS" : "COMPLETED",
+                // Map bucket to conclusion
+                conclusion:
+                  c.bucket === "fail"
+                    ? "FAILURE"
+                    : c.bucket === "pass"
+                      ? "SUCCESS"
+                      : c.bucket === "pending"
+                        ? null
+                        : c.bucket === "skipping"
+                          ? "SKIPPED"
+                          : c.bucket === "cancel"
+                            ? "CANCELLED"
+                            : null,
               }));
             }
           } catch (error) {
-            console.error(`Warning: Could not fetch checks for PR #${pr.number}:`, error.message);
-            // Continue without checks rather than failing completely
+            // FAIL CLOSED: Cannot evaluate without check data
+            console.error(`FATAL: Could not fetch checks for PR #${pr.number}:`, error.message);
+            console.error("Cannot evaluate delivery state without exact-HEAD check data");
+            process.exit(1);
           }
 
           state.activePRs.push({
