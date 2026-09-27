@@ -47,7 +47,7 @@ export default defineConfig({
       "apps/api/vitest.config.ts",
       "apps/worker/vitest.config.ts",
       "apps/scheduler/vitest.config.ts",
-      "apps/web/vite.config.ts",
+      "apps/web/vitest.config.ts",
       "packages/persistence",
       "packages/shared-kernel",
     ],
