@@ -144,11 +144,13 @@ async function setTenantContextVariables(
   context: TenantContext,
 ): Promise<void> {
   // Set workspace_id (mandatory)
-  await client.query("SET LOCAL app.workspace_id = $1", [context.workspaceId]);
+  // Using set_config with is_local=true (third parameter) for transaction-local scope
+  // equivalent to SET LOCAL but accepts bind parameters
+  await client.query("SELECT set_config('app.workspace_id', $1, true)", [context.workspaceId]);
 
   // Set actor_id (optional; omit if not provided)
   if (context.actorId !== undefined) {
-    await client.query("SET LOCAL app.actor_id = $1", [context.actorId]);
+    await client.query("SELECT set_config('app.actor_id', $1, true)", [context.actorId]);
   }
 }
 

@@ -219,7 +219,7 @@ describe.runIf(runIntegration)("TenantDbContext (D-ARCH-411, INV-SEC-031/032/033
         withTenantDbContext(client.pool, { tenantContext: context }, async () => {
           return "should not execute";
         }),
-      ).rejects.toThrow(/workspace_id.*required.*non-empty/i);
+      ).rejects.toThrow(/workspaceId.*required.*non-empty/i);
     });
 
     it("rejects whitespace-only workspace_id", async () => {
@@ -229,7 +229,7 @@ describe.runIf(runIntegration)("TenantDbContext (D-ARCH-411, INV-SEC-031/032/033
         withTenantDbContext(client.pool, { tenantContext: context }, async () => {
           return "should not execute";
         }),
-      ).rejects.toThrow(/workspace_id.*required.*non-empty/i);
+      ).rejects.toThrow(/workspaceId.*required.*non-empty/i);
     });
 
     it("rejects empty actor_id when provided", async () => {
@@ -242,7 +242,7 @@ describe.runIf(runIntegration)("TenantDbContext (D-ARCH-411, INV-SEC-031/032/033
         withTenantDbContext(client.pool, { tenantContext: context }, async () => {
           return "should not execute";
         }),
-      ).rejects.toThrow(/actor_id.*non-empty/i);
+      ).rejects.toThrow(/actorId.*non-empty/i);
     });
 
     it("rejects whitespace-only actor_id when provided", async () => {
@@ -255,7 +255,7 @@ describe.runIf(runIntegration)("TenantDbContext (D-ARCH-411, INV-SEC-031/032/033
         withTenantDbContext(client.pool, { tenantContext: context }, async () => {
           return "should not execute";
         }),
-      ).rejects.toThrow(/actor_id.*non-empty/i);
+      ).rejects.toThrow(/actorId.*non-empty/i);
     });
 
     it("accepts valid UUIDv7 workspace_id", async () => {
