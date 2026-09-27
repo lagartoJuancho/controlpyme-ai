@@ -163,25 +163,33 @@ WHERE rolname = 'controlpyme_runtime';
 -- rolname              | is_superuser | can_create_db | can_create_role | can_login | can_replicate | can_bypass_rls
 -- controlpyme_runtime  | f            | f             | f               | t         | f             | f
 
--- Verify schema permissions
-SELECT
-  grantee,
-  table_schema,
-  privilege_type
-FROM information_schema.schema_privileges
-WHERE grantee = 'controlpyme_runtime'
-ORDER BY table_schema, privilege_type;
-
--- Verify table permissions (sample from access schema)
-SELECT
-  grantee,
-  table_schema,
-  table_name,
-  privilege_type
-FROM information_schema.table_privileges
-WHERE grantee = 'controlpyme_runtime'
-  AND table_schema = 'access'
-ORDER BY table_name, privilege_type;
+-- Verify schema USAGE permissions using PostgreSQL-native function
+-- Check each schema that should have been granted USAGE
+DO $$
+DECLARE
+  target_schema TEXT;
+  schemas TEXT[] := ARRAY[
+    'access', 'organization', 'parties', 'sales', 'expenses', 'treasury',
+    'documents', 'reconciliation', 'commissions', 'tax', 'ai', 'imports',
+    'audit', 'system', 'channels', 'projections', 'persistence'
+  ];
+  has_usage BOOLEAN;
+  schema_exists BOOLEAN;
+BEGIN
+  RAISE NOTICE 'Verifying USAGE privileges for controlpyme_runtime:';
+  FOREACH target_schema IN ARRAY schemas
+  LOOP
+    SELECT EXISTS (SELECT 1 FROM information_schema.schemata WHERE schema_name = target_schema) INTO schema_exists;
+    IF schema_exists THEN
+      has_usage := has_schema_privilege('controlpyme_runtime', target_schema, 'USAGE');
+      RAISE NOTICE 'Schema %: USAGE = %', target_schema, has_usage;
+      IF NOT has_usage THEN
+        RAISE EXCEPTION 'controlpyme_runtime missing USAGE on schema %', target_schema;
+      END IF;
+    END IF;
+  END LOOP;
+END
+$$;
 
 -- ============================================================================
 -- Production deployment notes
