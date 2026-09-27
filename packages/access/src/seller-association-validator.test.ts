@@ -4,7 +4,7 @@
  */
 
 import { describe, it, expect } from "vitest";
-import { FailClosedSellerValidator } from "../src/seller-association-validator.js";
+import { FailClosedSellerValidator } from "./seller-association-validator.js";
 
 describe("FailClosedSellerValidator", () => {
   it("should fail closed for SELLER (no Seller table exists yet)", async () => {
