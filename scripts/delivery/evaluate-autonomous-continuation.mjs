@@ -96,13 +96,37 @@ async function inspectCanonicalState() {
             process.exit(1);
           }
 
+          // Fetch reviews with commit SHA info
+          let detailedReviews = [];
+          try {
+            const reviewsJson = execCommand(
+              `gh api repos/${getRepoFullName()}/pulls/${pr.number}/reviews --jq '.'`,
+            );
+            if (reviewsJson && reviewsJson.trim() !== "") {
+              const allReviews = JSON.parse(reviewsJson);
+              detailedReviews = allReviews.map((r) => ({
+                state: r.state,
+                commit_id: r.commit_id,
+                submitted_at: r.submitted_at,
+                user: r.user ? r.user.login : null,
+              }));
+            }
+          } catch (error) {
+            console.error(
+              `Warning: Could not fetch detailed reviews for PR #${pr.number}:`,
+              error.message,
+            );
+            detailedReviews = pr.reviews || [];
+          }
+
           state.activePRs.push({
             number: pr.number,
             title: pr.title,
             branch: pr.headRefName,
+            headSha: headSha,
             state: pr.state,
             isDraft: pr.isDraft,
-            reviews: pr.reviews || [],
+            reviews: detailedReviews,
             checks: checks,
             mergeable: pr.mergeable,
             url: `https://github.com/${getRepoFullName()}/pull/${pr.number}`,
@@ -225,8 +249,10 @@ function evaluateNextAction(state) {
       };
     }
 
-    // Check if PR is approved and all checks pass
-    const approved = pr.reviews.some((r) => r.state === "APPROVED");
+    // Check if PR has exact-HEAD approval (reject stale reviews)
+    const exactHeadApproval = pr.reviews.some(
+      (r) => r.state === "APPROVED" && r.commit_id === pr.headSha,
+    );
     const allChecksPassed =
       pr.checks.length > 0 &&
       pr.checks.every(
@@ -235,14 +261,14 @@ function evaluateNextAction(state) {
       );
 
     if (
-      approved &&
+      exactHeadApproval &&
       allChecksPassed &&
       pendingChecks.length === 0 &&
       pr.mergeable !== "CONFLICTING"
     ) {
       return {
         action: "MERGE_READY",
-        reason: `PR #${pr.number} is approved and all checks passed`,
+        reason: `PR #${pr.number} has exact-HEAD approval (SHA: ${pr.headSha.substring(0, 7)}) and all checks passed`,
         context: {
           pr: pr.number,
           branch: pr.branch,
@@ -263,10 +289,17 @@ function evaluateNextAction(state) {
       };
     }
 
-    if (!approved) {
+    if (!exactHeadApproval) {
+      const hasStaleApproval = pr.reviews.some(
+        (r) => r.state === "APPROVED" && r.commit_id !== pr.headSha,
+      );
+      const reason = hasStaleApproval
+        ? `PR #${pr.number} has stale approval - new commits require fresh review (current HEAD: ${pr.headSha.substring(0, 7)})`
+        : `PR #${pr.number} is awaiting review approval`;
+
       return {
         action: "AWAIT_REVIEW",
-        reason: `PR #${pr.number} is awaiting review approval`,
+        reason,
         context: {
           pr: pr.number,
           url: pr.url,

@@ -159,6 +159,7 @@ jobs:
 
       - name: Request independent review
         if: steps.mode.outputs.mode == 'request-review'
+        id: review
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ steps.mode.outputs.target }}
@@ -167,6 +168,17 @@ jobs:
         run: |
           echo "Running independent automated review for PR #$PR_NUMBER"
           node scripts/delivery/request-independent-review.mjs $PR_NUMBER
+          echo "review_posted=true" >> $GITHUB_OUTPUT
+
+      - name: Chain after automated review
+        if: steps.mode.outputs.mode == 'request-review' && steps.review.outputs.review_posted == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.DELIVERY_GITHUB_TOKEN }}
+        run: |
+          echo "Automated review posted - immediately re-evaluating delivery state"
+          echo "This prevents deadlock when github-actions posts review (no webhook event)"
+          gh workflow run autonomous-delivery-continue.yml \
+            --ref ${{ env.CANONICAL_BRANCH }}
 
       - name: Merge PR
         if: steps.mode.outputs.mode == 'merge'

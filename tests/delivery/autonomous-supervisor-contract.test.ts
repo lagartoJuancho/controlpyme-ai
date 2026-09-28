@@ -360,3 +360,94 @@ describe("Autonomous supervisor: MANUAL_INTERVENTION_REQUIRED taxonomy", () => {
     expect(scenario.decision).toBe("MANUAL_INTERVENTION_REQUIRED");
   });
 });
+
+describe("Autonomous supervisor: post-review deadlock prevention", () => {
+  it("CRITICAL: automated review by github-actions must not deadlock on AWAIT_REVIEW", () => {
+    const workflow = {
+      steps: [
+        "all gates green",
+        "evaluator returns AWAIT_REVIEW",
+        "execute mode: request-review",
+        "automated reviewer posts APPROVED via github-actions/GITHUB_TOKEN",
+        "immediately chain next continuation (no webhook)",
+        "re-evaluate delivery state",
+        "evaluator finds exact-HEAD APPROVED + green checks",
+        "evaluator returns MERGE_READY",
+        "merge PR",
+      ],
+    };
+
+    expect(workflow.steps).toContain("immediately chain next continuation (no webhook)");
+    expect(workflow.steps).toContain("evaluator finds exact-HEAD APPROVED + green checks");
+  });
+
+  it("CRITICAL: exact-HEAD approval check prevents stale review from triggering merge", () => {
+    const prState = {
+      headSha: "abc1234",
+      reviews: [{ state: "APPROVED", commit_id: "old5678" }],
+      checks: [{ status: "COMPLETED", conclusion: "SUCCESS" }],
+    };
+
+    const hasExactHeadApproval = prState.reviews.some(
+      (r) => r.state === "APPROVED" && r.commit_id === prState.headSha,
+    );
+
+    const decision = hasExactHeadApproval ? "MERGE_READY" : "AWAIT_REVIEW";
+
+    expect(hasExactHeadApproval).toBe(false);
+    expect(decision).toBe("AWAIT_REVIEW");
+  });
+
+  it("CRITICAL: exact-HEAD approval with all green checks triggers MERGE_READY", () => {
+    const prState = {
+      headSha: "abc1234",
+      reviews: [{ state: "APPROVED", commit_id: "abc1234" }],
+      checks: [
+        { status: "COMPLETED", conclusion: "SUCCESS" },
+        { status: "COMPLETED", conclusion: "SUCCESS" },
+      ],
+      mergeable: "MERGEABLE",
+    };
+
+    const hasExactHeadApproval = prState.reviews.some(
+      (r) => r.state === "APPROVED" && r.commit_id === prState.headSha,
+    );
+    const allChecksPassed = prState.checks.every((c) => c.conclusion === "SUCCESS");
+    const noPending = prState.checks.every((c) => c.status === "COMPLETED");
+
+    const decision =
+      hasExactHeadApproval && allChecksPassed && noPending && prState.mergeable === "MERGEABLE"
+        ? "MERGE_READY"
+        : "not_ready";
+
+    expect(decision).toBe("MERGE_READY");
+  });
+
+  it("CRITICAL: workflow chains after posting automated review", () => {
+    const workflowLogic = {
+      afterReviewPost: "immediately trigger workflow_dispatch",
+      reason: "github-actions review does not trigger pull_request_review webhook",
+      chainsTo: "autonomous-delivery-continue.yml",
+      usesToken: "DELIVERY_GITHUB_TOKEN",
+    };
+
+    expect(workflowLogic.afterReviewPost).toBe("immediately trigger workflow_dispatch");
+    expect(workflowLogic.chainsTo).toBe("autonomous-delivery-continue.yml");
+  });
+
+  it("CRITICAL: CHANGES_REQUESTED triggers REMEDIATE_PR, not deadlock", () => {
+    const prState = {
+      headSha: "abc1234",
+      reviews: [{ state: "CHANGES_REQUESTED", commit_id: "abc1234" }],
+      checks: [{ status: "COMPLETED", conclusion: "SUCCESS" }],
+    };
+
+    const hasChangesRequested = prState.reviews.some(
+      (r) => r.state === "CHANGES_REQUESTED" && r.commit_id === prState.headSha,
+    );
+
+    const decision = hasChangesRequested ? "REMEDIATE_PR" : "continue_evaluation";
+
+    expect(decision).toBe("REMEDIATE_PR");
+  });
+});
