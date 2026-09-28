@@ -51,7 +51,10 @@
     "worker:smoke": "pnpm --filter @controlpyme/worker smoke",
     "scheduler:start": "pnpm --filter @controlpyme/scheduler start",
     "scheduler:test": "pnpm --filter @controlpyme/scheduler test",
-    "scheduler:smoke": "pnpm --filter @controlpyme/scheduler smoke"
+    "scheduler:smoke": "pnpm --filter @controlpyme/scheduler smoke",
+    "verify:local": "node ./scripts/delivery-v2/verify-local.mjs",
+    "verify:local:persistence": "node ./scripts/delivery-v2/verify-local.mjs --with-persistence",
+    "delivery:preflight": "node ./scripts/delivery-v2/preflight.mjs"
   },
   "devDependencies": {
     "@controlpyme/config": "workspace:*",
