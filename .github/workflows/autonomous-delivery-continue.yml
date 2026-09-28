@@ -29,6 +29,11 @@ on:
   pull_request_review:
     types: [submitted]
 
+  # Trigger on push to develop (post-merge wake-up)
+  push:
+    branches:
+      - develop
+
 permissions:
   contents: write
   pull-requests: write

@@ -193,6 +193,33 @@ async function inspectCanonicalState() {
 function evaluateNextAction(state) {
   // Priority 1: Handle active PRs
   for (const pr of state.activePRs) {
+    // Check if PR has merge conflicts (must be resolved before any other evaluation)
+    if (pr.mergeable === "CONFLICTING") {
+      const attempts = countRemediationAttempts(pr.number);
+      if (attempts >= MAX_REMEDIATION_ATTEMPTS) {
+        return {
+          action: "MANUAL_INTERVENTION_REQUIRED",
+          reason: `PR #${pr.number} has persistent merge conflicts after ${attempts} remediation attempts`,
+          context: {
+            pr: pr.number,
+            conflictState: "CONFLICTING",
+            attempts,
+          },
+        };
+      }
+
+      return {
+        action: "REMEDIATE_PR",
+        reason: `PR #${pr.number} has merge conflicts with ${CANONICAL_BRANCH}`,
+        context: {
+          pr: pr.number,
+          branch: pr.branch,
+          conflictState: "CONFLICTING",
+          attempts,
+        },
+      };
+    }
+
     // Check if PR has failing checks
     const failingChecks = pr.checks.filter(
       (c) =>

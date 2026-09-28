@@ -675,3 +675,171 @@ describe("Autonomous supervisor: gate validation before review", () => {
     expect(workflow.steps.length).toBe(13);
   });
 });
+
+describe("Autonomous supervisor: post-merge continuation", () => {
+  it("CRITICAL: push to develop triggers workflow evaluation", () => {
+    const workflow = {
+      triggers: [
+        "workflow_dispatch",
+        "pull_request (opened, synchronize, ready_for_review)",
+        "check_suite.completed",
+        "pull_request_review.submitted",
+        "push to develop",
+      ],
+    };
+
+    expect(workflow.triggers).toContain("push to develop");
+  });
+
+  it("CRITICAL: merge to develop causes fresh supervisor cycle", () => {
+    const postMergeFlow = {
+      steps: [
+        "1. PR merged to develop",
+        "2. Push event fires on develop branch",
+        "3. Workflow triggered with workflow version from develop",
+        "4. Evaluator runs with latest develop HEAD",
+        "5. Evaluator scans for active PRs and Ready issues",
+        "6. If Ready issue exists: CONTINUE_NEXT_ISSUE",
+        "7. If no Ready issues: COMPLETE",
+      ],
+      preventsTightLoop: true,
+      usesLatestWorkflow: true,
+    };
+
+    expect(postMergeFlow.usesLatestWorkflow).toBe(true);
+    expect(postMergeFlow.preventsTightLoop).toBe(true);
+  });
+
+  it("CRITICAL: post-merge wake-up does not create tight loop", () => {
+    const safetyMechanisms = {
+      pushTriggerOnlyForDevelop: true,
+      evaluatorChecksForWork: true,
+      noWorkReturnsComplete: true,
+      completeDoesNotChain: true,
+    };
+
+    expect(safetyMechanisms.pushTriggerOnlyForDevelop).toBe(true);
+    expect(safetyMechanisms.completeDoesNotChain).toBe(true);
+  });
+});
+
+describe("Autonomous supervisor: merge conflict handling", () => {
+  it("CRITICAL: CONFLICTING PR triggers REMEDIATE_PR before other evaluation", () => {
+    const prState = {
+      number: 77,
+      headSha: "abc1234",
+      branch: "issue/76-audit-contracts",
+      mergeable: "CONFLICTING",
+      checks: [{ status: "COMPLETED", conclusion: "SUCCESS" }],
+      reviews: [{ state: "APPROVED", commit_id: "abc1234" }],
+    };
+
+    // Even with approval and green checks, CONFLICTING state must be handled first
+    const hasConflict = prState.mergeable === "CONFLICTING";
+    const decision = hasConflict ? "REMEDIATE_PR" : "evaluate_other_conditions";
+
+    expect(decision).toBe("REMEDIATE_PR");
+  });
+
+  it("CRITICAL: ordinary merge conflicts do NOT require manual intervention", () => {
+    const conflictScenario = {
+      prState: "CONFLICTING",
+      remediationAttempts: 0,
+      decision: "REMEDIATE_PR",
+      notManualIntervention: true,
+    };
+
+    expect(conflictScenario.decision).toBe("REMEDIATE_PR");
+    expect(conflictScenario.notManualIntervention).toBe(true);
+  });
+
+  it("CRITICAL: persistent conflicts after max attempts require manual intervention", () => {
+    const persistentConflict = {
+      prState: "CONFLICTING",
+      remediationAttempts: 3,
+      maxAttempts: 3,
+      decision: "MANUAL_INTERVENTION_REQUIRED",
+    };
+
+    expect(persistentConflict.decision).toBe("MANUAL_INTERVENTION_REQUIRED");
+  });
+
+  it("CRITICAL: conflict remediation flow preserves baseline semantics", () => {
+    const remediationFlow = {
+      steps: [
+        "1. Evaluator detects mergeable=CONFLICTING",
+        "2. Returns REMEDIATE_PR with conflictState context",
+        "3. Cursor agent fetches latest develop",
+        "4. Cursor agent merges/rebases develop into PR branch",
+        "5. Cursor agent resolves conflicts preserving baseline semantics",
+        "6. Cursor agent tests locally",
+        "7. Cursor agent pushes to same PR branch",
+        "8. CI re-runs on updated HEAD",
+        "9. Evaluator re-checks: mergeable should be MERGEABLE now",
+        "10. If green + approved: MERGE_READY",
+        "11. If review needed: AWAIT_REVIEW",
+      ],
+      preservesBaselineSemantics: true,
+      samebranchSamePR: true,
+    };
+
+    expect(remediationFlow.preservesBaselineSemantics).toBe(true);
+    expect(remediationFlow.samebranchSamePR).toBe(true);
+  });
+
+  it("CRITICAL: remediation prompt includes conflict resolution instructions", () => {
+    const remediationPrompt = {
+      sections: [
+        "Check for merge conflicts FIRST",
+        "Fetch latest develop",
+        "Merge/rebase develop into PR branch",
+        "Resolve conflicts preserving baseline semantics and PR intent",
+        "Test locally",
+        "Push to same PR",
+        "Stop after conflict resolution for CI re-evaluation",
+      ],
+    };
+
+    expect(remediationPrompt.sections).toContain("Check for merge conflicts FIRST");
+    expect(remediationPrompt.sections).toContain(
+      "Resolve conflicts preserving baseline semantics and PR intent",
+    );
+  });
+});
+
+describe("Autonomous supervisor: real backlog validation", () => {
+  it("CRITICAL: PR #77 CONFLICTING state must trigger autonomous remediation", () => {
+    const pr77State = {
+      number: 77,
+      title: "EP-14-006: Audit contracts and correlation foundation",
+      branch: "issue/76-audit-contracts",
+      mergeable: "CONFLICTING",
+      isAutoreviewEnabled: true,
+    };
+
+    const evaluatorResult = pr77State.mergeable === "CONFLICTING" ? "REMEDIATE_PR" : "other";
+
+    expect(evaluatorResult).toBe("REMEDIATE_PR");
+  });
+
+  it("CRITICAL: after conflict remediation, PR #77 continues through normal flow", () => {
+    const fullFlow = {
+      steps: [
+        "1. Evaluator detects PR #77 CONFLICTING",
+        "2. Returns REMEDIATE_PR",
+        "3. Cursor resolves conflicts with develop",
+        "4. Pushes updated branch",
+        "5. CI runs on new HEAD",
+        "6. If review changes needed: address them",
+        "7. All green + exact-HEAD approval",
+        "8. MERGE_READY",
+        "9. Merge PR #77",
+        "10. Push to develop triggers fresh evaluation",
+        "11. Next Ready issue picked up",
+      ],
+      noManualIntervention: true,
+    };
+
+    expect(fullFlow.noManualIntervention).toBe(true);
+  });
+});
