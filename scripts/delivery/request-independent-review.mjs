@@ -17,8 +17,15 @@ import { execSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
-function execCommand(cmd) {
+function execCommand(cmd, args = []) {
   try {
+    if (args.length > 0) {
+      return execSync(cmd, {
+        encoding: "utf8",
+        stdio: ["pipe", "pipe", "pipe"],
+        input: args.join(" "),
+      }).trim();
+    }
     return execSync(cmd, { encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] }).trim();
   } catch (error) {
     const stderr = error.stderr ? error.stderr.toString() : "";
@@ -31,11 +38,19 @@ function execCommand(cmd) {
 
 function getRepoFullName() {
   const remote = execCommand("git remote get-url origin");
-  const match = remote.match(/github\.com[:/]([^/]+\/[^/.]+)/);
+  const match = remote.match(
+    /^https?:\/\/github\.com\/([a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+?)(?:\.git)?$/,
+  );
   if (!match) {
-    throw new Error(`Cannot parse repository name from remote: ${remote}`);
+    const sshMatch = remote.match(
+      /^git@github\.com:([a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+?)(?:\.git)?$/,
+    );
+    if (!sshMatch) {
+      throw new Error(`Cannot parse repository name from remote: ${remote}`);
+    }
+    return sshMatch[1];
   }
-  return match[1].replace(/\.git$/, "");
+  return match[1];
 }
 
 async function main() {
@@ -225,8 +240,14 @@ ${decision.concerns.length > 0 ? `\n**Concerns:**\n${decision.concerns.map((c) =
 *This review is performed by an automated reviewer context separate from the implementation agent and Product Owner.*`;
 
   const event = decision.state === "APPROVED" ? "approve" : "request-changes";
+  const prNum = parseInt(prNumber);
+
+  if (isNaN(prNum) || prNum <= 0) {
+    throw new Error(`Invalid PR number: ${prNumber}`);
+  }
 
   try {
+    const { spawnSync } = await import("node:child_process");
     const { writeFileSync, unlinkSync } = await import("node:fs");
     const { join } = await import("node:path");
     const { tmpdir } = await import("node:os");
@@ -235,7 +256,19 @@ ${decision.concerns.length > 0 ? `\n**Concerns:**\n${decision.concerns.map((c) =
     writeFileSync(tempFile, body, "utf8");
 
     try {
-      execCommand(`gh pr review ${parseInt(prNumber)} --${event} --body-file ${tempFile}`);
+      const result = spawnSync(
+        "gh",
+        ["pr", "review", String(prNum), `--${event}`, "--body-file", tempFile],
+        {
+          encoding: "utf8",
+          stdio: ["pipe", "pipe", "pipe"],
+        },
+      );
+
+      if (result.status !== 0) {
+        throw new Error(`gh pr review failed: ${result.stderr || result.stdout}`);
+      }
+
       console.error(`✓ Review posted: ${decision.state}`);
     } finally {
       try {

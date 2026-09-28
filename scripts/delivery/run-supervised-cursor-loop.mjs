@@ -125,10 +125,10 @@ async function runCursorAgent(prompt, mode, target) {
   writeFileSync(promptFile, prompt, "utf8");
 
   try {
-    const agentCommand = buildCursorAgentCommand(mode, target, promptFile);
-    console.log("Executing:", agentCommand);
+    const agentArgs = buildCursorAgentArgs(mode, target, promptFile);
+    console.log("Executing:", "cursor-agent", agentArgs.join(" "));
 
-    const result = execSync(agentCommand, {
+    const result = spawn("cursor-agent", agentArgs, {
       encoding: "utf8",
       stdio: "inherit",
       env: {
@@ -137,6 +137,21 @@ async function runCursorAgent(prompt, mode, target) {
       },
       timeout: CURSOR_TIMEOUT_MS,
     });
+
+    const exitCode = await new Promise((resolve, reject) => {
+      result.on("exit", (code, signal) => {
+        if (signal) {
+          reject(new Error(`Process killed with signal ${signal}`));
+        } else {
+          resolve(code);
+        }
+      });
+      result.on("error", reject);
+    });
+
+    if (exitCode !== 0) {
+      throw new Error(`cursor-agent exited with code ${exitCode}`);
+    }
 
     console.log("✓ Cursor agent invocation completed successfully");
 
@@ -148,7 +163,7 @@ async function runCursorAgent(prompt, mode, target) {
   } catch (error) {
     console.error("Cursor agent invocation failed:", error.message);
 
-    if (error.killed && error.signal === "SIGTERM") {
+    if (error.message.includes("SIGTERM")) {
       return {
         status: "TIMEOUT",
         message: `Cursor agent timed out after ${CURSOR_TIMEOUT_MS}ms`,
@@ -164,7 +179,7 @@ async function runCursorAgent(prompt, mode, target) {
   }
 }
 
-function buildCursorAgentCommand(mode, target, promptFile) {
+function buildCursorAgentArgs(mode, target, promptFile) {
   const repo = getRepoFullName();
   const branch = getCurrentBranch();
 
@@ -180,13 +195,7 @@ function buildCursorAgentCommand(mode, target, promptFile) {
     throw new Error(`Invalid prompt file path: ${promptFile}`);
   }
 
-  const baseArgs = [
-    "cursor-agent",
-    "run",
-    `--repo=${repo}`,
-    `--branch=${branch}`,
-    `--prompt-file=${promptFile}`,
-  ];
+  const baseArgs = ["run", `--repo=${repo}`, `--branch=${branch}`, `--prompt-file=${promptFile}`];
 
   if (mode === "implement" && target) {
     baseArgs.push(`--issue=${parseInt(target)}`);
@@ -194,14 +203,25 @@ function buildCursorAgentCommand(mode, target, promptFile) {
     baseArgs.push(`--pr=${parseInt(target)}`);
   }
 
-  return baseArgs.join(" ");
+  return baseArgs;
 }
 
 function getRepoFullName() {
   try {
     const remote = execSync("git remote get-url origin", { encoding: "utf8" }).trim();
-    const match = remote.match(/github\.com[:/](.+?)(?:\.git)?$/);
-    return match ? match[1] : "lagartoJuancho/controlpyme-ai";
+    const httpsMatch = remote.match(
+      /^https?:\/\/github\.com\/([a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+?)(?:\.git)?$/,
+    );
+    if (httpsMatch) {
+      return httpsMatch[1];
+    }
+    const sshMatch = remote.match(
+      /^git@github\.com:([a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+?)(?:\.git)?$/,
+    );
+    if (sshMatch) {
+      return sshMatch[1];
+    }
+    return "lagartoJuancho/controlpyme-ai";
   } catch {
     return "lagartoJuancho/controlpyme-ai";
   }
@@ -209,7 +229,11 @@ function getRepoFullName() {
 
 function getCurrentBranch() {
   try {
-    return execSync("git branch --show-current", { encoding: "utf8" }).trim();
+    const branch = execSync("git branch --show-current", { encoding: "utf8" }).trim();
+    if (/^[a-zA-Z0-9/_.-]+$/.test(branch)) {
+      return branch;
+    }
+    return "develop";
   } catch {
     return "develop";
   }
