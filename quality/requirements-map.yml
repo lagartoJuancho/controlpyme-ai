@@ -1713,3 +1713,124 @@ requirements:
       smoke PASS, Option-D teardown, convergence NO_CHANGES). Full BASE-13 RC gate still depends
       on later browser/golden/RLS/migration/performance/integrity/backup and related gates.
       Not COVERED.
+
+  - id: D-WA-006
+    source: CPY-BASE-10
+    criticality: MATERIAL
+    milestone: M8
+    epics: [EP-14-027]
+    vertical_slices: []
+    implementation:
+      modules: [contracts]
+      issue: "#78"
+    verification:
+      - type: unit-test
+        ref: packages/contracts/src/whatsapp/provider-identity.test.ts
+    status: COVERED
+    notes: >
+      WhatsApp provider identity contracts (Meta Cloud API). Provider IDs validated fail-closed.
+      No DB/persistence, no HTTP webhook, no Meta credentials in #78 per D-PLAN-024.
+
+  - id: D-WA-007
+    source: CPY-BASE-10
+    criticality: MATERIAL
+    milestone: M8
+    epics: [EP-14-027]
+    vertical_slices: []
+    implementation:
+      modules: [contracts]
+      issue: "#78"
+    verification:
+      - type: unit-test
+        ref: packages/contracts/src/whatsapp/replay-identity.test.ts
+    status: COVERED
+    notes: >
+      Technical replay identity for WhatsApp inbound. Same external event blocked at ingestion.
+      Distinct from economic dedupe (financial-domain concern, out of #78 scope).
+
+  - id: D-WA-008
+    source: CPY-BASE-10
+    criticality: MATERIAL
+    milestone: M8
+    epics: [EP-14-027]
+    vertical_slices: []
+    implementation:
+      modules: [contracts]
+      issue: "#78"
+    verification:
+      - type: unit-test
+        ref: packages/contracts/src/whatsapp/replay-identity.test.ts
+    status: COVERED
+    notes: >
+      Replay vs economic dedupe distinction documented. Replay is technical (same provider event).
+      Economic dedupe requires User/content/temporal context (later financial-domain work).
+
+  - id: D-WA-043
+    source: CPY-BASE-10
+    criticality: MATERIAL
+    milestone: M8
+    epics: [EP-14-027]
+    vertical_slices: []
+    implementation:
+      modules: [contracts]
+      issue: "#78"
+    verification:
+      - type: unit-test
+        ref: packages/contracts/src/whatsapp/message-context.test.ts
+    status: COVERED
+    notes: >
+      Forwarded/replied message context is NOT financial authority. Context validated fail-closed
+      but grants no permissions. Sender identity and workspace permissions always required.
+
+  - id: D-WA-044
+    source: CPY-BASE-10
+    criticality: MATERIAL
+    milestone: M8
+    epics: [EP-14-027]
+    vertical_slices: []
+    implementation:
+      modules: [contracts]
+      issue: "#78"
+    verification:
+      - type: unit-test
+        ref: packages/contracts/src/whatsapp/message-context.test.ts
+    status: COVERED
+    notes: >
+      Reply/forward context does not inherit authority. Forwarded invoice does not grant forwarder
+      permission. Financial operations must verify current sender's permissions and workspace.
+
+  - id: D-WA-063
+    source: CPY-BASE-10
+    criticality: MATERIAL
+    milestone: M8
+    epics: [EP-14-027]
+    vertical_slices: []
+    implementation:
+      modules: [contracts]
+      issue: "#78"
+    verification:
+      - type: unit-test
+        ref: packages/contracts/src/whatsapp/media-descriptor.test.ts
+    status: COVERED
+    notes: >
+      WhatsApp media descriptors (PDF, JPEG, PNG, audio per D-PLAN-024). CSV/XLSX remain Web-only.
+      Descriptors validated fail-closed. No media download/storage in #78 (later work).
+
+  - id: D-WA-068
+    source: CPY-BASE-10
+    criticality: MATERIAL
+    milestone: M8
+    epics: [EP-14-027]
+    vertical_slices: []
+    implementation:
+      modules: [contracts]
+      issue: "#78"
+    verification:
+      - type: unit-test
+        ref: packages/contracts/src/whatsapp/media-descriptor.test.ts
+      - type: unit-test
+        ref: packages/contracts/src/whatsapp/inbound-message.test.ts
+    status: COVERED
+    notes: >
+      MIME type validation and media type inference. Supported types match M8 scope.
+      Malformed media descriptors fail-closed at normalization boundary.
