@@ -208,35 +208,28 @@ function buildCursorAgentArgs(mode, target, promptFile) {
 
 function getRepoFullName() {
   try {
-    const remote = execSync("git remote get-url origin", { encoding: "utf8" }).trim();
-    const httpsMatch = remote.match(
-      /^https?:\/\/github\.com\/([a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+?)(?:\.git)?$/,
-    );
-    if (httpsMatch) {
-      return httpsMatch[1];
+    const repoJson = execSync("gh repo view --json nameWithOwner --jq '.nameWithOwner'", {
+      encoding: "utf8",
+    }).trim();
+    if (repoJson && /^[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+$/.test(repoJson)) {
+      return repoJson;
     }
-    const sshMatch = remote.match(
-      /^git@github\.com:([a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+?)(?:\.git)?$/,
-    );
-    if (sshMatch) {
-      return sshMatch[1];
-    }
-    return "lagartoJuancho/controlpyme-ai";
-  } catch {
-    return "lagartoJuancho/controlpyme-ai";
+  } catch (error) {
+    console.error("Warning: Could not get repo from gh CLI, falling back");
   }
+  return "lagartoJuancho/controlpyme-ai";
 }
 
 function getCurrentBranch() {
   try {
     const branch = execSync("git branch --show-current", { encoding: "utf8" }).trim();
-    if (/^[a-zA-Z0-9/_.-]+$/.test(branch)) {
+    if (branch && /^[a-zA-Z0-9/_.-]+$/.test(branch)) {
       return branch;
     }
-    return "develop";
-  } catch {
-    return "develop";
+  } catch (error) {
+    console.error("Warning: Could not get current branch, falling back");
   }
+  return "develop";
 }
 
 main()

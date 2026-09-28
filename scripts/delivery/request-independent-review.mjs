@@ -37,20 +37,15 @@ function execCommand(cmd, args = []) {
 }
 
 function getRepoFullName() {
-  const remote = execCommand("git remote get-url origin");
-  const match = remote.match(
-    /^https?:\/\/github\.com\/([a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+?)(?:\.git)?$/,
-  );
-  if (!match) {
-    const sshMatch = remote.match(
-      /^git@github\.com:([a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+?)(?:\.git)?$/,
-    );
-    if (!sshMatch) {
-      throw new Error(`Cannot parse repository name from remote: ${remote}`);
+  try {
+    const repoJson = execCommand("gh repo view --json nameWithOwner --jq '.nameWithOwner'");
+    if (repoJson && /^[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+$/.test(repoJson)) {
+      return repoJson;
     }
-    return sshMatch[1];
+  } catch (error) {
+    console.error("Warning: Could not get repo from gh CLI, falling back:", error.message);
   }
-  return match[1];
+  return "lagartoJuancho/controlpyme-ai";
 }
 
 async function main() {
