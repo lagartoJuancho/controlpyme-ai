@@ -137,6 +137,10 @@ jobs:
               echo "mode=request-review" >> $GITHUB_OUTPUT
               echo "target=$(echo $CONTEXT | jq -r '.pr')" >> $GITHUB_OUTPUT
               ;;
+            "PROMOTE_READY")
+              echo "mode=promote-ready" >> $GITHUB_OUTPUT
+              echo "target=$(echo $CONTEXT | jq -r '.pr')" >> $GITHUB_OUTPUT
+              ;;
             "MERGE_READY")
               echo "mode=merge" >> $GITHUB_OUTPUT
               echo "target=$(echo $CONTEXT | jq -r '.pr')" >> $GITHUB_OUTPUT
@@ -165,6 +169,48 @@ jobs:
           node scripts/delivery/run-supervised-cursor-loop.mjs \
             ${{ steps.mode.outputs.mode }} \
             ${{ steps.mode.outputs.target }}
+
+      - name: Promote draft to ready for review
+        if: steps.mode.outputs.mode == 'promote-ready'
+        id: promote
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ steps.mode.outputs.target }}
+        run: |
+          echo "Promoting PR #$PR_NUMBER from draft to ready for review"
+          gh pr ready $PR_NUMBER
+          echo "promoted=true" >> $GITHUB_OUTPUT
+
+          # Report success
+          node scripts/delivery/report-supervisor-result.mjs SUCCESS \
+            '{"pr": "'$PR_NUMBER'", "action": "PROMOTED_READY", "promoted": true}'
+
+      - name: Chain after promotion
+        if: steps.mode.outputs.mode == 'promote-ready' && steps.promote.outputs.promoted == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.DELIVERY_GITHUB_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "ERROR: DELIVERY_GITHUB_TOKEN not configured"
+            echo "github.token lacks workflow_dispatch permission"
+            echo "Configure DELIVERY_GITHUB_TOKEN secret with workflow permissions"
+            exit 1
+          fi
+
+          echo "Draft promoted to ready - immediately re-evaluating for independent review"
+
+          # Use PR head ref if available, otherwise current branch
+          TARGET_REF="${{ github.head_ref }}"
+          if [ -z "$TARGET_REF" ]; then
+            TARGET_REF=$(git branch --show-current)
+          fi
+
+          echo "Dispatching to ref: $TARGET_REF"
+
+          gh workflow run autonomous-delivery-continue.yml \
+            --ref "$TARGET_REF"
+
+          echo "Workflow dispatch completed successfully"
 
       - name: Request independent review
         if: steps.mode.outputs.mode == 'request-review'

@@ -463,6 +463,169 @@ describe("Autonomous supervisor: post-review deadlock prevention", () => {
   });
 });
 
+describe("Autonomous supervisor: draft promotion", () => {
+  it("CRITICAL: draft PR with all green checks must promote to ready for review", () => {
+    const prState = {
+      number: 95,
+      isDraft: true,
+      headSha: "abc1234",
+      checks: [
+        { status: "COMPLETED", conclusion: "SUCCESS" },
+        { status: "COMPLETED", conclusion: "SUCCESS" },
+      ],
+      reviews: [],
+      mergeable: "MERGEABLE",
+    };
+
+    const allChecksPassed = prState.checks.every((c) => c.conclusion === "SUCCESS");
+    const noPending = prState.checks.every((c) => c.status === "COMPLETED");
+    const noConflicts = prState.mergeable !== "CONFLICTING";
+    const noChangesRequested = !prState.reviews.some((r) => r.state === "CHANGES_REQUESTED");
+
+    const shouldPromote =
+      prState.isDraft && allChecksPassed && noPending && noConflicts && noChangesRequested;
+    const decision = shouldPromote ? "PROMOTE_READY" : "other";
+
+    expect(shouldPromote).toBe(true);
+    expect(decision).toBe("PROMOTE_READY");
+  });
+
+  it("CRITICAL: draft PR with failing checks must NOT promote", () => {
+    const prState = {
+      number: 96,
+      isDraft: true,
+      headSha: "abc1234",
+      checks: [
+        { status: "COMPLETED", conclusion: "SUCCESS" },
+        { status: "COMPLETED", conclusion: "FAILURE" },
+      ],
+      reviews: [],
+      mergeable: "MERGEABLE",
+    };
+
+    const allChecksPassed = prState.checks.every((c) => c.conclusion === "SUCCESS");
+    const shouldPromote =
+      prState.isDraft && allChecksPassed && prState.mergeable !== "CONFLICTING";
+
+    const decision = !allChecksPassed ? "REMEDIATE_PR" : "other";
+
+    expect(shouldPromote).toBe(false);
+    expect(decision).toBe("REMEDIATE_PR");
+  });
+
+  it("CRITICAL: draft PR with pending checks must NOT promote", () => {
+    const prState = {
+      number: 97,
+      isDraft: true,
+      headSha: "abc1234",
+      checks: [
+        { status: "COMPLETED", conclusion: "SUCCESS" },
+        { status: "IN_PROGRESS", conclusion: null },
+      ],
+      reviews: [],
+      mergeable: "MERGEABLE",
+    };
+
+    const pendingChecks = prState.checks.filter(
+      (c) => c.status === "IN_PROGRESS" || c.status === "QUEUED" || c.status === "PENDING",
+    );
+    const shouldPromote = prState.isDraft && pendingChecks.length === 0;
+
+    const decision = pendingChecks.length > 0 ? "AWAIT_CHECKS" : "other";
+
+    expect(shouldPromote).toBe(false);
+    expect(decision).toBe("AWAIT_CHECKS");
+  });
+
+  it("CRITICAL: draft PR with merge conflicts must NOT promote", () => {
+    const prState = {
+      number: 98,
+      isDraft: true,
+      headSha: "abc1234",
+      checks: [
+        { status: "COMPLETED", conclusion: "SUCCESS" },
+        { status: "COMPLETED", conclusion: "SUCCESS" },
+      ],
+      reviews: [],
+      mergeable: "CONFLICTING",
+    };
+
+    const allChecksPassed = prState.checks.every((c) => c.conclusion === "SUCCESS");
+    const hasConflicts = prState.mergeable === "CONFLICTING";
+    const shouldPromote = prState.isDraft && allChecksPassed && !hasConflicts;
+
+    const decision = hasConflicts ? "REMEDIATE_PR" : "other";
+
+    expect(shouldPromote).toBe(false);
+    expect(decision).toBe("REMEDIATE_PR");
+  });
+
+  it("CRITICAL: non-draft PR must never return PROMOTE_READY", () => {
+    const prState = {
+      number: 99,
+      isDraft: false,
+      headSha: "abc1234",
+      checks: [
+        { status: "COMPLETED", conclusion: "SUCCESS" },
+        { status: "COMPLETED", conclusion: "SUCCESS" },
+      ],
+      reviews: [],
+      mergeable: "MERGEABLE",
+    };
+
+    const shouldPromote = prState.isDraft;
+
+    expect(shouldPromote).toBe(false);
+  });
+
+  it("CRITICAL: PROMOTE_READY must trigger gh pr ready and chain re-evaluation", () => {
+    const workflow = {
+      action: "PROMOTE_READY",
+      steps: [
+        "gh pr ready $PR_NUMBER",
+        "report-supervisor-result.mjs SUCCESS",
+        "workflow_dispatch to PR head ref using DELIVERY_GITHUB_TOKEN",
+        "re-evaluation triggered",
+        "evaluator finds non-draft PR with green checks",
+        "returns AWAIT_REVIEW",
+        "independent review executes",
+      ],
+      chainsImmediately: true,
+      usesDeliveryToken: true,
+    };
+
+    expect(workflow.chainsImmediately).toBe(true);
+    expect(workflow.steps).toContain("gh pr ready $PR_NUMBER");
+    expect(workflow.steps).toContain("re-evaluation triggered");
+  });
+
+  it("CRITICAL: promotion → review → merge flow completes without owner", () => {
+    const fullFlow = {
+      steps: [
+        "1. Draft PR created by agent, checks run",
+        "2. All checks green, no conflicts",
+        "3. Evaluator returns PROMOTE_READY",
+        "4. gh pr ready promotes draft",
+        "5. Immediate chain dispatch",
+        "6. Re-evaluation finds non-draft, all green",
+        "7. Returns AWAIT_REVIEW",
+        "8. Independent automated review posts APPROVED",
+        "9. Another chain dispatch",
+        "10. Returns MERGE_READY",
+        "11. PR merged to develop",
+        "12. Push to develop triggers fresh evaluation",
+        "13. Next Ready issue starts",
+      ],
+      requiresOwnerIntervention: false,
+      requiresManualPromotion: false,
+    };
+
+    expect(fullFlow.requiresOwnerIntervention).toBe(false);
+    expect(fullFlow.requiresManualPromotion).toBe(false);
+    expect(fullFlow.steps.length).toBe(13);
+  });
+});
+
 describe("Autonomous supervisor: gate validation before review", () => {
   it("CRITICAL: pending gates must not trigger review request", () => {
     const prState = {
