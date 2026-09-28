@@ -1,0 +1,7 @@
+# Narrow provenance-only CodeQL exception for Design System v1.5 source bootstrap.
+# Authority: issue #83 comment 5757631225 / PR #80 comment 5757633503.
+# Do not broaden paths-ignore. Do not add rule exclusions.
+name: ControlPyme AI CodeQL
+
+paths-ignore:
+  - "design-system/provenance/ControlPyme AI - Design System v1.5.html"

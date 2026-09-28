@@ -18,6 +18,10 @@
     "test": "vitest run && turbo run test",
     "test:js": "vitest run && turbo run test",
     "architecture": "node ./scripts/architecture.mjs",
+    "design-system:extract-check": "node ./scripts/design-system/extract-check.mjs",
+    "design-system:validate": "node ./scripts/design-system/validate-v1.5.mjs",
+    "design-system:build": "node ./scripts/design-system/build-v1.5-bundle.mjs",
+    "design-system:verify": "node ./scripts/design-system/verify.mjs",
     "coverage": "vitest run --config vitest.coverage.config.ts --coverage",
     "postgres:smoke": "node ./scripts/postgres-smoke.mjs",
     "persistence:check": "pnpm --filter @controlpyme/persistence check",
@@ -47,7 +51,12 @@
     "worker:smoke": "pnpm --filter @controlpyme/worker smoke",
     "scheduler:start": "pnpm --filter @controlpyme/scheduler start",
     "scheduler:test": "pnpm --filter @controlpyme/scheduler test",
-    "scheduler:smoke": "pnpm --filter @controlpyme/scheduler smoke"
+    "scheduler:smoke": "pnpm --filter @controlpyme/scheduler smoke",
+    "verify:local": "node ./scripts/delivery-v2/verify-local.mjs",
+    "verify:local:persistence": "node ./scripts/delivery-v2/verify-local.mjs --with-persistence",
+    "delivery:preflight": "node ./scripts/delivery-v2/preflight.mjs",
+    "delivery:worker": "node ./scripts/delivery-v2/worker.mjs",
+    "test:delivery-worker": "vitest run tests/delivery-v2"
   },
   "devDependencies": {
     "@controlpyme/config": "workspace:*",

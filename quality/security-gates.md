@@ -80,6 +80,49 @@ pnpm security:containers
 
 See `quality/artifacts.md` for digest semantics and how #20 should `docker load` the saved archives without rebuild.
 
+## Design System v1.5 immutable provenance exception
+
+Authority: issue [#83](https://github.com/lagartoJuancho/controlpyme-ai/issues/83) comment `5757631225` (mirrored on PR [#80](https://github.com/lagartoJuancho/controlpyme-ai/pull/80) comment `5757633503`).
+
+**THIS IS NOT A FALSE-POSITIVE DISMISSAL.** It is an accepted provenance-only security-risk exception for a single immutable recovery artifact.
+
+| Field             | Value                                                                                             |
+| ----------------- | ------------------------------------------------------------------------------------------------- |
+| Path              | `design-system/provenance/ControlPyme AI - Design System v1.5.html`                               |
+| Approved SHA-256  | `ac9308a94f1899042899549a59392a47d74afb43de907c2beed12b91e238ba54`                                |
+| CodeQL config     | `.github/codeql/codeql-config.yml` (`paths-ignore` exact path only)                               |
+| Known rules/lines | `js/cross-window-information-leak` at 168, 195, 209, 348; `js/xss-through-dom` at 324 (two flows) |
+
+Rationale:
+
+- immutable historical recovery artifact;
+- not editable implementation source;
+- not ControlPyme product runtime;
+- modifying it breaks the provenance SHA contract;
+- generated handoff reuses the historical shell as accepted bootstrap debt.
+
+Controls that remain in force:
+
+- no `design-system/**` (or other broad) ignore;
+- no rule suppression;
+- no SARIF warning/error threshold change;
+- no `continue-on-error` on CodeQL;
+- repo-owned `design-system/src`, `scripts/design-system`, and `tests/design-system` stay in scan scope;
+- `tests/security/design-system-provenance-exception.test.ts` hardcodes the approved SHA (not derived from `SHA256SUMS`) and fails if provenance bytes or the ignore scope drift.
+
+### Invalidation triggers
+
+This exception becomes invalid and requires a new security decision if any of the following happen:
+
+- provenance SHA changes;
+- provenance path changes;
+- known findings materially expand;
+- the historical shell becomes product runtime;
+- the generated handoff is served from the ControlPyme production app/origin;
+- a new repo-owned renderer replaces the historical shell.
+
+A future repo-owned renderer does **not** inherit this exception.
+
 ## Retry policy
 
 Material gates do not use `continue-on-error`, `allow-failure`, or retry-until-green.

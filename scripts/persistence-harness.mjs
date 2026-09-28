@@ -91,7 +91,7 @@ try {
     "-v",
     "ON_ERROR_STOP=1",
     "-c",
-    "DROP SCHEMA IF EXISTS persistence CASCADE; DROP SCHEMA IF EXISTS drizzle CASCADE;",
+    "DROP SCHEMA IF EXISTS access CASCADE; DROP SCHEMA IF EXISTS persistence CASCADE; DROP SCHEMA IF EXISTS drizzle CASCADE;",
   ]);
 
   run(
@@ -128,7 +128,7 @@ try {
     "-v",
     "ON_ERROR_STOP=1",
     "-c",
-    "DROP SCHEMA IF EXISTS persistence CASCADE; DROP SCHEMA IF EXISTS drizzle CASCADE;",
+    "DROP SCHEMA IF EXISTS access CASCADE; DROP SCHEMA IF EXISTS persistence CASCADE; DROP SCHEMA IF EXISTS drizzle CASCADE;",
   ]);
 
   run("pnpm", ["--filter", "@controlpyme/persistence", "migrate"], { env: pgEnv });
@@ -166,6 +166,8 @@ try {
       "src/tenancy.integration.test.ts",
       "src/money.integration.test.ts",
       "src/concurrency.integration.test.ts",
+      "src/access-identity.integration.test.ts",
+      "src/membership-mutations.integration.test.ts",
     ],
     {
       env: {

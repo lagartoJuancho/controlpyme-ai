@@ -1,0 +1,2857 @@
+meta:
+  product: ControlPyme AI
+  document: CPY-DESIGN-TRACEABILITY
+  version: '1.0'
+  status: APPROVED · FROZEN FOR IMPLEMENTATION HANDOFF
+  date: '2026-09-20'
+  coverage: A 52 · B 0 · C 0
+  design_system: v1.5 · FROZEN FOR IMPLEMENTATION HANDOFF
+  surfaces: 52
+  scr_unique: 80
+  non_route_contexts: 11
+  active_ds_components: 73
+  precedence:
+  - CPY-BASE-01…14
+  - CPY-DESIGN-BASELINE v1.0
+  - Design System v1.5
+  - Screen Coverage Matrix v2
+  - B1–B4 frozen
+  - HTML prototypes/fixtures
+coverage_semantics:
+  A: Suficientemente especificada visualmente para handoff.
+  B: Necesita variante/patrón adicional.
+  C: Requiere diseño raíz no resuelto.
+design_contracts:
+- id: NEW-UX-AUD-001
+  derived_from: CPY-BASE-12
+  covered_by_surface: 52
+non_route_contracts:
+- id: SCR-GLOBAL-001
+  where: Shell — presente en las 52 superficies
+- id: SCR-GLOBAL-002
+  where: Navegación secundaria — módulos y workspaces
+- id: SCR-GLOBAL-003
+  where: Patrón de detalle canónico — superficies de detalle
+- id: SCR-GLOBAL-004
+  where: Búsqueda global — global bar
+- id: SCR-GLOBAL-005
+  where: Captura rápida — global bar
+- id: SCR-REV-002
+  where: Review Item integrado en Revisión (#2)
+- id: SCR-REV-003
+  where: Contexto de resolución integrado en Revisión (#2)
+- id: SCR-REV-004
+  where: Estado vacío de Revisión integrado en Revisión (#2)
+- id: SCR-CASHADJ-001
+  where: 'Ajuste de Caja contextual — #27/#29/#32'
+- id: SCR-CONTEXT-001
+  where: Historial contextual — detalles
+- id: SCR-CONTEXT-002
+  where: Evidence contextual — detalles y Commands materiales
+open_gaps:
+- id: G-1
+  title: Reemplazo con varias estimaciones por período
+  classification: domain/product
+  implementation_blocking: true
+  affected_surfaces:
+  - 40
+  - 41
+- id: G-2
+  title: Identidad estable del concepto fiscal / período
+  classification: domain/data-model
+  implementation_blocking: true
+  affected_surfaces:
+  - 40
+  - 41
+  - 48
+- id: G-3
+  title: Corrección de una TaxObligation confirmada
+  classification: domain/Command
+  implementation_blocking: true
+  affected_surfaces:
+  - 40
+  - 41
+- id: G-4
+  title: Scope exacto del export de Security Audit
+  classification: security/export policy
+  implementation_blocking: false
+  affected_surfaces:
+  - 49
+  - 52
+- id: G-5
+  title: Retención y TTL del archivo de ExportJob
+  classification: technical/retention policy
+  implementation_blocking: false
+  affected_surfaces:
+  - 52
+- id: G-6
+  title: Umbral de volumen y estrategia de export grande
+  classification: performance/export policy
+  implementation_blocking: false
+  affected_surfaces:
+  - 52
+- id: G-7
+  title: Qué AuditEvents llevan before/after completo
+  classification: AuditEvent storage contract
+  implementation_blocking: false
+  affected_surfaces:
+  - 52
+closed_gaps:
+- id: G-8
+  status: CLOSED
+  summary: N:M documental en InvoiceSaleAllocation/InvoiceExpenseAllocation; liquidación en CollectionSaleAllocation/PaymentExpenseAllocation;
+    sin Allocation Invoice↔settlement.
+- id: G-9
+  status: CLOSED
+  summary: Retención de Audit material gobernada por arquitectura vigente; TTL del ExportJob permanece en G-5.
+deferred_design_candidates:
+- id: temporal-series-diff
+  status: DEFERRED · NON-BLOCKING DESIGN CANDIDATE
+rejected_components:
+- replacement-reference
+surfaces:
+- number: 1
+  name: Inicio / Dashboard
+  module: Inicio
+  scr:
+  - SCR-HOME-001
+  design_contracts: []
+  surface_type: route
+  navigation_context: Inicio
+  primary_pattern: Panel analítico de posición
+  ds_components:
+  - shell
+  - page-header
+  - kpi
+  - money-value
+  - certainty
+  - financial-position
+  - forecast-block
+  - chart
+  - alert
+  - insufficient-data
+  - loading
+  - review-indicator
+  variants:
+  - jerarquía Caja → Forecast → Ciclo comercial → Gastos → Comisiones/Impuestos/Socios → Atención operativa
+  - selector local de actividad (mes actual default, mes anterior, últimos 30 días, año, personalizado)
+  states:
+  - loading
+  - $0
+  - sin actividad
+  - sin datos suficientes
+  - no calculable con subtotal
+  - parcial
+  - stale
+  actions:
+  - 'ninguna: sólo drill-down y handoff a superficies materiales'
+  roles:
+  - cifras de Caja global sólo para roles con scope financiero; Vendedor no ve Caja ni cuentas
+  certainty:
+  - CONFIRMADO
+  - ESTIMADO/PROPUESTO sólo cuando el contrato de la superficie lo declara
+  financial_semantics:
+  - El selector local de actividad no altera Caja actual, comprometida, libre, CxC/CxP ni el punto inicial del Forecast
+  evidence_history_audit:
+  - Evidence/History contextual cuando aplique; AuditEvent material para mutaciones o hechos relevantes.
+  responsive_no_hide:
+  - Rejilla 4→2→1; ninguna métrica se elimina; el Forecast conserva su tabla alternativa
+  accessibility:
+  - WCAG 2.2 AA; semántica material no depende sólo de color; navegación por teclado según patrón DS.
+  regression_refs: []
+  baseline_refs:
+  - CPY-BASE-07
+  - CPY-BASE-08
+  - CPY-BASE-09
+  - CPY-BASE-09:SCR-HOME-001
+  implementation_gaps: []
+  coverage: A · COVERED
+- number: 2
+  name: Revisión
+  module: Revisión
+  scr:
+  - SCR-REV-001
+  - SCR-REV-002
+  - SCR-REV-003
+  - SCR-REV-004
+  design_contracts: []
+  surface_type: workspace
+  navigation_context: Revisión
+  primary_pattern: Work queue + contexto de resolución
+  ds_components:
+  - review-queue
+  - review-context
+  - candidate-comparison
+  - presence
+  - evidence
+  - impact-block
+  - alert
+  - empty
+  - no-results
+  variants:
+  - todas / por familia (Dinero y cuentas, Conciliación, Documentos e IA, Planificación)
+  - resolución simple / handoff material / bloqueada por permiso
+  states:
+  - vacía
+  - filtrada sin resultados
+  - presencia concurrente
+  - stale al revalidar
+  - sin permiso de resolución
+  - result unknown escalado
+  actions:
+  - 'ninguna propia: deriva al flujo canónico con contexto precargado'
+  roles:
+  - cuenta pendientes visibles en scope; acciones materiales según rol
+  certainty:
+  - CONFIRMADO
+  - PROPUESTO cuando interviene AIProposal
+  financial_semantics:
+  - Validado en Pilot 6
+  evidence_history_audit:
+  - Evidence/History contextual cuando aplique; AuditEvent material para mutaciones o hechos relevantes.
+  responsive_no_hide:
+  - Cola y contexto en una columna; nunca se pierden prioridad, familia, qué falta, impacto, acciones ni su bloqueo
+  accessibility:
+  - WCAG 2.2 AA; semántica material no depende sólo de color; navegación por teclado según patrón DS.
+  regression_refs: []
+  baseline_refs:
+  - CPY-BASE-06
+  - CPY-BASE-09
+  - CPY-BASE-11
+  - CPY-BASE-12
+  - CPY-BASE-09:SCR-REV-001
+  - CPY-BASE-09:SCR-REV-002
+  - CPY-BASE-09:SCR-REV-003
+  - CPY-BASE-09:SCR-REV-004
+  implementation_gaps: []
+  coverage: A · COVERED
+- number: 3
+  name: Resumen de Ventas
+  module: Ventas
+  scr:
+  - SCR-SAL-001
+  design_contracts: []
+  surface_type: route
+  navigation_context: Ventas
+  primary_pattern: Panel analítico de módulo
+  ds_components:
+  - page-header
+  - secondary-nav
+  - kpi
+  - money-value
+  - certainty
+  - chart
+  - worklist
+  - insufficient-data
+  variants:
+  - período del selector local de actividad
+  - vendido neto, facturado, pendiente de facturar, cobros, CxC, CxC vencida
+  states:
+  - loading
+  - sin actividad
+  - $0
+  - sin datos suficientes
+  actions:
+  - ninguna
+  roles:
+  - Vendedor ve sólo su scope
+  certainty:
+  - CONFIRMADO
+  - ESTIMADO/PROPUESTO sólo cuando el contrato de la superficie lo declara
+  financial_semantics: []
+  evidence_history_audit:
+  - Evidence/History contextual cuando aplique; AuditEvent material para mutaciones o hechos relevantes.
+  responsive_no_hide:
+  - KPI a lista; el gráfico conserva tabla alternativa
+  accessibility:
+  - WCAG 2.2 AA; semántica material no depende sólo de color; navegación por teclado según patrón DS.
+  regression_refs: []
+  baseline_refs:
+  - CPY-BASE-02
+  - CPY-BASE-03
+  - CPY-BASE-04
+  - CPY-BASE-05
+  - CPY-BASE-09
+  - CPY-BASE-09:SCR-SAL-001
+  implementation_gaps: []
+  coverage: A · COVERED
+- number: 4
+  name: Ventas
+  module: Ventas
+  scr:
+  - SCR-SAL-002
+  design_contracts: []
+  surface_type: route
+  navigation_context: Ventas
+  primary_pattern: Catálogo tabular
+  ds_components:
+  - worklist
+  - filters
+  - group-header
+  - status-badges
+  - money-value
+  - empty
+  - no-results
+  - loading
+  variants:
+  - todas / por estado de facturación / por vendedor
+  - orden por fecha económica, importe o cliente
+  states:
+  - empty
+  - no results
+  - parcial
+  - no calculable
+  - sin permiso
+  actions:
+  - 'Nueva Venta… (deriva a #5)'
+  roles:
+  - 'Vendedor: sólo sus Ventas'
+  certainty:
+  - CONFIRMADO
+  - ESTIMADO/PROPUESTO sólo cuando el contrato de la superficie lo declara
+  financial_semantics:
+  - 'Sin orden por urgencia: no es worklist de cobro'
+  evidence_history_audit:
+  - Evidence/History contextual cuando aplique; AuditEvent material para mutaciones o hechos relevantes.
+  responsive_no_hide:
+  - Fila a tarjeta con identidad, total vigente, estados y acceso al detalle
+  accessibility:
+  - WCAG 2.2 AA; semántica material no depende sólo de color; navegación por teclado según patrón DS.
+  regression_refs: []
+  baseline_refs:
+  - CPY-BASE-02
+  - CPY-BASE-03
+  - CPY-BASE-04
+  - CPY-BASE-05
+  - CPY-BASE-09
+  - CPY-BASE-09:SCR-SAL-002
+  implementation_gaps: []
+  coverage: A · COVERED
+- number: 5
+  name: Nueva Venta
+  module: Ventas
+  scr:
+  - SCR-SAL-003
+  design_contracts: []
+  surface_type: route
+  navigation_context: Ventas
+  primary_pattern: Command material (hecho económico)
+  ds_components:
+  - form-material
+  - money-input
+  - date-input
+  - entity-selector
+  - financial-preview
+  - impact-block
+  - evidence
+  - processing
+  - recoverable-error
+  - stale
+  - success
+  variants:
+  - con o sin Factura inline
+  - con Evidence
+  - cliente existente o creación inline
+  states:
+  - INVALID
+  - STALE
+  - processing
+  - success
+  - error recuperable
+  actions:
+  - Confirmar Venta
+  roles:
+  - Vendedor puede crear en su scope; el vendedor asignado condiciona la comisión
+  certainty:
+  - CONFIRMADO
+  - ESTIMADO/PROPUESTO sólo cuando el contrato de la superficie lo declara
+  financial_semantics:
+  - 'Preview muestra CxC +importe y «Caja: sin cambio»: una Venta no mueve Caja'
+  evidence_history_audit:
+  - Evidence/History contextual cuando aplique; AuditEvent material para mutaciones o hechos relevantes.
+  responsive_no_hide:
+  - Una columna con Preview previo al CTA; nunca se pierde el impacto
+  accessibility:
+  - WCAG 2.2 AA; semántica material no depende sólo de color; navegación por teclado según patrón DS.
+  regression_refs: []
+  baseline_refs:
+  - CPY-BASE-02
+  - CPY-BASE-03
+  - CPY-BASE-04
+  - CPY-BASE-05
+  - CPY-BASE-09
+  - CPY-BASE-09:SCR-SAL-003
+  implementation_gaps: []
+  coverage: A · COVERED
+- number: 6
+  name: Detalle de Venta
+  module: Ventas
+  scr:
+  - SCR-SAL-004
+  design_contracts: []
+  surface_type: route
+  navigation_context: Ventas
+  primary_pattern: Detalle financiero
+  ds_components:
+  - page-header
+  - breadcrumb
+  - back-to-origin
+  - status-badges
+  - original-adjust-current
+  - financial-position
+  - relationship-nav
+  - evidence
+  - audit-timeline
+  - alert
+  variants:
+  - pestañas resumen / facturación / cobros / documentos / historial
+  states:
+  - con incidencia
+  - sin facturar
+  - parcial
+  - no calculable
+  - sin permiso
+  actions:
+  - Registrar cobro…, Registrar ajuste…, Emitir Factura…, Actualizar fecha esperada…
+  roles:
+  - Vendedor ve su Venta y los importes necesarios; reparto ajeno sin revelar identidades
+  certainty:
+  - CONFIRMADO
+  - ESTIMADO/PROPUESTO sólo cuando el contrato de la superficie lo declara
+  financial_semantics:
+  - Validado en Pilot 4
+  evidence_history_audit:
+  - Evidence/History contextual cuando aplique; AuditEvent material para mutaciones o hechos relevantes.
+  responsive_no_hide:
+  - Matriz a bloques y pestañas a acordeón con contador; nunca se pierden ejes de estado, original/ajuste/vigente ni saldo
+  accessibility:
+  - WCAG 2.2 AA; semántica material no depende sólo de color; navegación por teclado según patrón DS.
+  regression_refs: []
+  baseline_refs:
+  - CPY-BASE-02
+  - CPY-BASE-03
+  - CPY-BASE-04
+  - CPY-BASE-05
+  - CPY-BASE-09
+  - CPY-BASE-09:SCR-SAL-004
+  implementation_gaps: []
+  coverage: A · COVERED
+- number: 7
+  name: Cuentas por cobrar
+  module: Ventas
+  scr:
+  - SCR-REC-001
+  design_contracts: []
+  surface_type: route
+  navigation_context: Ventas
+  primary_pattern: Worklist densa
+  ds_components:
+  - worklist
+  - filters
+  - group-header
+  - status-badges
+  - money-value
+  - financial-position
+  - insufficient-data
+  - empty
+  - no-results
+  variants:
+  - agrupada por urgencia / plana
+  - saldo a favor separado
+  states:
+  - vencidas
+  - vence hoy
+  - próximas
+  - sin fecha
+  - no calculable
+  - no results
+  - empty
+  actions:
+  - Registrar cobro…, Definir/cambiar fecha esperada…, Aplicar saldo a favor…
+  roles:
+  - 'Vendedor: sólo su cartera'
+  certainty:
+  - CONFIRMADO
+  - ESTIMADO/PROPUESTO sólo cuando el contrato de la superficie lo declara
+  financial_semantics:
+  - Validado en Pilot 3
+  evidence_history_audit:
+  - Evidence/History contextual cuando aplique; AuditEvent material para mutaciones o hechos relevantes.
+  responsive_no_hide:
+  - Identidad, saldo, fecha crítica, estados y acción sobreviven a 420px
+  accessibility:
+  - WCAG 2.2 AA; semántica material no depende sólo de color; navegación por teclado según patrón DS.
+  regression_refs: []
+  baseline_refs:
+  - CPY-BASE-02
+  - CPY-BASE-03
+  - CPY-BASE-04
+  - CPY-BASE-05
+  - CPY-BASE-09
+  - CPY-BASE-09:SCR-REC-001
+  implementation_gaps: []
+  coverage: A · COVERED
+- number: 8
+  name: Facturas emitidas
+  module: Ventas
+  scr:
+  - SCR-INV-SAL-001
+  design_contracts: []
+  surface_type: route
+  navigation_context: Ventas
+  primary_pattern: Catálogo tabular
+  ds_components:
+  - worklist
+  - filters
+  - status-badges
+  - money-value
+  - relationship-nav
+  - empty
+  - no-results
+  variants:
+  - por estado de imputación
+  - por período de emisión
+  states:
+  - sin imputar
+  - parcialmente imputada
+  - empty
+  - no results
+  actions:
+  - Emitir Factura… (desde Venta)
+  roles:
+  - 'Vendedor: facturas de sus Ventas'
+  certainty:
+  - CONFIRMADO
+  - ESTIMADO/PROPUESTO sólo cuando el contrato de la superficie lo declara
+  financial_semantics:
+  - Importe del documento e importe imputado en columnas separadas
+  evidence_history_audit:
+  - Evidence/History contextual cuando aplique; AuditEvent material para mutaciones o hechos relevantes.
+  responsive_no_hide:
+  - Fila a tarjeta con número, importe, cliente y acceso al detalle
+  accessibility:
+  - WCAG 2.2 AA; semántica material no depende sólo de color; navegación por teclado según patrón DS.
+  regression_refs: []
+  baseline_refs:
+  - CPY-BASE-02
+  - CPY-BASE-03
+  - CPY-BASE-04
+  - CPY-BASE-05
+  - CPY-BASE-09
+  - CPY-BASE-09:SCR-INV-SAL-001
+  implementation_gaps: []
+  coverage: A · COVERED
+- number: 9
+  name: Detalle canónico de Factura
+  module: Ventas / Gastos
+  scr:
+  - SCR-INV-SAL-002
+  - SCR-INV-EXP-002
+  design_contracts: []
+  surface_type: route
+  navigation_context: Ventas / Gastos
+  primary_pattern: Detalle canónico de Invoice parametrizado por direction
+  ds_components:
+  - page-header
+  - breadcrumb
+  - back-to-origin
+  - directional-invoice-detail
+  - relationship-nav
+  - financial-position
+  - evidence
+  - audit-timeline
+  - status-badges
+  - document-state-pair
+  variants:
+  - OUTBOUND / INBOUND
+  - posición documental
+  - contexto de liquidación relacionado READ-ONLY y derivado
+  - documento asignado parcial/completo/sin asignar
+  states:
+  - OUTBOUND
+  - INBOUND
+  - sin asignar
+  - parcialmente asignada
+  - asignación completa
+  - con incidencia
+  - corrección histórica
+  - VAT credit SIN DETERMINAR/NO COMPUTABLE/PARCIAL/COMPUTABLE en INBOUND
+  actions:
+  - Asignar neto sin asignar a Sale/Expense; abrir CxC/CxP relacionada; registrar cobro/pago sólo en la Sale/Expense propietaria resuelta; corrección
+    documental mediante Command específico
+  roles:
+  - según dirección y scope del objeto relacionado
+  certainty:
+  - CONFIRMADO
+  - ESTIMADO/PROPUESTO sólo cuando el contrato de la superficie lo declara
+  financial_semantics:
+  - Invoice mantiene posición DOCUMENTAL. No existen CollectionInvoiceAllocation ni PaymentInvoiceAllocation. relatedSettlementContext es derivado
+    y no autoridad monetaria.
+  evidence_history_audit:
+  - Evidence/History contextual cuando aplique; AuditEvent material para mutaciones o hechos relevantes.
+  responsive_no_hide:
+  - Relaciones a lista conservando importe del documento vs imputado
+  accessibility:
+  - WCAG 2.2 AA; semántica material no depende sólo de color; navegación por teclado según patrón DS.
+  regression_refs:
+  - B4
+  baseline_refs:
+  - CPY-BASE-09
+  - CPY-BASE-09:SCR-INV-SAL-002
+  - CPY-BASE-09:SCR-INV-EXP-002
+  implementation_gaps: []
+  coverage: A · COVERED
+- number: 10
+  name: Cobros
+  module: Ventas
+  scr:
+  - SCR-COL-001
+  design_contracts: []
+  surface_type: route
+  navigation_context: Ventas
+  primary_pattern: Catálogo tabular
+  ds_components:
+  - worklist
+  - filters
+  - money-value
+  - relationship-nav
+  - status-badges
+  - empty
+  - no-results
+  variants:
+  - por Cuenta, por período, con importe sin imputar
+  states:
+  - con remanente pendiente
+  - con saldo a favor
+  - revertido
+  - empty
+  actions:
+  - 'Registrar cobro… (deriva a #11)'
+  roles:
+  - requiere scope financiero; Vendedor ve los cobros aplicados a sus Ventas
+  certainty:
+  - CONFIRMADO
+  - ESTIMADO/PROPUESTO sólo cuando el contrato de la superficie lo declara
+  financial_semantics: []
+  evidence_history_audit:
+  - Evidence/History contextual cuando aplique; AuditEvent material para mutaciones o hechos relevantes.
+  responsive_no_hide:
+  - Fila a tarjeta con importe, fecha efectiva, Cuenta y acceso al detalle
+  accessibility:
+  - WCAG 2.2 AA; semántica material no depende sólo de color; navegación por teclado según patrón DS.
+  regression_refs: []
+  baseline_refs:
+  - CPY-BASE-02
+  - CPY-BASE-03
+  - CPY-BASE-04
+  - CPY-BASE-05
+  - CPY-BASE-09
+  - CPY-BASE-09:SCR-COL-001
+  implementation_gaps: []
+  coverage: A · COVERED
+- number: 11
+  name: Registrar Cobro
+  module: Ventas
+  scr:
+  - SCR-COL-002
+  design_contracts: []
+  surface_type: route
+  navigation_context: Ventas
+  primary_pattern: Command material
+  ds_components:
+  - form-material
+  - money-input
+  - date-input
+  - entity-selector
+  - allocation-editor
+  - financial-preview
+  - impact-block
+  - modal-drawer
+  - processing
+  - recoverable-error
+  - stale
+  - result-unknown
+  - success
+  variants:
+  - cobro nuevo / movimiento existente
+  - remanente pendiente vs saldo a favor
+  states:
+  - INVALID
+  - STALE
+  - processing
+  - success
+  - error recuperable
+  - RESULT_UNKNOWN
+  actions:
+  - Confirmar cobro
+  roles:
+  - requiere permiso de registro de cobros
+  certainty:
+  - CONFIRMADO
+  - ESTIMADO/PROPUESTO sólo cuando el contrato de la superficie lo declara
+  financial_semantics:
+  - Validado en Pilot 5
+  evidence_history_audit:
+  - Evidence/History contextual cuando aplique; AuditEvent material para mutaciones o hechos relevantes.
+  responsive_no_hide:
+  - Allocations, Preview, impacto y confirmación sobreviven a 420px
+  accessibility:
+  - WCAG 2.2 AA; semántica material no depende sólo de color; navegación por teclado según patrón DS.
+  regression_refs: []
+  baseline_refs:
+  - CPY-BASE-02
+  - CPY-BASE-03
+  - CPY-BASE-04
+  - CPY-BASE-05
+  - CPY-BASE-09
+  - CPY-BASE-09:SCR-COL-002
+  implementation_gaps: []
+  coverage: A · COVERED
+- number: 12
+  name: Detalle de Cobro
+  module: Ventas
+  scr:
+  - SCR-COL-003
+  design_contracts: []
+  surface_type: route
+  navigation_context: Ventas
+  primary_pattern: Detalle financiero + acciones de corrección
+  ds_components:
+  - page-header
+  - relationship-nav
+  - allocation-editor (lectura)
+  - before-after
+  - financial-preview
+  - impact-block
+  - evidence
+  - audit-timeline
+  variants:
+  - cobro íntegro / con remanente / revertido total o parcial
+  states:
+  - con reversión
+  - con corrección de imputación
+  - con duplicado superseded
+  - sin permiso
+  actions:
+  - Corregir imputación…, Corregir/revertir cobro…, Refund…
+  roles:
+  - corrección y reversión requieren Administrador
+  certainty:
+  - CONFIRMADO
+  - ESTIMADO/PROPUESTO sólo cuando el contrato de la superficie lo declara
+  financial_semantics:
+  - El contrato está cerrado; falta su expresión visual
+  evidence_history_audit:
+  - Evidence/History contextual cuando aplique; AuditEvent material para mutaciones o hechos relevantes.
+  responsive_no_hide:
+  - Allocations y reversiones a bloques; nunca se pierde el par original/vigente
+  accessibility:
+  - WCAG 2.2 AA; semántica material no depende sólo de color; navegación por teclado según patrón DS.
+  regression_refs:
+  - B1
+  baseline_refs:
+  - CPY-BASE-02
+  - CPY-BASE-03
+  - CPY-BASE-04
+  - CPY-BASE-05
+  - CPY-BASE-09
+  - CPY-BASE-09:SCR-COL-003
+  implementation_gaps: []
+  coverage: A · COVERED
+- number: 13
+  name: Clientes
+  module: Ventas
+  scr:
+  - SCR-CUST-001
+  design_contracts: []
+  surface_type: route
+  navigation_context: Ventas
+  primary_pattern: Catálogo tabular
+  ds_components:
+  - worklist
+  - filters
+  - money-value
+  - status-badges
+  - empty
+  - no-results
+  variants:
+  - por CxC, por saldo a favor, por antigüedad de deuda
+  states:
+  - con CxC vencida
+  - con saldo a favor
+  - sin actividad
+  actions:
+  - Nuevo Cliente… (creación inline permitida desde otras superficies)
+  roles:
+  - 'Vendedor: sus clientes'
+  certainty:
+  - CONFIRMADO
+  - ESTIMADO/PROPUESTO sólo cuando el contrato de la superficie lo declara
+  financial_semantics:
+  - El saldo a favor nunca se netea contra la CxC del cliente
+  evidence_history_audit:
+  - Evidence/History contextual cuando aplique; AuditEvent material para mutaciones o hechos relevantes.
+  responsive_no_hide:
+  - Fila a tarjeta con nombre, CxC y saldo a favor separado
+  accessibility:
+  - WCAG 2.2 AA; semántica material no depende sólo de color; navegación por teclado según patrón DS.
+  regression_refs: []
+  baseline_refs:
+  - CPY-BASE-02
+  - CPY-BASE-03
+  - CPY-BASE-04
+  - CPY-BASE-05
+  - CPY-BASE-09
+  - CPY-BASE-09:SCR-CUST-001
+  implementation_gaps: []
+  coverage: A · COVERED
+- number: 14
+  name: Detalle de Cliente
+  module: Ventas
+  scr:
+  - SCR-CUST-002
+  design_contracts: []
+  surface_type: route
+  navigation_context: Ventas
+  primary_pattern: Detalle financiero (contraparte)
+  ds_components:
+  - page-header
+  - financial-position
+  - relationship-nav
+  - worklist
+  - evidence
+  - audit-timeline
+  - money-value
+  variants:
+  - pestañas Ventas / Facturas / Cobros / Saldo a favor
+  states:
+  - con CxC vencida
+  - con saldo a favor disponible
+  - sin actividad
+  - no calculable
+  actions:
+  - Registrar cobro…, Aplicar saldo a favor…
+  roles:
+  - 'Vendedor: sólo si el cliente está en su scope'
+  certainty:
+  - CONFIRMADO
+  - ESTIMADO/PROPUESTO sólo cuando el contrato de la superficie lo declara
+  financial_semantics:
+  - «Aplicar saldo a favor» elige aquí la Venta destino
+  evidence_history_audit:
+  - Evidence/History contextual cuando aplique; AuditEvent material para mutaciones o hechos relevantes.
+  responsive_no_hide:
+  - Pestañas a acordeón con contador; CxC y saldo a favor nunca se suman
+  accessibility:
+  - WCAG 2.2 AA; semántica material no depende sólo de color; navegación por teclado según patrón DS.
+  regression_refs: []
+  baseline_refs:
+  - CPY-BASE-02
+  - CPY-BASE-03
+  - CPY-BASE-04
+  - CPY-BASE-05
+  - CPY-BASE-09
+  - CPY-BASE-09:SCR-CUST-002
+  implementation_gaps: []
+  coverage: A · COVERED
+- number: 15
+  name: Resumen de Gastos
+  module: Gastos
+  scr:
+  - SCR-EXP-001
+  design_contracts: []
+  surface_type: route
+  navigation_context: Gastos
+  primary_pattern: Panel analítico de módulo
+  ds_components:
+  - page-header
+  - secondary-nav
+  - kpi
+  - money-value
+  - certainty
+  - chart
+  - worklist
+  - insufficient-data
+  variants:
+  - gasto económico, pagos, CxP, CxP vencida, próximos pagos
+  states:
+  - loading
+  - sin actividad
+  - $0
+  - sin datos suficientes
+  actions:
+  - ninguna
+  roles:
+  - requiere scope de gastos
+  certainty:
+  - CONFIRMADO
+  - ESTIMADO/PROPUESTO sólo cuando el contrato de la superficie lo declara
+  financial_semantics: []
+  evidence_history_audit:
+  - Evidence/History contextual cuando aplique; AuditEvent material para mutaciones o hechos relevantes.
+  responsive_no_hide:
+  - KPI a lista; gráfico con tabla alternativa
+  accessibility:
+  - WCAG 2.2 AA; semántica material no depende sólo de color; navegación por teclado según patrón DS.
+  regression_refs: []
+  baseline_refs:
+  - CPY-BASE-02
+  - CPY-BASE-03
+  - CPY-BASE-04
+  - CPY-BASE-05
+  - CPY-BASE-09
+  - CPY-BASE-09:SCR-EXP-001
+  implementation_gaps: []
+  coverage: A · COVERED
+- number: 16
+  name: Gastos
+  module: Gastos
+  scr:
+  - SCR-EXP-002
+  design_contracts: []
+  surface_type: route
+  navigation_context: Gastos
+  primary_pattern: Catálogo tabular
+  ds_components:
+  - worklist
+  - filters
+  - group-header
+  - status-badges
+  - money-value
+  - empty
+  - no-results
+  variants:
+  - por categoría, por proveedor, por estado de comprobante y de pago
+  states:
+  - sin comprobante
+  - sin pagar
+  - parcial
+  - empty
+  - no results
+  actions:
+  - 'Nuevo Gasto… (deriva a #17)'
+  roles:
+  - requiere scope de gastos
+  certainty:
+  - CONFIRMADO
+  - ESTIMADO/PROPUESTO sólo cuando el contrato de la superficie lo declara
+  financial_semantics:
+  - Gasto/obligación ≠ comprobante ≠ Pago, como en ingresos
+  evidence_history_audit:
+  - Evidence/History contextual cuando aplique; AuditEvent material para mutaciones o hechos relevantes.
+  responsive_no_hide:
+  - Fila a tarjeta con proveedor, importe, estados y acceso al detalle
+  accessibility:
+  - WCAG 2.2 AA; semántica material no depende sólo de color; navegación por teclado según patrón DS.
+  regression_refs: []
+  baseline_refs:
+  - CPY-BASE-02
+  - CPY-BASE-03
+  - CPY-BASE-04
+  - CPY-BASE-05
+  - CPY-BASE-09
+  - CPY-BASE-09:SCR-EXP-002
+  implementation_gaps: []
+  coverage: A · COVERED
+- number: 17
+  name: Nuevo Gasto
+  module: Gastos
+  scr:
+  - SCR-EXP-003
+  design_contracts: []
+  surface_type: route
+  navigation_context: Gastos
+  primary_pattern: Command material (obligación)
+  ds_components:
+  - form-material
+  - money-input
+  - date-input
+  - entity-selector
+  - financial-preview
+  - impact-block
+  - evidence
+  - processing
+  - stale
+  - success
+  variants:
+  - con comprobante inline
+  - proveedor existente o creación inline
+  - 'recurrente (enlaza a #24)'
+  states:
+  - INVALID
+  - STALE
+  - processing
+  - success
+  - error recuperable
+  actions:
+  - Confirmar Gasto
+  roles:
+  - requiere permiso de registro de gastos
+  certainty:
+  - CONFIRMADO
+  - ESTIMADO/PROPUESTO sólo cuando el contrato de la superficie lo declara
+  financial_semantics:
+  - 'Preview: CxP +importe, compromisos +importe, «Caja: sin cambio»'
+  evidence_history_audit:
+  - Evidence/History contextual cuando aplique; AuditEvent material para mutaciones o hechos relevantes.
+  responsive_no_hide:
+  - Una columna con Preview previo al CTA
+  accessibility:
+  - WCAG 2.2 AA; semántica material no depende sólo de color; navegación por teclado según patrón DS.
+  regression_refs: []
+  baseline_refs:
+  - CPY-BASE-02
+  - CPY-BASE-03
+  - CPY-BASE-04
+  - CPY-BASE-05
+  - CPY-BASE-09
+  - CPY-BASE-09:SCR-EXP-003
+  implementation_gaps: []
+  coverage: A · COVERED
+- number: 18
+  name: Detalle de Gasto
+  module: Gastos
+  scr:
+  - SCR-EXP-004
+  design_contracts: []
+  surface_type: route
+  navigation_context: Gastos
+  primary_pattern: Detalle financiero
+  ds_components:
+  - page-header
+  - status-badges
+  - original-adjust-current
+  - financial-position
+  - relationship-nav
+  - evidence
+  - audit-timeline
+  - alert
+  variants:
+  - pestañas resumen / comprobantes / pagos / documentos / historial
+  states:
+  - sin comprobante
+  - parcial
+  - vencido
+  - con incidencia
+  - no calculable
+  actions:
+  - Registrar pago…, Registrar ajuste…, Actualizar fecha esperada de pago…
+  roles:
+  - requiere scope de gastos
+  certainty:
+  - CONFIRMADO
+  - ESTIMADO/PROPUESTO sólo cuando el contrato de la superficie lo declara
+  financial_semantics:
+  - Espejo simétrico de Pilot 4
+  evidence_history_audit:
+  - Evidence/History contextual cuando aplique; AuditEvent material para mutaciones o hechos relevantes.
+  responsive_no_hide:
+  - Igual que Detalle de Venta
+  accessibility:
+  - WCAG 2.2 AA; semántica material no depende sólo de color; navegación por teclado según patrón DS.
+  regression_refs: []
+  baseline_refs:
+  - CPY-BASE-02
+  - CPY-BASE-03
+  - CPY-BASE-04
+  - CPY-BASE-05
+  - CPY-BASE-09
+  - CPY-BASE-09:SCR-EXP-004
+  implementation_gaps: []
+  coverage: A · COVERED
+- number: 19
+  name: Cuentas por pagar
+  module: Gastos
+  scr:
+  - SCR-PAYABLE-001
+  design_contracts: []
+  surface_type: route
+  navigation_context: Gastos
+  primary_pattern: Worklist densa
+  ds_components:
+  - worklist
+  - filters
+  - group-header
+  - status-badges
+  - money-value
+  - insufficient-data
+  - empty
+  - no-results
+  variants:
+  - agrupada por urgencia / plana
+  - anticipos a proveedores separados
+  states:
+  - vencidas
+  - vence hoy
+  - próximas
+  - sin fecha
+  - no calculable
+  actions:
+  - Registrar pago…, Definir fecha esperada de pago…, Aplicar anticipo…
+  roles:
+  - requiere scope de gastos y pagos
+  certainty:
+  - CONFIRMADO
+  - ESTIMADO/PROPUESTO sólo cuando el contrato de la superficie lo declara
+  financial_semantics:
+  - Reutiliza íntegramente el patrón validado en Pilot 3
+  evidence_history_audit:
+  - Evidence/History contextual cuando aplique; AuditEvent material para mutaciones o hechos relevantes.
+  responsive_no_hide:
+  - Identidad, saldo, fecha crítica, estados y acción a 420px
+  accessibility:
+  - WCAG 2.2 AA; semántica material no depende sólo de color; navegación por teclado según patrón DS.
+  regression_refs: []
+  baseline_refs:
+  - CPY-BASE-02
+  - CPY-BASE-03
+  - CPY-BASE-04
+  - CPY-BASE-05
+  - CPY-BASE-09
+  - CPY-BASE-09:SCR-PAYABLE-001
+  implementation_gaps: []
+  coverage: A · COVERED
+- number: 20
+  name: Facturas recibidas
+  module: Gastos
+  scr:
+  - SCR-INV-EXP-001
+  design_contracts: []
+  surface_type: route
+  navigation_context: Gastos
+  primary_pattern: Catálogo tabular
+  ds_components:
+  - worklist
+  - filters
+  - status-badges
+  - money-value
+  - relationship-nav
+  - evidence
+  - empty
+  - no-results
+  variants:
+  - por estado de imputación y de pago
+  - con o sin Evidence
+  states:
+  - sin imputar
+  - parcial
+  - sin Evidence
+  - con propuesta de IA
+  actions:
+  - Imputar a Gasto…
+  roles:
+  - requiere scope de gastos
+  certainty:
+  - CONFIRMADO
+  - ESTIMADO/PROPUESTO sólo cuando el contrato de la superficie lo declara
+  financial_semantics:
+  - 'El detalle canónico es #9 en dirección recibida'
+  evidence_history_audit:
+  - Evidence/History contextual cuando aplique; AuditEvent material para mutaciones o hechos relevantes.
+  responsive_no_hide:
+  - Fila a tarjeta con proveedor, número, importe y acceso al detalle
+  accessibility:
+  - WCAG 2.2 AA; semántica material no depende sólo de color; navegación por teclado según patrón DS.
+  regression_refs: []
+  baseline_refs:
+  - CPY-BASE-02
+  - CPY-BASE-03
+  - CPY-BASE-04
+  - CPY-BASE-05
+  - CPY-BASE-09
+  - CPY-BASE-09:SCR-INV-EXP-001
+  implementation_gaps: []
+  coverage: A · COVERED
+- number: 21
+  name: Pagos
+  module: Gastos
+  scr:
+  - SCR-PAY-001
+  design_contracts: []
+  surface_type: route
+  navigation_context: Gastos
+  primary_pattern: Catálogo tabular
+  ds_components:
+  - worklist
+  - filters
+  - money-value
+  - relationship-nav
+  - status-badges
+  - empty
+  - no-results
+  variants:
+  - por Cuenta, por beneficiario, por tipo de obligación (Gasto, Comisión, Impuesto)
+  states:
+  - con anticipo
+  - con importe sin imputar
+  - revertido
+  - empty
+  actions:
+  - 'Registrar pago… (deriva a #22)'
+  roles:
+  - requiere scope financiero
+  certainty:
+  - CONFIRMADO
+  - ESTIMADO/PROPUESTO sólo cuando el contrato de la superficie lo declara
+  financial_semantics:
+  - Un único Pago canónico para las tres familias de obligación
+  evidence_history_audit:
+  - Evidence/History contextual cuando aplique; AuditEvent material para mutaciones o hechos relevantes.
+  responsive_no_hide:
+  - Fila a tarjeta con importe, fecha efectiva y Cuenta
+  accessibility:
+  - WCAG 2.2 AA; semántica material no depende sólo de color; navegación por teclado según patrón DS.
+  regression_refs: []
+  baseline_refs:
+  - CPY-BASE-02
+  - CPY-BASE-03
+  - CPY-BASE-04
+  - CPY-BASE-05
+  - CPY-BASE-09
+  - CPY-BASE-09:SCR-PAY-001
+  implementation_gaps: []
+  coverage: A · COVERED
+- number: 22
+  name: Registrar Pago
+  module: Gastos
+  scr:
+  - SCR-PAY-002
+  design_contracts: []
+  surface_type: route
+  navigation_context: Gastos
+  primary_pattern: Command material
+  ds_components:
+  - payment-preview
+  - form-material
+  - money-input
+  - date-input
+  - entity-selector
+  - allocation-editor
+  - impact-block
+  - modal-drawer
+  - processing
+  - stale
+  - result-unknown
+  - success
+  variants:
+  - pago de Gasto / de Comisión / de obligación impositiva
+  - dinero nuevo saliente o clasificación de movimiento existente
+  - con anticipo
+  states:
+  - INVALID
+  - STALE
+  - processing
+  - success
+  - error recuperable
+  - RESULT_UNKNOWN
+  actions:
+  - Confirmar pago
+  roles:
+  - requiere permiso de pagos
+  certainty:
+  - CONFIRMADO
+  - ESTIMADO/PROPUESTO sólo cuando el contrato de la superficie lo declara
+  financial_semantics:
+  - No incluye retenciones, percepciones, orden de pago ni aprobación multinivel
+  evidence_history_audit:
+  - Evidence/History contextual cuando aplique; AuditEvent material para mutaciones o hechos relevantes.
+  responsive_no_hide:
+  - Allocations, impacto en compromisos, impacto en Caja y confirmación sobreviven a 420px
+  accessibility:
+  - WCAG 2.2 AA; semántica material no depende sólo de color; navegación por teclado según patrón DS.
+  regression_refs:
+  - B1
+  baseline_refs:
+  - CPY-BASE-02
+  - CPY-BASE-03
+  - CPY-BASE-04
+  - CPY-BASE-05
+  - CPY-BASE-09
+  - CPY-BASE-09:SCR-PAY-002
+  implementation_gaps: []
+  coverage: A · COVERED
+- number: 23
+  name: Detalle de Pago
+  module: Gastos
+  scr:
+  - SCR-PAY-003
+  design_contracts: []
+  surface_type: route
+  navigation_context: Gastos
+  primary_pattern: Detalle financiero
+  ds_components:
+  - page-header
+  - relationship-nav
+  - allocation-editor (lectura)
+  - before-after
+  - impact-block
+  - evidence
+  - audit-timeline
+  variants:
+  - pago íntegro / con anticipo / revertido
+  states:
+  - con reversión
+  - con corrección de imputación
+  - sin permiso
+  actions:
+  - Corregir imputación…, Revertir pago…
+  roles:
+  - corrección y reversión requieren Administrador
+  certainty:
+  - CONFIRMADO
+  - ESTIMADO/PROPUESTO sólo cuando el contrato de la superficie lo declara
+  financial_semantics:
+  - 'Hereda las variantes de corrección definidas en #12'
+  evidence_history_audit:
+  - Evidence/History contextual cuando aplique; AuditEvent material para mutaciones o hechos relevantes.
+  responsive_no_hide:
+  - Allocations a bloques conservando saldos previos y posteriores
+  accessibility:
+  - WCAG 2.2 AA; semántica material no depende sólo de color; navegación por teclado según patrón DS.
+  regression_refs: []
+  baseline_refs:
+  - CPY-BASE-02
+  - CPY-BASE-03
+  - CPY-BASE-04
+  - CPY-BASE-05
+  - CPY-BASE-09
+  - CPY-BASE-09:SCR-PAY-003
+  implementation_gaps: []
+  coverage: A · COVERED
+- number: 24
+  name: Recurrentes · Reglas / Ocurrencias
+  module: Gastos
+  scr:
+  - SCR-RECUR-001
+  - SCR-RECUR-002
+  - SCR-SET-007
+  design_contracts: []
+  surface_type: workspace
+  navigation_context: Gastos
+  primary_pattern: Workspace de reglas temporales (nuevo)
+  ds_components:
+  - secondary-nav
+  - worklist
+  - form-material
+  - date-input
+  - money-input
+  - entity-selector
+  - financial-preview
+  - impact-block
+  - alert
+  - empty
+  variants:
+  - subvistas Reglas / Ocurrencias
+  - regla activa o inactiva con versiones
+  - ocurrencia prevista, materializada, omitida o requiere revisión
+  states:
+  - regla sin ocurrencias
+  - ocurrencia vencida en requiere revisión
+  - regla con versión nueva vigente
+  - regla desactivada con previstas fuera de proyección
+  - insufficient data
+  actions:
+  - Crear/editar regla…, Materializar ocurrencia…, Omitir ocurrencia…
+  roles:
+  - requiere scope de gastos; la regla afecta compromisos y Forecast
+  certainty:
+  - CONFIRMADO
+  - ESTIMADO/PROPUESTO sólo cuando el contrato de la superficie lo declara
+  financial_semantics:
+  - SCR-SET-007 es entrada desde Configuración, no otra página. Editar o desactivar nunca reescribe materializadas, omitidas, las que ya están
+    en requiere revisión ni Expenses confirmados. El scheduler genera; las acciones humanas son crear/editar, materializar y omitir
+  evidence_history_audit:
+  - Evidence/History contextual cuando aplique; AuditEvent material para mutaciones o hechos relevantes.
+  responsive_no_hide:
+  - La serie de ocurrencias a lista conservando fecha prevista, importe esperado, estado y la versión de regla que la originó
+  accessibility:
+  - WCAG 2.2 AA; semántica material no depende sólo de color; navegación por teclado según patrón DS.
+  regression_refs:
+  - C3
+  baseline_refs:
+  - CPY-BASE-02
+  - CPY-BASE-03
+  - CPY-BASE-04
+  - CPY-BASE-05
+  - CPY-BASE-09
+  - CPY-BASE-09:SCR-RECUR-001
+  - CPY-BASE-09:SCR-RECUR-002
+  - CPY-BASE-09:SCR-SET-007
+  implementation_gaps: []
+  coverage: A · COVERED
+- number: 25
+  name: Proveedores
+  module: Gastos
+  scr:
+  - SCR-SUP-001
+  design_contracts: []
+  surface_type: route
+  navigation_context: Gastos
+  primary_pattern: Catálogo tabular
+  ds_components:
+  - worklist
+  - filters
+  - money-value
+  - status-badges
+  - empty
+  - no-results
+  variants:
+  - por CxP, por anticipos, por categoría de gasto
+  states:
+  - con CxP vencida
+  - con anticipo disponible
+  - sin actividad
+  actions:
+  - Nuevo Proveedor…
+  roles:
+  - requiere scope de gastos
+  certainty:
+  - CONFIRMADO
+  - ESTIMADO/PROPUESTO sólo cuando el contrato de la superficie lo declara
+  financial_semantics:
+  - Espejo de Clientes
+  evidence_history_audit:
+  - Evidence/History contextual cuando aplique; AuditEvent material para mutaciones o hechos relevantes.
+  responsive_no_hide:
+  - Fila a tarjeta con nombre, CxP y anticipo separado
+  accessibility:
+  - WCAG 2.2 AA; semántica material no depende sólo de color; navegación por teclado según patrón DS.
+  regression_refs: []
+  baseline_refs:
+  - CPY-BASE-02
+  - CPY-BASE-03
+  - CPY-BASE-04
+  - CPY-BASE-05
+  - CPY-BASE-09
+  - CPY-BASE-09:SCR-SUP-001
+  implementation_gaps: []
+  coverage: A · COVERED
+- number: 26
+  name: Detalle de Proveedor
+  module: Gastos
+  scr:
+  - SCR-SUP-002
+  design_contracts: []
+  surface_type: route
+  navigation_context: Gastos
+  primary_pattern: Detalle financiero (contraparte)
+  ds_components:
+  - page-header
+  - financial-position
+  - relationship-nav
+  - worklist
+  - evidence
+  - audit-timeline
+  variants:
+  - pestañas Gastos / Facturas / Pagos / Anticipos
+  states:
+  - con CxP vencida
+  - con anticipo
+  - sin actividad
+  - no calculable
+  actions:
+  - Registrar pago…, Aplicar anticipo…
+  roles:
+  - requiere scope de gastos
+  certainty:
+  - CONFIRMADO
+  - ESTIMADO/PROPUESTO sólo cuando el contrato de la superficie lo declara
+  financial_semantics: []
+  evidence_history_audit:
+  - Evidence/History contextual cuando aplique; AuditEvent material para mutaciones o hechos relevantes.
+  responsive_no_hide:
+  - Pestañas a acordeón; CxP y anticipos nunca se netean
+  accessibility:
+  - WCAG 2.2 AA; semántica material no depende sólo de color; navegación por teclado según patrón DS.
+  regression_refs: []
+  baseline_refs:
+  - CPY-BASE-02
+  - CPY-BASE-03
+  - CPY-BASE-04
+  - CPY-BASE-05
+  - CPY-BASE-09
+  - CPY-BASE-09:SCR-SUP-002
+  implementation_gaps: []
+  coverage: A · COVERED
+- number: 27
+  name: Resumen de Caja
+  module: Caja
+  scr:
+  - SCR-CASH-001
+  - SCR-CASHADJ-001
+  design_contracts: []
+  surface_type: contextual
+  navigation_context: Caja
+  primary_pattern: Panel analítico de posición
+  ds_components:
+  - kpi
+  - money-value
+  - certainty
+  - financial-position
+  - chart
+  - worklist
+  - alert
+  - insufficient-data
+  variants:
+  - Caja actual, comprometida confirmada, libre confirmada, libre estimada 30 d
+  - composición por Cuenta
+  states:
+  - loading
+  - $0
+  - sin actividad
+  - sin datos suficientes
+  - con diferencias abiertas de Cuenta
+  actions:
+  - Ajustar Caja… (ajuste contextual con Preview)
+  roles:
+  - sólo roles con scope financiero
+  certainty:
+  - CONFIRMADO
+  - ESTIMADO sólo para reservas explícitas donde aplique
+  financial_semantics:
+  - «Caja libre estimada · 30 d» nunca se presenta como «Caja proyectada»
+  evidence_history_audit:
+  - Evidence/History contextual cuando aplique; AuditEvent material para mutaciones o hechos relevantes.
+  responsive_no_hide:
+  - Composición por Cuenta a lista; ninguna métrica desaparece
+  accessibility:
+  - WCAG 2.2 AA; semántica material no depende sólo de color; navegación por teclado según patrón DS.
+  regression_refs: []
+  baseline_refs:
+  - CPY-BASE-03
+  - CPY-BASE-04
+  - CPY-BASE-07
+  - CPY-BASE-09
+  - CPY-BASE-12
+  - CPY-BASE-09:SCR-CASH-001
+  - CPY-BASE-09:SCR-CASHADJ-001
+  implementation_gaps: []
+  coverage: A · COVERED
+- number: 28
+  name: Cuentas financieras
+  module: Caja
+  scr:
+  - SCR-ACC-001
+  - SCR-SET-005
+  design_contracts: []
+  surface_type: route
+  navigation_context: Caja
+  primary_pattern: Catálogo tabular
+  ds_components:
+  - worklist
+  - money-value
+  - certainty
+  - status-badges
+  - alert
+  - empty
+  variants:
+  - por tipo de cuenta
+  - con diferencia abierta
+  states:
+  - saldo confirmado
+  - con diferencia abierta
+  - sin movimientos
+  - no calculable
+  actions:
+  - Nueva Cuenta…, Ajustar Caja…
+  roles:
+  - sólo scope financiero; Vendedor no accede
+  certainty:
+  - CONFIRMADO
+  - ESTIMADO sólo para reservas explícitas donde aplique
+  financial_semantics:
+  - SCR-SET-005 enlaza aquí; no crea otra página
+  evidence_history_audit:
+  - Evidence/History contextual cuando aplique; AuditEvent material para mutaciones o hechos relevantes.
+  responsive_no_hide:
+  - Fila a tarjeta con cuenta, saldo confirmado y diferencia
+  accessibility:
+  - WCAG 2.2 AA; semántica material no depende sólo de color; navegación por teclado según patrón DS.
+  regression_refs: []
+  baseline_refs:
+  - CPY-BASE-03
+  - CPY-BASE-04
+  - CPY-BASE-07
+  - CPY-BASE-09
+  - CPY-BASE-12
+  - CPY-BASE-09:SCR-ACC-001
+  - CPY-BASE-09:SCR-SET-005
+  implementation_gaps: []
+  coverage: A · COVERED
+- number: 29
+  name: Detalle de Cuenta
+  module: Caja
+  scr:
+  - SCR-ACC-002
+  design_contracts: []
+  surface_type: route
+  navigation_context: Caja
+  primary_pattern: Detalle financiero
+  ds_components:
+  - page-header
+  - financial-position
+  - worklist
+  - chart
+  - alert
+  - audit-timeline
+  - evidence
+  variants:
+  - pestañas Movimientos / Conciliación / Historial
+  states:
+  - con diferencia abierta
+  - sin movimientos
+  - no calculable
+  - stale
+  actions:
+  - 'Ajustar Caja…, Conciliar Cuenta… (deriva a #36), Registrar transferencia…'
+  roles:
+  - sólo scope financiero
+  certainty:
+  - CONFIRMADO
+  - ESTIMADO sólo para reservas explícitas donde aplique
+  financial_semantics: []
+  evidence_history_audit:
+  - Evidence/History contextual cuando aplique; AuditEvent material para mutaciones o hechos relevantes.
+  responsive_no_hide:
+  - Movimientos a tarjetas conservando importe, fecha efectiva y estado de conciliación
+  accessibility:
+  - WCAG 2.2 AA; semántica material no depende sólo de color; navegación por teclado según patrón DS.
+  regression_refs: []
+  baseline_refs:
+  - CPY-BASE-03
+  - CPY-BASE-04
+  - CPY-BASE-07
+  - CPY-BASE-09
+  - CPY-BASE-12
+  - CPY-BASE-09:SCR-ACC-002
+  implementation_gaps: []
+  coverage: A · COVERED
+- number: 30
+  name: Movimientos
+  module: Caja
+  scr:
+  - SCR-CASHMOV-001
+  design_contracts: []
+  surface_type: route
+  navigation_context: Caja
+  primary_pattern: Worklist densa
+  ds_components:
+  - worklist
+  - filters
+  - group-header
+  - status-badges
+  - money-value
+  - certainty
+  - empty
+  - no-results
+  variants:
+  - todos / sin identificar / sin conciliar
+  - por Cuenta y período
+  states:
+  - sin identificar
+  - con propuesta de IA
+  - conciliado
+  - con incidencia
+  - no results
+  actions:
+  - Registrar cobro con este movimiento…, Registrar pago con este movimiento…, Clasificar…
+  roles:
+  - sólo scope financiero
+  certainty:
+  - CONFIRMADO
+  - ESTIMADO sólo para reservas explícitas donde aplique
+  financial_semantics:
+  - Los movimientos sin identificar alimentan Revisión, familia Dinero y cuentas
+  evidence_history_audit:
+  - Evidence/History contextual cuando aplique; AuditEvent material para mutaciones o hechos relevantes.
+  responsive_no_hide:
+  - Identidad, importe con dirección, fecha efectiva, estado y acción a 420px
+  accessibility:
+  - WCAG 2.2 AA; semántica material no depende sólo de color; navegación por teclado según patrón DS.
+  regression_refs: []
+  baseline_refs:
+  - CPY-BASE-03
+  - CPY-BASE-04
+  - CPY-BASE-07
+  - CPY-BASE-09
+  - CPY-BASE-12
+  - CPY-BASE-09:SCR-CASHMOV-001
+  implementation_gaps: []
+  coverage: A · COVERED
+- number: 31
+  name: Importar Movimientos
+  module: Caja
+  scr:
+  - SCR-CASHMOV-002
+  design_contracts: []
+  surface_type: route
+  navigation_context: Caja
+  primary_pattern: Multi-object financial workbench (nuevo)
+  ds_components:
+  - form-material
+  - evidence
+  - worklist
+  - candidate-comparison
+  - financial-preview
+  - impact-block
+  - processing
+  - recoverable-error
+  - stale
+  - success
+  - insufficient-data
+  variants:
+  - archivo de extracto / pegado
+  - por Cuenta destino
+  - ImportBatch nuevo o reanudado
+  states:
+  - loading
+  - validación por fila
+  - ya importadas por identidad fuerte
+  - potenciales duplicados
+  - conflictos
+  - inválidas
+  - processing por chunks
+  - resultado parcial
+  - error recuperable
+  - reanudación
+  actions:
+  - Confirmar importación
+  roles:
+  - sólo scope financiero
+  certainty:
+  - CONFIRMADO
+  - ESTIMADO sólo para reservas explícitas donde aplique
+  financial_semantics:
+  - 'Arquitectura ImportBatch → ImportItem con procesamiento idempotente en chunks: no se presenta como transacción ACID all-or-nothing. El retry
+    reutiliza la identidad del batch y del item y no duplica CashMovements'
+  evidence_history_audit:
+  - Evidence/History contextual cuando aplique; AuditEvent material para mutaciones o hechos relevantes.
+  responsive_no_hide:
+  - La revisión por fila a tarjetas conservando importe, fecha, dirección, resultado y decisión de cada fila; el impacto agregado permanece fijo
+  accessibility:
+  - WCAG 2.2 AA; semántica material no depende sólo de color; navegación por teclado según patrón DS.
+  regression_refs:
+  - C1
+  baseline_refs:
+  - CPY-BASE-03
+  - CPY-BASE-04
+  - CPY-BASE-07
+  - CPY-BASE-09
+  - CPY-BASE-12
+  - CPY-BASE-09:SCR-CASHMOV-002
+  implementation_gaps: []
+  coverage: A · COVERED
+- number: 32
+  name: Detalle de Movimiento
+  module: Caja
+  scr:
+  - SCR-CASHMOV-003
+  - SCR-CASHADJ-001
+  design_contracts: []
+  surface_type: contextual
+  navigation_context: Caja
+  primary_pattern: Detalle financiero
+  ds_components:
+  - page-header
+  - relationship-nav
+  - financial-position
+  - evidence
+  - audit-timeline
+  - alert
+  - before-after
+  variants:
+  - identificado / sin identificar / conciliado / ajuste
+  states:
+  - sin identificar
+  - con propuesta de IA
+  - con incidencia
+  - revertido
+  actions:
+  - Clasificar…, Corregir imputación…, Ajustar Caja…
+  roles:
+  - sólo scope financiero
+  certainty:
+  - CONFIRMADO
+  - ESTIMADO sólo para reservas explícitas donde aplique
+  financial_semantics:
+  - 'Único objeto que mueve Caja: su identidad no se fusiona con Cobro ni Pago'
+  evidence_history_audit:
+  - Evidence/History contextual cuando aplique; AuditEvent material para mutaciones o hechos relevantes.
+  responsive_no_hide:
+  - Relaciones a lista conservando qué Cobro o Pago lo utiliza
+  accessibility:
+  - WCAG 2.2 AA; semántica material no depende sólo de color; navegación por teclado según patrón DS.
+  regression_refs: []
+  baseline_refs:
+  - CPY-BASE-03
+  - CPY-BASE-04
+  - CPY-BASE-07
+  - CPY-BASE-09
+  - CPY-BASE-12
+  - CPY-BASE-09:SCR-CASHMOV-003
+  - CPY-BASE-09:SCR-CASHADJ-001
+  implementation_gaps: []
+  coverage: A · COVERED
+- number: 33
+  name: Transferencias
+  module: Caja
+  scr:
+  - SCR-TRF-001
+  design_contracts: []
+  surface_type: route
+  navigation_context: Caja
+  primary_pattern: Catálogo tabular
+  ds_components:
+  - worklist
+  - filters
+  - money-value
+  - relationship-nav
+  - status-badges
+  - empty
+  - no-results
+  variants:
+  - por par de cuentas, por período
+  states:
+  - pendiente de conciliar
+  - conciliada
+  - revertida
+  - empty
+  actions:
+  - 'Registrar transferencia… (deriva a #34)'
+  roles:
+  - sólo scope financiero
+  certainty:
+  - CONFIRMADO
+  - ESTIMADO sólo para reservas explícitas donde aplique
+  financial_semantics: []
+  evidence_history_audit:
+  - Evidence/History contextual cuando aplique; AuditEvent material para mutaciones o hechos relevantes.
+  responsive_no_hide:
+  - Fila a tarjeta con origen, destino, importe y fecha efectiva
+  accessibility:
+  - WCAG 2.2 AA; semántica material no depende sólo de color; navegación por teclado según patrón DS.
+  regression_refs: []
+  baseline_refs:
+  - CPY-BASE-03
+  - CPY-BASE-04
+  - CPY-BASE-07
+  - CPY-BASE-09
+  - CPY-BASE-12
+  - CPY-BASE-09:SCR-TRF-001
+  implementation_gaps: []
+  coverage: A · COVERED
+- number: 34
+  name: Registrar Transferencia
+  module: Caja
+  scr:
+  - SCR-TRF-002
+  design_contracts: []
+  surface_type: route
+  navigation_context: Caja
+  primary_pattern: Command material
+  ds_components:
+  - form-material
+  - money-input
+  - date-input
+  - entity-selector
+  - financial-preview
+  - impact-block
+  - modal-drawer
+  - processing
+  - stale
+  - result-unknown
+  - success
+  variants:
+  - dinero nuevo en dos cuentas / clasificación de dos movimientos existentes
+  states:
+  - INVALID
+  - STALE
+  - processing
+  - success
+  - RESULT_UNKNOWN
+  actions:
+  - Confirmar transferencia
+  roles:
+  - sólo scope financiero
+  certainty:
+  - CONFIRMADO
+  - ESTIMADO sólo para reservas explícitas donde aplique
+  financial_semantics:
+  - 'El neto de Caja es cero pero cada Cuenta sí cambia: no puede leerse como «sin cambio» a secas'
+  evidence_history_audit:
+  - Evidence/History contextual cuando aplique; AuditEvent material para mutaciones o hechos relevantes.
+  responsive_no_hide:
+  - Ambos lados del impacto y la confirmación sobreviven a 420px
+  accessibility:
+  - WCAG 2.2 AA; semántica material no depende sólo de color; navegación por teclado según patrón DS.
+  regression_refs:
+  - B1
+  baseline_refs:
+  - CPY-BASE-03
+  - CPY-BASE-04
+  - CPY-BASE-07
+  - CPY-BASE-09
+  - CPY-BASE-12
+  - CPY-BASE-09:SCR-TRF-002
+  implementation_gaps: []
+  coverage: A · COVERED
+- number: 35
+  name: Detalle de Transferencia
+  module: Caja
+  scr:
+  - SCR-TRF-003
+  design_contracts: []
+  surface_type: route
+  navigation_context: Caja
+  primary_pattern: Detalle financiero
+  ds_components:
+  - page-header
+  - relationship-nav
+  - financial-position
+  - evidence
+  - audit-timeline
+  - before-after
+  variants:
+  - con ambos movimientos / con un movimiento pendiente
+  states:
+  - pendiente de conciliar
+  - revertida
+  - con incidencia
+  actions:
+  - Corregir…, Revertir transferencia…
+  roles:
+  - reversión requiere Administrador
+  certainty:
+  - CONFIRMADO
+  - ESTIMADO sólo para reservas explícitas donde aplique
+  financial_semantics:
+  - 'Hereda la variante de doble lado de #34'
+  evidence_history_audit:
+  - Evidence/History contextual cuando aplique; AuditEvent material para mutaciones o hechos relevantes.
+  responsive_no_hide:
+  - Los dos movimientos a bloques conservando su identidad
+  accessibility:
+  - WCAG 2.2 AA; semántica material no depende sólo de color; navegación por teclado según patrón DS.
+  regression_refs: []
+  baseline_refs:
+  - CPY-BASE-03
+  - CPY-BASE-04
+  - CPY-BASE-07
+  - CPY-BASE-09
+  - CPY-BASE-12
+  - CPY-BASE-09:SCR-TRF-003
+  implementation_gaps: []
+  coverage: A · COVERED
+- number: 36
+  name: Conciliación de Cuenta
+  module: Caja
+  scr:
+  - SCR-ACCREC-001
+  design_contracts: []
+  surface_type: route
+  navigation_context: Caja
+  primary_pattern: Multi-object financial workbench (nuevo)
+  ds_components:
+  - worklist
+  - candidate-comparison
+  - filters
+  - money-value
+  - financial-preview
+  - impact-block
+  - alert
+  - insufficient-data
+  - processing
+  - stale
+  - success
+  variants:
+  - por Cuenta y corte
+  - matches 1:1 y n:m
+  - duplicados, omisiones, reversos y Movimientos pendientes
+  states:
+  - sin conciliar
+  - candidatos propuestos
+  - duplicado
+  - omisión
+  - reverso
+  - movimiento pendiente
+  - diferencia sin explicar
+  - no calculable
+  - stale
+  - processing
+  actions:
+  - Confirmar conciliación hasta [fecha]…, Registrar ajuste de Caja… (Command contextual privilegiado)
+  roles:
+  - sólo scope financiero; el ajuste de Caja es privilegiado
+  certainty:
+  - CONFIRMADO
+  - ESTIMADO sólo para reservas explícitas donde aplique
+  financial_semantics:
+  - 'No existe «cerrar período con diferencia»: una diferencia sin explicación no se convierte en conciliada por confirmación. Si es real y no
+    se explica por faltantes, duplicados o reversos, se deriva a «Registrar ajuste de Caja…», que es un hecho separado. La igualdad de saldo tampoco
+    basta: los Movimientos deben quedar trazados'
+  evidence_history_audit:
+  - Evidence/History contextual cuando aplique; AuditEvent material para mutaciones o hechos relevantes.
+  responsive_no_hide:
+  - El emparejamiento a lista de parejas conservando ambos lados, el saldo calculado, el observado, la diferencia y la decisión
+  accessibility:
+  - WCAG 2.2 AA; semántica material no depende sólo de color; navegación por teclado según patrón DS.
+  regression_refs:
+  - C1
+  baseline_refs:
+  - CPY-BASE-03
+  - CPY-BASE-04
+  - CPY-BASE-07
+  - CPY-BASE-09
+  - CPY-BASE-12
+  - CPY-BASE-09:SCR-ACCREC-001
+  implementation_gaps: []
+  coverage: A · COVERED
+- number: 37
+  name: Forecast · Proyección / Entradas / Salidas / Sin fecha
+  module: Forecast
+  scr:
+  - SCR-FC-001
+  - SCR-FC-002
+  - SCR-FC-003
+  - SCR-FC-004
+  design_contracts: []
+  surface_type: workspace
+  navigation_context: Forecast
+  primary_pattern: Forecast workspace (nuevo)
+  ds_components:
+  - forecast-block
+  - chart
+  - kpi
+  - money-value
+  - certainty
+  - worklist
+  - filters
+  - alert
+  - insufficient-data
+  - empty
+  variants:
+  - subvistas Proyección / Entradas / Salidas / Sin fecha
+  - horizontes 30 / 60 / 90 (90 default)
+  - clases FC-1 a FC-4
+  states:
+  - mínimo proyectado negativo
+  - primera fecha negativa
+  - sin datos suficientes
+  - elementos confirmados fuera de curva
+  - advertencia por diferencias abiertas de Cuenta
+  - expectativas stale
+  actions:
+  - 'ninguna propia: Actualizar fecha esperada… deriva al objeto origen'
+  roles:
+  - sólo scope financiero
+  certainty:
+  - FC-1
+  - FC-2
+  - FC-3
+  - FC-4
+  financial_semantics:
+  - No se pondera por probabilidades ni se mezcla con «Caja libre estimada · 30 d»
+  evidence_history_audit:
+  - Evidence/History contextual cuando aplique; AuditEvent material para mutaciones o hechos relevantes.
+  responsive_no_hide:
+  - El gráfico reduce etiquetas antes que altura y conserva tabla alternativa; el resumen por horizonte nunca se recorta
+  accessibility:
+  - WCAG 2.2 AA; semántica material no depende sólo de color; navegación por teclado según patrón DS.
+  regression_refs:
+  - C2
+  baseline_refs:
+  - CPY-BASE-07
+  - CPY-BASE-09
+  - CPY-BASE-09:SCR-FC-001
+  - CPY-BASE-09:SCR-FC-002
+  - CPY-BASE-09:SCR-FC-003
+  - CPY-BASE-09:SCR-FC-004
+  implementation_gaps: []
+  coverage: A · COVERED
+- number: 38
+  name: Comisiones · Resumen / Pendientes / Pagadas / Por vendedor / Ajustes
+  module: Comisiones
+  scr:
+  - SCR-COM-001
+  - SCR-COM-002
+  - SCR-COM-003
+  - SCR-COM-004
+  - SCR-COM-006
+  design_contracts: []
+  surface_type: workspace
+  navigation_context: Comisiones
+  primary_pattern: Workspace tabular con panel analítico
+  ds_components:
+  - secondary-nav
+  - kpi
+  - worklist
+  - filters
+  - money-value
+  - certainty
+  - before-after
+  - status-badges
+  - empty
+  - no-results
+  variants:
+  - cinco subvistas
+  - agrupación por vendedor o por período
+  states:
+  - generada pendiente de pago
+  - pagada
+  - con ajuste
+  - ajuste negativo
+  - sin actividad
+  - no calculable
+  actions:
+  - 'Registrar pago de comisión… (usa #22), Registrar ajuste de comisión…'
+  roles:
+  - Vendedor ve sólo sus comisiones; los ajustes requieren Administrador
+  certainty:
+  - CONFIRMADO
+  - ESTIMADO/PROPUESTO sólo cuando el contrato de la superficie lo declara
+  financial_semantics:
+  - Era uno de los puntos abiertos señalados en Pilot 5
+  evidence_history_audit:
+  - Evidence/History contextual cuando aplique; AuditEvent material para mutaciones o hechos relevantes.
+  responsive_no_hide:
+  - Subvistas a selector; identidad, importe y estado de pago siempre presentes
+  accessibility:
+  - WCAG 2.2 AA; semántica material no depende sólo de color; navegación por teclado según patrón DS.
+  regression_refs:
+  - B1
+  baseline_refs:
+  - CPY-BASE-03
+  - CPY-BASE-04
+  - CPY-BASE-05
+  - CPY-BASE-09
+  - CPY-BASE-09:SCR-COM-001
+  - CPY-BASE-09:SCR-COM-002
+  - CPY-BASE-09:SCR-COM-003
+  - CPY-BASE-09:SCR-COM-004
+  - CPY-BASE-09:SCR-COM-006
+  implementation_gaps: []
+  coverage: A · COVERED
+- number: 39
+  name: Detalle de Comisión
+  module: Comisiones
+  scr:
+  - SCR-COM-005
+  design_contracts: []
+  surface_type: route
+  navigation_context: Comisiones
+  primary_pattern: Detalle financiero
+  ds_components:
+  - page-header
+  - relationship-nav
+  - financial-position
+  - before-after
+  - money-value
+  - certainty
+  - audit-timeline
+  - evidence
+  variants:
+  - generada / pagada / ajustada
+  states:
+  - con ajuste
+  - con reversión de origen
+  - pendiente de pago
+  actions:
+  - Registrar pago…, Registrar ajuste…
+  roles:
+  - 'Vendedor: sólo la suya'
+  certainty:
+  - CONFIRMADO
+  - ESTIMADO/PROPUESTO sólo cuando el contrato de la superficie lo declara
+  financial_semantics:
+  - Fórmula acumulativa ya validada en Pilot 5
+  evidence_history_audit:
+  - Evidence/History contextual cuando aplique; AuditEvent material para mutaciones o hechos relevantes.
+  responsive_no_hide:
+  - El desglose por Venta a bloques conservando bruto aplicado, neto reconocido y porcentaje congelado
+  accessibility:
+  - WCAG 2.2 AA; semántica material no depende sólo de color; navegación por teclado según patrón DS.
+  regression_refs: []
+  baseline_refs:
+  - CPY-BASE-03
+  - CPY-BASE-04
+  - CPY-BASE-05
+  - CPY-BASE-09
+  - CPY-BASE-09:SCR-COM-005
+  implementation_gaps: []
+  coverage: A · COVERED
+- number: 40
+  name: Impuestos · Resumen / Estimaciones / Obligaciones / Pagos
+  module: Impuestos
+  scr:
+  - SCR-TAX-001
+  - SCR-TAX-002
+  - SCR-TAX-003
+  - SCR-TAX-005
+  design_contracts: []
+  surface_type: workspace
+  navigation_context: Impuestos
+  primary_pattern: Workspace fiscal · Resumen / Estimaciones / Obligaciones / Pagos
+  ds_components:
+  - secondary-nav
+  - kpi
+  - worklist
+  - filters
+  - money-value
+  - certainty
+  - status-badges
+  - alert
+  - insufficient-data
+  - empty
+  - estimate-confirmed-pair
+  - relationship-nav
+  variants:
+  - Resumen / Estimaciones / Obligaciones / Pagos
+  - TaxEstimate ESTIMADO frente a TaxObligation CONFIRMADO
+  - replacement explícito
+  states:
+  - ESTIMADO
+  - CONFIRMADO
+  - reemplazado
+  - parcialmente pagada
+  - pagada
+  - vencida
+  - No calculable
+  - IVA crédito SIN DETERMINAR/NO COMPUTABLE/PARCIAL/COMPUTABLE
+  actions:
+  - Confirmar/crear TaxObligation mediante Command autorizado; registrar Payment sobre obligación confirmada; drill-down a componentes del cálculo
+  roles:
+  - requiere scope fiscal
+  certainty:
+  - ESTIMADO
+  - CONFIRMADO
+  - FC-3 cuando TaxEstimate participa en Forecast
+  financial_semantics:
+  - TaxEstimate y TaxObligation no se suman para la misma realidad. TaxEstimate determinista no usa confidence; en Forecast participa como FC-3
+    cuando aplica.
+  evidence_history_audit:
+  - Evidence/History contextual cuando aplique; AuditEvent material para mutaciones o hechos relevantes.
+  responsive_no_hide:
+  - Subvistas a selector; estimado y confirmado nunca se suman en una sola cifra
+  accessibility:
+  - WCAG 2.2 AA; semántica material no depende sólo de color; navegación por teclado según patrón DS.
+  regression_refs:
+  - B4
+  baseline_refs:
+  - CPY-BASE-03
+  - CPY-BASE-04
+  - CPY-BASE-07
+  - CPY-BASE-09
+  - CPY-BASE-09:SCR-TAX-001
+  - CPY-BASE-09:SCR-TAX-002
+  - CPY-BASE-09:SCR-TAX-003
+  - CPY-BASE-09:SCR-TAX-005
+  implementation_gaps:
+  - G-1
+  - G-2
+  - G-3
+  coverage: A · COVERED
+- number: 41
+  name: Detalle de Obligación fiscal
+  module: Impuestos
+  scr:
+  - SCR-TAX-004
+  design_contracts: []
+  surface_type: route
+  navigation_context: Impuestos
+  primary_pattern: Detalle financiero
+  ds_components:
+  - page-header
+  - financial-position
+  - original-adjust-current
+  - relationship-nav
+  - evidence
+  - audit-timeline
+  - money-value
+  - certainty
+  variants:
+  - estimada / confirmada / pagada
+  states:
+  - vencida
+  - parcialmente pagada
+  - con ajuste
+  - con incidencia
+  actions:
+  - Confirmar obligación…, Registrar pago…
+  roles:
+  - requiere scope fiscal
+  certainty:
+  - CONFIRMADO
+  - ESTIMADO cuando corresponda
+  financial_semantics:
+  - 'Hereda la variante estimado/confirmado de #40'
+  evidence_history_audit:
+  - Evidence/History contextual cuando aplique; AuditEvent material para mutaciones o hechos relevantes.
+  responsive_no_hide:
+  - Igual que Detalle de Gasto
+  accessibility:
+  - WCAG 2.2 AA; semántica material no depende sólo de color; navegación por teclado según patrón DS.
+  regression_refs: []
+  baseline_refs:
+  - CPY-BASE-03
+  - CPY-BASE-04
+  - CPY-BASE-07
+  - CPY-BASE-09
+  - CPY-BASE-09:SCR-TAX-004
+  implementation_gaps:
+  - G-1
+  - G-2
+  - G-3
+  coverage: A · COVERED
+- number: 42
+  name: Socios · Resumen / Retiros / Socios
+  module: Socios
+  scr:
+  - SCR-PART-001
+  - SCR-WITH-001
+  - SCR-PART-002
+  design_contracts: []
+  surface_type: workspace
+  navigation_context: Socios
+  primary_pattern: Workspace tabular con panel analítico
+  ds_components:
+  - secondary-nav
+  - kpi
+  - worklist
+  - filters
+  - money-value
+  - status-badges
+  - impact-block
+  - empty
+  - no-results
+  variants:
+  - tres subvistas
+  - por socio y por período
+  states:
+  - retiro confirmado
+  - sin actividad
+  - no calculable
+  actions:
+  - Registrar retiro…
+  roles:
+  - sólo Administrador y Socio en su propio alcance
+  certainty:
+  - CONFIRMADO
+  - ESTIMADO/PROPUESTO sólo cuando el contrato de la superficie lo declara
+  financial_semantics:
+  - 'En MVP un PartnerWithdrawal existe oficialmente cuando el dinero salió: no hay retiro planificado, participación societaria, cap table, dividendos,
+    aportes ni posición patrimonial'
+  evidence_history_audit:
+  - Evidence/History contextual cuando aplique; AuditEvent material para mutaciones o hechos relevantes.
+  responsive_no_hide:
+  - Subvistas a selector; Retiros acumulados y Caja nunca se fusionan en una cifra
+  accessibility:
+  - WCAG 2.2 AA; semántica material no depende sólo de color; navegación por teclado según patrón DS.
+  regression_refs:
+  - B1
+  baseline_refs:
+  - CPY-BASE-03
+  - CPY-BASE-04
+  - CPY-BASE-05
+  - CPY-BASE-09
+  - CPY-BASE-09:SCR-PART-001
+  - CPY-BASE-09:SCR-WITH-001
+  - CPY-BASE-09:SCR-PART-002
+  implementation_gaps: []
+  coverage: A · COVERED
+- number: 43
+  name: Detalle de Retiro
+  module: Socios
+  scr:
+  - SCR-WITH-002
+  design_contracts: []
+  surface_type: route
+  navigation_context: Socios
+  primary_pattern: Detalle financiero
+  ds_components:
+  - page-header
+  - relationship-nav
+  - financial-position
+  - impact-block
+  - evidence
+  - audit-timeline
+  - before-after
+  variants:
+  - confirmado / revertido
+  states:
+  - con reversión
+  - con incidencia
+  actions:
+  - Corregir…, Revertir retiro…
+  roles:
+  - Administrador; Socio sólo lectura de los propios
+  certainty:
+  - CONFIRMADO
+  - ESTIMADO/PROPUESTO sólo cuando el contrato de la superficie lo declara
+  financial_semantics: []
+  evidence_history_audit:
+  - Evidence/History contextual cuando aplique; AuditEvent material para mutaciones o hechos relevantes.
+  responsive_no_hide:
+  - Relaciones a lista conservando el Movimiento que movió Caja
+  accessibility:
+  - WCAG 2.2 AA; semántica material no depende sólo de color; navegación por teclado según patrón DS.
+  regression_refs: []
+  baseline_refs:
+  - CPY-BASE-03
+  - CPY-BASE-04
+  - CPY-BASE-05
+  - CPY-BASE-09
+  - CPY-BASE-09:SCR-WITH-002
+  implementation_gaps: []
+  coverage: A · COVERED
+- number: 44
+  name: Detalle de Socio
+  module: Socios
+  scr:
+  - SCR-PART-003
+  design_contracts: []
+  surface_type: route
+  navigation_context: Socios
+  primary_pattern: Detalle financiero (contraparte)
+  ds_components:
+  - page-header
+  - financial-position
+  - worklist
+  - relationship-nav
+  - audit-timeline
+  - money-value
+  variants:
+  - pestañas Retiros / Participación / Historial
+  states:
+  - sin actividad
+  - no calculable
+  actions:
+  - Registrar retiro…
+  roles:
+  - Administrador; Socio sólo el propio
+  certainty:
+  - CONFIRMADO
+  - ESTIMADO/PROPUESTO sólo cuando el contrato de la superficie lo declara
+  financial_semantics: []
+  evidence_history_audit:
+  - Evidence/History contextual cuando aplique; AuditEvent material para mutaciones o hechos relevantes.
+  responsive_no_hide:
+  - Pestañas a acordeón con contador
+  accessibility:
+  - WCAG 2.2 AA; semántica material no depende sólo de color; navegación por teclado según patrón DS.
+  regression_refs: []
+  baseline_refs:
+  - CPY-BASE-03
+  - CPY-BASE-04
+  - CPY-BASE-05
+  - CPY-BASE-09
+  - CPY-BASE-09:SCR-PART-003
+  implementation_gaps: []
+  coverage: A · COVERED
+- number: 45
+  name: Documentos · Todos / Sin vincular / Incidencias
+  module: Documentos
+  scr:
+  - SCR-DOC-001
+  - SCR-DOC-002
+  - SCR-DOC-003
+  design_contracts: []
+  surface_type: workspace
+  navigation_context: Documentos
+  primary_pattern: Worklist densa + Evidence
+  ds_components:
+  - secondary-nav
+  - worklist
+  - filters
+  - evidence
+  - certainty
+  - candidate-comparison
+  - status-badges
+  - empty
+  - no-results
+  - loading
+  variants:
+  - tres subvistas
+  - con propuesta de IA o sin ella
+  states:
+  - 'procesamiento: recibido'
+  - procesando
+  - procesado
+  - 'error · vinculación: sin vincular'
+  - parcialmente vinculado
+  - vinculado · con propuesta ◇
+  - empty
+  - no results
+  actions:
+  - Vincular a objeto…, Rechazar propuesta (no altera el Document)
+  roles:
+  - según scope de los objetos vinculables
+  certainty:
+  - CONFIRMADO
+  - PROPUESTO cuando interviene AIProposal
+  financial_semantics:
+  - 'No existe «documento descartado»: permanecer Sin vincular no es un error financiero y rechazar una propuesta o un candidato no elimina ni
+    invalida el Document, que sigue siendo Evidence'
+  evidence_history_audit:
+  - Evidence/History contextual cuando aplique; AuditEvent material para mutaciones o hechos relevantes.
+  responsive_no_hide:
+  - Fila a tarjeta con miniatura, nombre, importe leído y estado de vinculación
+  accessibility:
+  - WCAG 2.2 AA; semántica material no depende sólo de color; navegación por teclado según patrón DS.
+  regression_refs:
+  - B2
+  baseline_refs:
+  - CPY-BASE-09
+  - CPY-BASE-11
+  - CPY-BASE-12
+  - CPY-BASE-09:SCR-DOC-001
+  - CPY-BASE-09:SCR-DOC-002
+  - CPY-BASE-09:SCR-DOC-003
+  implementation_gaps: []
+  coverage: A · COVERED
+- number: 46
+  name: Detalle de Documento
+  module: Documentos
+  scr:
+  - SCR-DOC-004
+  design_contracts: []
+  surface_type: route
+  navigation_context: Documentos
+  primary_pattern: Detalle de objeto de respaldo
+  ds_components:
+  - page-header
+  - evidence
+  - relationship-nav
+  - certainty
+  - candidate-comparison
+  - audit-timeline
+  - alert
+  variants:
+  - sin vincular / parcialmente vinculado / vinculado
+  states:
+  - recibido
+  - procesando
+  - procesado
+  - error de procesamiento
+  - con propuesta ◇
+  - sin permiso sobre el objeto vinculado
+  actions:
+  - Vincular…, Cambiar vínculo…, Rechazar propuesta
+  roles:
+  - según scope del objeto vinculado
+  certainty:
+  - CONFIRMADO
+  - PROPUESTO cuando interviene AIProposal
+  financial_semantics:
+  - Evidence y Historial siguen siendo gramáticas visuales distintas. Rechazar una propuesta no cambia el estado del Document
+  evidence_history_audit:
+  - Evidence/History contextual cuando aplique; AuditEvent material para mutaciones o hechos relevantes.
+  responsive_no_hide:
+  - Visor y metadatos apilados conservando vínculos y decisión
+  accessibility:
+  - WCAG 2.2 AA; semántica material no depende sólo de color; navegación por teclado según patrón DS.
+  regression_refs:
+  - B2
+  baseline_refs:
+  - CPY-BASE-09
+  - CPY-BASE-11
+  - CPY-BASE-12
+  - CPY-BASE-09:SCR-DOC-004
+  implementation_gaps: []
+  coverage: A · COVERED
+- number: 47
+  name: Empresa
+  module: Configuración
+  scr:
+  - SCR-SET-001
+  design_contracts: []
+  surface_type: route
+  navigation_context: Configuración
+  primary_pattern: Formulario de configuración
+  ds_components:
+  - page-header
+  - form-material (sin commit financiero)
+  - entity-selector
+  - alert
+  - evidence
+  - audit-timeline
+  variants:
+  - datos de identidad, moneda base, período fiscal
+  states:
+  - guardado
+  - INVALID
+  - sin permiso
+  actions:
+  - Guardar configuración (no es operación financiera)
+  roles:
+  - sólo Administrador
+  certainty:
+  - CONFIRMADO
+  - ESTIMADO/PROPUESTO sólo cuando el contrato de la superficie lo declara
+  financial_semantics:
+  - La moneda base es contexto de Company, no un filtro
+  evidence_history_audit:
+  - Evidence/History contextual cuando aplique; AuditEvent material para mutaciones o hechos relevantes.
+  responsive_no_hide:
+  - Una columna; los campos con efecto en cálculos declaran su alcance
+  accessibility:
+  - WCAG 2.2 AA; semántica material no depende sólo de color; navegación por teclado según patrón DS.
+  regression_refs: []
+  baseline_refs:
+  - CPY-BASE-09
+  - CPY-BASE-13
+  - CPY-BASE-09:SCR-SET-001
+  implementation_gaps: []
+  coverage: A · COVERED
+- number: 48
+  name: Fiscal / IVA
+  module: Configuración
+  scr:
+  - SCR-SET-002
+  design_contracts: []
+  surface_type: route
+  navigation_context: Configuración
+  primary_pattern: Formulario de configuración con vigencias
+  ds_components:
+  - page-header
+  - form-material
+  - date-input
+  - money-input
+  - alert
+  - before-after
+  - audit-timeline
+  variants:
+  - alícuotas, condición fiscal, vigencias
+  states:
+  - cambio con vigencia futura
+  - INVALID
+  - sin permiso
+  actions:
+  - Guardar cambio fiscal con vigencia
+  roles:
+  - sólo Administrador
+  certainty:
+  - CONFIRMADO
+  - ESTIMADO/PROPUESTO sólo cuando el contrato de la superficie lo declara
+  financial_semantics:
+  - Ningún cambio de configuración recalcula hechos ya confirmados
+  evidence_history_audit:
+  - Evidence/History contextual cuando aplique; AuditEvent material para mutaciones o hechos relevantes.
+  responsive_no_hide:
+  - Una columna conservando el par vigencia/valor
+  accessibility:
+  - WCAG 2.2 AA; semántica material no depende sólo de color; navegación por teclado según patrón DS.
+  regression_refs:
+  - B3
+  baseline_refs:
+  - CPY-BASE-09
+  - CPY-BASE-13
+  - CPY-BASE-09:SCR-SET-002
+  implementation_gaps:
+  - G-2
+  coverage: A · COVERED
+- number: 49
+  name: Usuarios y acceso
+  module: Configuración
+  scr:
+  - SCR-SET-003
+  design_contracts: []
+  surface_type: route
+  navigation_context: Configuración
+  primary_pattern: Catálogo tabular + formulario de configuración sensible
+  ds_components:
+  - page-header
+  - worklist
+  - form-material
+  - entity-selector
+  - before-after
+  - impact-block
+  - alert
+  - audit-timeline
+  - status-badges
+  variants:
+  - roles predefinidos ADMIN / OPERATOR / SELLER / OWNER
+  - asociación de User con Seller o Partner
+  - invitación y estado de acceso
+  states:
+  - invitación pendiente
+  - acceso activo
+  - acceso revocado
+  - sin Seller asociado
+  - sin permiso
+  actions:
+  - Invitar usuario…, Cambiar rol…, Asociar con Vendedor o Socio…, Revocar acceso…
+  roles:
+  - sólo ADMIN; nadie amplía su propio rol
+  certainty:
+  - CONFIRMADO
+  - ESTIMADO/PROPUESTO sólo cuando el contrato de la superficie lo declara
+  financial_semantics:
+  - 'No es un editor rol × capability × scope: las capabilities son internas y el scope no se configura por objeto. El scope de SELLER deriva
+    de User/Membership → Seller asociado → scope efectivo'
+  evidence_history_audit:
+  - Evidence/History contextual cuando aplique; AuditEvent material para mutaciones o hechos relevantes.
+  responsive_no_hide:
+  - Lista por usuario conservando rol, estado de acceso y el resumen de alcance efectivo
+  accessibility:
+  - WCAG 2.2 AA; semántica material no depende sólo de color; navegación por teclado según patrón DS.
+  regression_refs:
+  - B3
+  baseline_refs:
+  - CPY-BASE-09
+  - CPY-BASE-13
+  - CPY-BASE-09:SCR-SET-003
+  implementation_gaps:
+  - G-4
+  coverage: A · COVERED
+- number: 50
+  name: Vendedores
+  module: Configuración
+  scr:
+  - SCR-SET-004
+  design_contracts: []
+  surface_type: route
+  navigation_context: Configuración
+  primary_pattern: Catálogo tabular
+  ds_components:
+  - worklist
+  - form-material
+  - money-value
+  - certainty
+  - alert
+  - audit-timeline
+  variants:
+  - activo / inactivo
+  - porcentaje de comisión vigente
+  states:
+  - con porcentaje congelado en Ventas abiertas
+  - inactivo con comisiones pendientes
+  actions:
+  - Nuevo vendedor…, Cambiar porcentaje (afecta sólo Ventas futuras)
+  roles:
+  - sólo Administrador
+  certainty:
+  - CONFIRMADO
+  - ESTIMADO/PROPUESTO sólo cuando el contrato de la superficie lo declara
+  financial_semantics:
+  - El porcentaje congelado por Venta ya está resuelto en el patrón de comisión
+  evidence_history_audit:
+  - Evidence/History contextual cuando aplique; AuditEvent material para mutaciones o hechos relevantes.
+  responsive_no_hide:
+  - Fila a tarjeta con nombre, porcentaje vigente y estado
+  accessibility:
+  - WCAG 2.2 AA; semántica material no depende sólo de color; navegación por teclado según patrón DS.
+  regression_refs: []
+  baseline_refs:
+  - CPY-BASE-09
+  - CPY-BASE-13
+  - CPY-BASE-09:SCR-SET-004
+  implementation_gaps: []
+  coverage: A · COVERED
+- number: 51
+  name: Categorías
+  module: Configuración
+  scr:
+  - SCR-SET-006
+  design_contracts: []
+  surface_type: route
+  navigation_context: Configuración
+  primary_pattern: Catálogo tabular + formulario de configuración
+  ds_components:
+  - worklist
+  - form-material
+  - alert
+  - audit-timeline
+  - status-badges
+  - empty
+  variants:
+  - activa / inactiva
+  states:
+  - en uso por objetos existentes
+  - inactiva con uso histórico
+  - sin permiso
+  - empty
+  actions:
+  - Crear categoría…, Renombrar…, Inactivar…, Reactivar…
+  roles:
+  - sólo ADMIN
+  certainty:
+  - CONFIRMADO
+  - ESTIMADO/PROPUESTO sólo cuando el contrato de la superficie lo declara
+  financial_semantics:
+  - 'Catálogo plano: sin jerarquía padre/hijo, sin reordenación, sin fusión y sin familia separada de categorías de Venta. Inactivar nunca reclasifica
+    hechos históricos'
+  evidence_history_audit:
+  - Evidence/History contextual cuando aplique; AuditEvent material para mutaciones o hechos relevantes.
+  responsive_no_hide:
+  - Fila a tarjeta con nombre, estado y uso histórico
+  accessibility:
+  - WCAG 2.2 AA; semántica material no depende sólo de color; navegación por teclado según patrón DS.
+  regression_refs: []
+  baseline_refs:
+  - CPY-BASE-09
+  - CPY-BASE-13
+  - CPY-BASE-09:SCR-SET-006
+  implementation_gaps: []
+  coverage: A · COVERED
+- number: 52
+  name: Auditoría global
+  module: Auditoría
+  scr: []
+  design_contracts:
+  - NEW-UX-AUD-001
+  surface_type: route
+  navigation_context: Auditoría
+  primary_pattern: Auditoría global material + detalle + export
+  ds_components:
+  - filters
+  - audit-event-row
+  - audit-change-detail
+  - export-context-summary
+  - before-after
+  - provenance-chain
+  - relationship-nav
+  - money-value
+  - certainty
+  - insufficient-data
+  - empty
+  - no-results
+  variants:
+  - Financial / Security / Integrity
+  - detalle before→after cuando existe
+  - provenance/correlation
+  - export CSV/XLSX reautorizado
+  states:
+  - con before/after
+  - referencia a versión externa
+  - financial
+  - security
+  - integrity
+  - export requested/processing/ready/failed
+  - sin permiso
+  - No calculable
+  actions:
+  - ninguna mutación financiera; exportar según scope y reautorización backend
+  roles:
+  - lectura según capability/scope; export sensible puede requerir capability y step-up; backend reautoriza antes de generar
+  certainty:
+  - CONFIRMADO
+  - ESTIMADO/PROPUESTO sólo cuando el contrato de la superficie lo declara
+  financial_semantics:
+  - 'Audit es read-only: no editor, no revert, no time machine. Export es representación derivada, no fuente de verdad.'
+  evidence_history_audit:
+  - Evidence/History contextual cuando aplique; AuditEvent material para mutaciones o hechos relevantes.
+  responsive_no_hide:
+  - La línea de tiempo a bloques con fecha superior; nunca se pierde el actor ni el efecto financiero
+  accessibility:
+  - WCAG 2.2 AA; semántica material no depende sólo de color; navegación por teclado según patrón DS.
+  regression_refs:
+  - B4
+  baseline_refs:
+  - CPY-BASE-12
+  - CPY-BASE-13
+  implementation_gaps:
+  - G-4
+  - G-5
+  - G-6
+  - G-7
+  coverage: A · COVERED

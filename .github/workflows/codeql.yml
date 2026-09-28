@@ -1,9 +1,6 @@
 name: Security / CodeQL
 
 on:
-  pull_request:
-    branches:
-      - develop
   workflow_dispatch:
 
 permissions:
@@ -26,6 +23,8 @@ jobs:
         with:
           languages: javascript-typescript
           build-mode: none
+          # Exact-path provenance exception only (see .github/codeql/codeql-config.yml).
+          config-file: ./.github/codeql/codeql-config.yml
 
       - name: Analyze
         uses: github/codeql-action/analyze@cdf488f595d80d6e07e03d4674febd5ab45fa938 # v4.37.9

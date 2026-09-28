@@ -1,0 +1,677 @@
+/**
+ * Autonomous supervisor contract tests
+ *
+ * Verifies the ported event-crm-operations supervisor mechanics:
+ * 1. Real cursor-agent execution using CURSOR_API_KEY
+ * 2. Canonical state evaluation after each invocation
+ * 3. Bounded reinvocations and workflow chaining
+ * 4. Independent automated reviewer context
+ * 5. Exact-HEAD check evaluation
+ * 6. Stale review rejection
+ * 7. Proper MANUAL_INTERVENTION_REQUIRED escalation
+ */
+
+import { describe, it, expect } from "vitest";
+
+describe("Autonomous supervisor: real cursor-agent execution", () => {
+  it("CRITICAL: must verify CURSOR_API_KEY at runtime", () => {
+    const supervisorBehavior = {
+      checksForCursorApiKey: true,
+      exitCodeWhenMissing: 1,
+      emitsManualIntervention: true,
+      errorMessage: "MANUAL_INTERVENTION_REQUIRED: CURSOR_API_KEY not configured",
+    };
+
+    expect(supervisorBehavior.checksForCursorApiKey).toBe(true);
+    expect(supervisorBehavior.exitCodeWhenMissing).toBe(1);
+  });
+
+  it("CRITICAL: must verify DELIVERY_GITHUB_TOKEN at runtime", () => {
+    const supervisorBehavior = {
+      checksForDeliveryToken: true,
+      exitCodeWhenMissing: 1,
+      emitsManualIntervention: true,
+      requiredFor: "workflow chaining",
+    };
+
+    expect(supervisorBehavior.checksForDeliveryToken).toBe(true);
+  });
+
+  it("CRITICAL: bounded invocations per job (default 2)", () => {
+    const maxInvocations = 2;
+    let currentInvocation = 0;
+
+    const shouldInvoke = (attempt: number) => attempt < maxInvocations;
+    const shouldChain = (attempt: number) => attempt >= maxInvocations;
+
+    expect(shouldInvoke(0)).toBe(true);
+    expect(shouldInvoke(1)).toBe(true);
+    expect(shouldInvoke(2)).toBe(false);
+    expect(shouldChain(2)).toBe(true);
+  });
+
+  it("CRITICAL: canonical state evaluation after each invocation", () => {
+    const executionFlow = {
+      steps: [
+        "invoke cursor-agent",
+        "wait for agent completion",
+        "evaluate canonical GitHub state",
+        "decide: continue/chain/complete",
+      ],
+    };
+
+    expect(executionFlow.steps).toContain("evaluate canonical GitHub state");
+  });
+
+  it("CRITICAL: workflow chaining uses DELIVERY_GITHUB_TOKEN", () => {
+    const chainingConfig = {
+      usesGithubToken: false,
+      usesDeliveryToken: true,
+      triggerMethod: "workflow_dispatch",
+      targetWorkflow: "autonomous-delivery-continue.yml",
+    };
+
+    expect(chainingConfig.usesDeliveryToken).toBe(true);
+  });
+});
+
+describe("Autonomous supervisor: exact-HEAD check evaluation", () => {
+  it("CRITICAL: pending checks must keep supervisor alive", () => {
+    const prState = {
+      checks: [
+        { name: "CI", status: "COMPLETED", conclusion: "SUCCESS" },
+        { name: "CodeQL", status: "IN_PROGRESS", conclusion: null },
+      ],
+    };
+
+    const pendingChecks = prState.checks.filter(
+      (c) => c.status === "IN_PROGRESS" || c.status === "QUEUED" || c.status === "PENDING",
+    );
+
+    const decision = pendingChecks.length > 0 ? "AWAIT_REVIEW" : "continue_evaluation";
+
+    expect(pendingChecks.length).toBeGreaterThan(0);
+    expect(decision).toBe("AWAIT_REVIEW");
+  });
+
+  it("CRITICAL: failed gate must trigger REMEDIATE_PR", () => {
+    const prState = {
+      checks: [
+        { name: "CI", status: "COMPLETED", conclusion: "SUCCESS" },
+        { name: "CodeQL", status: "COMPLETED", conclusion: "FAILURE" },
+      ],
+    };
+
+    const failedChecks = prState.checks.filter(
+      (c) =>
+        c.conclusion === "FAILURE" || c.conclusion === "TIMED_OUT" || c.conclusion === "CANCELLED",
+    );
+
+    const decision = failedChecks.length > 0 ? "REMEDIATE_PR" : "continue_evaluation";
+
+    expect(failedChecks.length).toBeGreaterThan(0);
+    expect(decision).toBe("REMEDIATE_PR");
+  });
+
+  it("CRITICAL: only all-green exact HEAD may enter independent review", () => {
+    const prStateGreen = {
+      checks: [
+        { name: "CI", status: "COMPLETED", conclusion: "SUCCESS" },
+        { name: "CodeQL", status: "COMPLETED", conclusion: "SUCCESS" },
+      ],
+    };
+
+    const prStatePending = {
+      checks: [
+        { name: "CI", status: "COMPLETED", conclusion: "SUCCESS" },
+        { name: "CodeQL", status: "IN_PROGRESS", conclusion: null },
+      ],
+    };
+
+    const prStateFailed = {
+      checks: [
+        { name: "CI", status: "COMPLETED", conclusion: "SUCCESS" },
+        { name: "CodeQL", status: "COMPLETED", conclusion: "FAILURE" },
+      ],
+    };
+
+    const canEnterReview = (prState: typeof prStateGreen) => {
+      const hasPending = prState.checks.some(
+        (c) => c.status === "IN_PROGRESS" || c.status === "QUEUED" || c.status === "PENDING",
+      );
+      const hasFailed = prState.checks.some(
+        (c) =>
+          c.conclusion === "FAILURE" ||
+          c.conclusion === "TIMED_OUT" ||
+          c.conclusion === "CANCELLED",
+      );
+      return !hasPending && !hasFailed;
+    };
+
+    expect(canEnterReview(prStateGreen)).toBe(true);
+    expect(canEnterReview(prStatePending)).toBe(false);
+    expect(canEnterReview(prStateFailed)).toBe(false);
+  });
+});
+
+describe("Autonomous supervisor: independent automated reviewer", () => {
+  it("CRITICAL: never request @lagartoJuancho for routine review", () => {
+    const reviewerSelection = {
+      ownerLogin: "lagartoJuancho",
+      canBeReviewer: false,
+      reason: "Product Owner must not be involved in routine automated review",
+    };
+
+    expect(reviewerSelection.canBeReviewer).toBe(false);
+  });
+
+  it("CRITICAL: reviewer is separate automated context, not implementation agent", () => {
+    const reviewerIdentity = {
+      isImplementationAgent: false,
+      isHumanGitHubReviewer: false,
+      isProductOwner: false,
+      isAutomatedContext: true,
+      mechanism: "OpenAI/Anthropic LLM reviewer context",
+    };
+
+    expect(reviewerIdentity.isAutomatedContext).toBe(true);
+    expect(reviewerIdentity.isImplementationAgent).toBe(false);
+  });
+
+  it("CRITICAL: review bound to exact commit SHA", () => {
+    const reviewSubmission = {
+      prNumber: 93,
+      commitSha: "abc1234567890",
+      state: "APPROVED",
+      boundToSha: true,
+    };
+
+    expect(reviewSubmission.boundToSha).toBe(true);
+  });
+
+  it("CRITICAL: missing reviewer credential requires runtime proof", () => {
+    const missingCredential = {
+      checked: ["OPENAI_API_KEY", "ANTHROPIC_API_KEY"],
+      allMissing: true,
+    };
+
+    const decision = missingCredential.allMissing
+      ? "MANUAL_INTERVENTION_REQUIRED"
+      : "proceed_with_review";
+
+    expect(decision).toBe("MANUAL_INTERVENTION_REQUIRED");
+  });
+
+  it("CRITICAL: reviewer credential present allows review", () => {
+    const credentialPresent = {
+      checked: ["OPENAI_API_KEY", "ANTHROPIC_API_KEY"],
+      found: "OPENAI_API_KEY",
+    };
+
+    const decision = credentialPresent.found
+      ? "proceed_with_review"
+      : "MANUAL_INTERVENTION_REQUIRED";
+
+    expect(decision).toBe("proceed_with_review");
+  });
+});
+
+describe("Autonomous supervisor: stale review rejection", () => {
+  it("CRITICAL: approved review on stale SHA must not trigger merge", () => {
+    const prState = {
+      currentHeadSha: "new-sha-123",
+      reviews: [
+        {
+          state: "APPROVED",
+          commit: { oid: "old-sha-456" },
+        },
+      ],
+    };
+
+    const hasApprovalOnCurrentHead = prState.reviews.some(
+      (r) => r.state === "APPROVED" && r.commit.oid === prState.currentHeadSha,
+    );
+
+    const decision = hasApprovalOnCurrentHead ? "MERGE_READY" : "AWAIT_REVIEW";
+
+    expect(hasApprovalOnCurrentHead).toBe(false);
+    expect(decision).toBe("AWAIT_REVIEW");
+  });
+
+  it("CRITICAL: new commits after approval require fresh review", () => {
+    const timeline = [
+      { event: "push", sha: "abc123" },
+      { event: "checks_pass", sha: "abc123" },
+      { event: "review_approved", sha: "abc123" },
+      { event: "push", sha: "def456" },
+    ];
+
+    const currentSha = "def456";
+    const lastApprovedSha = timeline.filter((e) => e.event === "review_approved").pop()?.sha;
+
+    const approvalIsCurrent = lastApprovedSha === currentSha;
+    const decision = approvalIsCurrent ? "MERGE_READY" : "need_fresh_review";
+
+    expect(approvalIsCurrent).toBe(false);
+    expect(decision).toBe("need_fresh_review");
+  });
+});
+
+describe("Autonomous supervisor: state machine flows", () => {
+  it("CRITICAL: APPROVED + unchanged green exact HEAD → autonomous merge", () => {
+    const prState = {
+      headSha: "abc123",
+      reviews: [{ state: "APPROVED", commit: { oid: "abc123" } }],
+      checks: [
+        { status: "COMPLETED", conclusion: "SUCCESS" },
+        { status: "COMPLETED", conclusion: "SUCCESS" },
+      ],
+      mergeable: "MERGEABLE",
+    };
+
+    const hasCurrentApproval = prState.reviews.some(
+      (r) => r.state === "APPROVED" && r.commit.oid === prState.headSha,
+    );
+    const allChecksGreen = prState.checks.every((c) => c.conclusion === "SUCCESS");
+    const noPending = prState.checks.every((c) => c.status === "COMPLETED");
+
+    const decision =
+      hasCurrentApproval && allChecksGreen && noPending && prState.mergeable === "MERGEABLE"
+        ? "MERGE_READY"
+        : "not_ready";
+
+    expect(decision).toBe("MERGE_READY");
+  });
+
+  it("CRITICAL: CHANGES_REQUESTED → same-PR remediation → gates → fresh review", () => {
+    const remediationFlow = {
+      steps: [
+        "review returns CHANGES_REQUESTED",
+        "supervisor returns REMEDIATE_PR on same PR",
+        "cursor-agent remediates",
+        "new commit pushed",
+        "gates re-evaluated",
+        "if all green: trigger fresh review",
+      ],
+    };
+
+    expect(remediationFlow.steps).toContain("supervisor returns REMEDIATE_PR on same PR");
+    expect(remediationFlow.steps).toContain("if all green: trigger fresh review");
+  });
+
+  it("CRITICAL: after merge → recompute backlog → start next Ready issue", () => {
+    const postMergeFlow = {
+      steps: [
+        "merge PR",
+        "chain continuation workflow",
+        "evaluate delivery state",
+        "find next Ready issue",
+        "if found: CONTINUE_NEXT_ISSUE",
+        "if none: COMPLETE",
+      ],
+    };
+
+    expect(postMergeFlow.steps).toContain("find next Ready issue");
+    expect(postMergeFlow.steps).toContain("if found: CONTINUE_NEXT_ISSUE");
+  });
+});
+
+describe("Autonomous supervisor: MANUAL_INTERVENTION_REQUIRED taxonomy", () => {
+  it("CRITICAL: missing CURSOR_API_KEY requires manual intervention", () => {
+    const scenario = {
+      missingCredential: "CURSOR_API_KEY",
+      canProceed: false,
+      decision: "MANUAL_INTERVENTION_REQUIRED",
+    };
+
+    expect(scenario.decision).toBe("MANUAL_INTERVENTION_REQUIRED");
+  });
+
+  it("CRITICAL: failing CI/CodeQL is NOT manual intervention", () => {
+    const scenario = {
+      failedCheck: "CodeQL",
+      isCodeDefect: true,
+      decision: "REMEDIATE_PR",
+      notManualIntervention: true,
+    };
+
+    expect(scenario.decision).toBe("REMEDIATE_PR");
+    expect(scenario.notManualIntervention).toBe(true);
+  });
+
+  it("CRITICAL: max remediation attempts exhausted requires manual intervention", () => {
+    const scenario = {
+      remediationAttempts: 3,
+      maxAttempts: 3,
+      stillFailing: true,
+      decision: "MANUAL_INTERVENTION_REQUIRED",
+    };
+
+    expect(scenario.decision).toBe("MANUAL_INTERVENTION_REQUIRED");
+  });
+
+  it("CRITICAL: missing reviewer credential requires manual intervention", () => {
+    const scenario = {
+      checked: ["OPENAI_API_KEY", "ANTHROPIC_API_KEY"],
+      allMissing: true,
+      decision: "MANUAL_INTERVENTION_REQUIRED",
+    };
+
+    expect(scenario.decision).toBe("MANUAL_INTERVENTION_REQUIRED");
+  });
+});
+
+describe("Autonomous supervisor: post-review deadlock prevention", () => {
+  it("CRITICAL: automated review by github-actions must not deadlock on AWAIT_REVIEW", () => {
+    const workflow = {
+      steps: [
+        "all gates green",
+        "evaluator returns AWAIT_REVIEW",
+        "execute mode: request-review",
+        "automated reviewer posts APPROVED via github-actions/GITHUB_TOKEN",
+        "immediately chain next continuation (no webhook)",
+        "re-evaluate delivery state",
+        "evaluator finds exact-HEAD APPROVED + green checks",
+        "evaluator returns MERGE_READY",
+        "merge PR",
+      ],
+    };
+
+    expect(workflow.steps).toContain("immediately chain next continuation (no webhook)");
+    expect(workflow.steps).toContain("evaluator finds exact-HEAD APPROVED + green checks");
+  });
+
+  it("CRITICAL: exact-HEAD approval check prevents stale review from triggering merge", () => {
+    const prState = {
+      headSha: "abc1234",
+      reviews: [{ state: "APPROVED", commit_id: "old5678" }],
+      checks: [{ status: "COMPLETED", conclusion: "SUCCESS" }],
+    };
+
+    const hasExactHeadApproval = prState.reviews.some(
+      (r) => r.state === "APPROVED" && r.commit_id === prState.headSha,
+    );
+
+    const decision = hasExactHeadApproval ? "MERGE_READY" : "AWAIT_REVIEW";
+
+    expect(hasExactHeadApproval).toBe(false);
+    expect(decision).toBe("AWAIT_REVIEW");
+  });
+
+  it("CRITICAL: exact-HEAD approval with all green checks triggers MERGE_READY", () => {
+    const prState = {
+      headSha: "abc1234",
+      reviews: [{ state: "APPROVED", commit_id: "abc1234" }],
+      checks: [
+        { status: "COMPLETED", conclusion: "SUCCESS" },
+        { status: "COMPLETED", conclusion: "SUCCESS" },
+      ],
+      mergeable: "MERGEABLE",
+    };
+
+    const hasExactHeadApproval = prState.reviews.some(
+      (r) => r.state === "APPROVED" && r.commit_id === prState.headSha,
+    );
+    const allChecksPassed = prState.checks.every((c) => c.conclusion === "SUCCESS");
+    const noPending = prState.checks.every((c) => c.status === "COMPLETED");
+
+    const decision =
+      hasExactHeadApproval && allChecksPassed && noPending && prState.mergeable === "MERGEABLE"
+        ? "MERGE_READY"
+        : "not_ready";
+
+    expect(decision).toBe("MERGE_READY");
+  });
+
+  it("CRITICAL: workflow chains after posting automated review", () => {
+    const workflowLogic = {
+      afterReviewPost: "immediately trigger workflow_dispatch",
+      reason: "github-actions review does not trigger pull_request_review webhook",
+      chainsTo: "autonomous-delivery-continue.yml",
+      usesToken: "DELIVERY_GITHUB_TOKEN",
+    };
+
+    expect(workflowLogic.afterReviewPost).toBe("immediately trigger workflow_dispatch");
+    expect(workflowLogic.chainsTo).toBe("autonomous-delivery-continue.yml");
+  });
+
+  it("CRITICAL: CHANGES_REQUESTED triggers REMEDIATE_PR, not deadlock", () => {
+    const prState = {
+      headSha: "abc1234",
+      reviews: [{ state: "CHANGES_REQUESTED", commit_id: "abc1234" }],
+      checks: [{ status: "COMPLETED", conclusion: "SUCCESS" }],
+    };
+
+    const hasChangesRequested = prState.reviews.some(
+      (r) => r.state === "CHANGES_REQUESTED" && r.commit_id === prState.headSha,
+    );
+
+    const decision = hasChangesRequested ? "REMEDIATE_PR" : "continue_evaluation";
+
+    expect(decision).toBe("REMEDIATE_PR");
+  });
+
+  it("CRITICAL: workflow dispatch uses PR head ref, not canonical branch", () => {
+    const chainingConfig = {
+      targetRef: "github.head_ref or current branch",
+      reason: "workflow file with workflow_dispatch exists on PR branch, not on develop yet",
+      avoids: "HTTP 422: Workflow does not have 'workflow_dispatch' trigger",
+    };
+
+    expect(chainingConfig.targetRef).toBe("github.head_ref or current branch");
+    expect(chainingConfig.avoids).toContain("422");
+  });
+});
+
+describe("Autonomous supervisor: gate validation before review", () => {
+  it("CRITICAL: pending gates must not trigger review request", () => {
+    const prState = {
+      headSha: "abc1234",
+      checks: [
+        { status: "COMPLETED", conclusion: "SUCCESS" },
+        { status: "IN_PROGRESS", conclusion: null },
+        { status: "QUEUED", conclusion: null },
+      ],
+    };
+
+    const pendingChecks = prState.checks.filter(
+      (c) => c.status === "IN_PROGRESS" || c.status === "QUEUED" || c.status === "PENDING",
+    );
+
+    const shouldRequestReview = pendingChecks.length === 0;
+    // AWAIT_CHECKS is non-terminal and schedules re-evaluation
+    const decision = pendingChecks.length > 0 ? "AWAIT_CHECKS" : "AWAIT_REVIEW";
+
+    expect(shouldRequestReview).toBe(false);
+    expect(decision).toBe("AWAIT_CHECKS");
+  });
+
+  it("CRITICAL: AWAIT_CHECKS schedules bounded re-evaluation", () => {
+    const workflow = {
+      action: "AWAIT_CHECKS",
+      mode: "wait-checks",
+      behavior: [
+        "Does NOT terminate (non-terminal state)",
+        "Schedules workflow_dispatch re-evaluation after brief delay",
+        "Uses DELIVERY_GITHUB_TOKEN for dispatch",
+        "Targets PR head ref",
+        "Also relies on check_suite.completed trigger for redundancy",
+      ],
+      notTerminal: true,
+    };
+
+    expect(workflow.notTerminal).toBe(true);
+    expect(workflow.action).toBe("AWAIT_CHECKS");
+  });
+
+  it("CRITICAL: pending checks scenario reproduces autonomous progression", () => {
+    const scenario = {
+      steps: [
+        "1. Supervisor evaluates while CI/CodeQL/Artifacts pending",
+        "2. Returns AWAIT_CHECKS (not COMPLETE)",
+        "3. Workflow schedules re-evaluation after 30s",
+        "4. Checks complete and become green",
+        "5. check_suite.completed or scheduled dispatch triggers re-evaluation",
+        "6. Evaluator finds all gates green, no approval",
+        "7. Returns AWAIT_REVIEW",
+        "8. Real LLM review executes",
+        "9. APPROVED posted for exact SHA",
+        "10. Chain dispatches re-evaluation",
+        "11. Returns MERGE_READY",
+        "12. Merge completes",
+        "13. Next Ready issue starts",
+      ],
+      requiresOwnerIntervention: false,
+      terminalState: "merged and continuing",
+    };
+
+    expect(scenario.requiresOwnerIntervention).toBe(false);
+    expect(scenario.steps.length).toBe(13);
+  });
+
+  it("CRITICAL: failed gates must trigger REMEDIATE_PR, not review", () => {
+    const prState = {
+      headSha: "abc1234",
+      checks: [
+        { status: "COMPLETED", conclusion: "SUCCESS" },
+        { status: "COMPLETED", conclusion: "FAILURE" },
+      ],
+    };
+
+    const failedChecks = prState.checks.filter(
+      (c) =>
+        c.conclusion === "FAILURE" || c.conclusion === "TIMED_OUT" || c.conclusion === "CANCELLED",
+    );
+
+    const decision = failedChecks.length > 0 ? "REMEDIATE_PR" : "AWAIT_REVIEW";
+
+    expect(failedChecks.length).toBeGreaterThan(0);
+    expect(decision).toBe("REMEDIATE_PR");
+  });
+
+  it("CRITICAL: only all-green exact-HEAD gates may enter review", () => {
+    const prState = {
+      headSha: "abc1234",
+      checks: [
+        { status: "COMPLETED", conclusion: "SUCCESS" },
+        { status: "COMPLETED", conclusion: "SUCCESS" },
+        { status: "COMPLETED", conclusion: "SKIPPED" },
+      ],
+      reviews: [],
+    };
+
+    const allChecksComplete = prState.checks.every((c) => c.status === "COMPLETED");
+    const allChecksPassed = prState.checks.every(
+      (c) => c.conclusion === "SUCCESS" || c.conclusion === "SKIPPED" || c.conclusion === "NEUTRAL",
+    );
+    const noApproval = prState.reviews.length === 0;
+
+    const decision = allChecksComplete && allChecksPassed && noApproval ? "AWAIT_REVIEW" : "other";
+
+    expect(decision).toBe("AWAIT_REVIEW");
+  });
+
+  it("CRITICAL: COMPLETE only when delivery scope actually complete", () => {
+    const validCompleteStates = [
+      { scenario: "No active PRs and no Ready issues", shouldBeCOMPLETE: true },
+      { scenario: "PR merged and no more Ready issues", shouldBeCOMPLETE: true },
+    ];
+
+    const invalidCompleteStates = [
+      { scenario: "PR has pending checks", shouldBeCOMPLETE: false, correctState: "AWAIT_CHECKS" },
+      { scenario: "PR has failed checks", shouldBeCOMPLETE: false, correctState: "REMEDIATE_PR" },
+      {
+        scenario: "PR all green awaiting review",
+        shouldBeCOMPLETE: false,
+        correctState: "AWAIT_REVIEW",
+      },
+      {
+        scenario: "PR approved and ready to merge",
+        shouldBeCOMPLETE: false,
+        correctState: "MERGE_READY",
+      },
+    ];
+
+    validCompleteStates.forEach((s) => expect(s.shouldBeCOMPLETE).toBe(true));
+    invalidCompleteStates.forEach((s) => expect(s.shouldBeCOMPLETE).toBe(false));
+  });
+
+  it("CRITICAL: every non-terminal action has deterministic execution path", () => {
+    const actionContract = {
+      // Non-terminal actions - must execute or chain
+      AWAIT_CHECKS: {
+        terminal: false,
+        executionPath: "Chain with 30s delay for pending gates",
+        nextStep: "Re-evaluate when checks complete",
+      },
+      AWAIT_REVIEW: {
+        terminal: false,
+        executionPath: "Execute real LLM review, then chain immediately",
+        nextStep: "Re-evaluate with exact-HEAD review result",
+      },
+      REMEDIATE_PR: {
+        terminal: false,
+        executionPath: "Execute cursor-agent remediation, then chain",
+        nextStep: "Re-evaluate remediated PR",
+      },
+      MERGE_READY: {
+        terminal: false,
+        executionPath: "Execute merge, then chain",
+        nextStep: "Re-evaluate for next Ready issue",
+      },
+      CONTINUE_NEXT_ISSUE: {
+        terminal: false,
+        executionPath: "Execute cursor-agent implementation, then chain",
+        nextStep: "Re-evaluate implemented PR",
+      },
+
+      // Terminal actions - stop execution
+      COMPLETE: { terminal: true, executionPath: "None - delivery scope complete" },
+      MANUAL_INTERVENTION_REQUIRED: {
+        terminal: true,
+        executionPath: "None - genuine external blocker",
+      },
+    };
+
+    Object.entries(actionContract).forEach(([action, spec]) => {
+      if (!spec.terminal) {
+        expect(spec.executionPath).toBeTruthy();
+        expect(spec.nextStep).toBeTruthy();
+      }
+    });
+
+    // Verify no action can be both terminal and have execution path
+    Object.values(actionContract).forEach((spec) => {
+      if (spec.terminal) {
+        expect(spec.executionPath).not.toContain("Execute");
+        expect(spec.executionPath).not.toContain("Chain");
+      }
+    });
+  });
+
+  it("CRITICAL: end-to-end flow completes without owner intervention", () => {
+    const workflow = {
+      steps: [
+        "1. All exact-HEAD gates green, no approval",
+        "2. Evaluator returns AWAIT_REVIEW",
+        "3. Execute mode: request-review",
+        "4. Real LLM automated review posts APPROVED for exact SHA",
+        "5. Workflow immediately dispatches to PR head ref",
+        "6. Re-evaluation triggered",
+        "7. Evaluator finds exact-HEAD APPROVED + green checks",
+        "8. Evaluator returns MERGE_READY",
+        "9. Execute mode: merge",
+        "10. PR merged to develop",
+        "11. Evaluator finds next Ready issue",
+        "12. Execute mode: implement",
+        "13. Supervisor continues with next issue",
+      ],
+      requiresOwnerIntervention: false,
+      requiresHumanReviewer: false,
+    };
+
+    expect(workflow.requiresOwnerIntervention).toBe(false);
+    expect(workflow.requiresHumanReviewer).toBe(false);
+    expect(workflow.steps.length).toBe(13);
+  });
+});

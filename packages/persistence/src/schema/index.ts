@@ -18,3 +18,11 @@ export {
   tenantOwnedForeignKey,
   tenantOwnedPrimaryKey,
 } from "./tenant-owned.js";
+export {
+  accessSchema,
+  membership,
+  membershipRoleEnum,
+  membershipStatusEnum,
+  user,
+  workspace,
+} from "./access-identity.js";

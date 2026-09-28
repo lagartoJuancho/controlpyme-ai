@@ -1109,6 +1109,185 @@ requirements:
       Clerk was removed in #17. Web auth runtime is NONE by design until EP-14-004.
       WorkOS AuthKit is not installed and must not be mocked here.
 
+  - id: D-ARCH-240
+    source: CPY-BASE-13
+    criticality: CRITICAL
+    milestone: M0
+    epics: [EP-14-004]
+    vertical_slices: []
+    implementation:
+      modules: [persistence]
+      issue: "#64"
+    verification:
+      - type: postgresql-integration
+        ref: packages/persistence/src/access-identity.integration.test.ts
+      - type: migration-test
+        ref: packages/persistence/src/migration-fresh.integration.test.ts
+      - type: migration-test
+        ref: packages/persistence/src/migration-upgrade.integration.test.ts
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      Access identity persistence foundation (Workspace/User/Membership) implemented. Defense in
+      depth chain starts with this model but runtime ActorContext, RLS, authorization logic and
+      WorkOS AuthKit SDK integration remain EP-14-004 continuation scope. Persistence layer only.
+
+  - id: D-ARCH-241
+    source: CPY-BASE-13
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-004]
+    vertical_slices: []
+    implementation:
+      modules: [persistence]
+      issue: "#64"
+    verification:
+      - type: postgresql-integration
+        ref: packages/persistence/src/access-identity.integration.test.ts
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      User table with unique workos_user_id mapping (D-ARCH-241). IdP runtime integration (WorkOS
+      AuthKit SDK callbacks, session management) remains EP-14-004 continuation scope.
+
+  - id: D-ARCH-242
+    source: CPY-BASE-13
+    criticality: CRITICAL
+    milestone: M0
+    epics: [EP-14-004]
+    vertical_slices: []
+    implementation:
+      modules: [persistence]
+      issue: "#64"
+    verification:
+      - type: postgresql-integration
+        ref: packages/persistence/src/access-identity.integration.test.ts
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      Membership composite PK (workspace_id, user_id) enables multi-workspace user membership with
+      tenant-safe constraints. Integration tests verify multi-workspace scenarios and cross-workspace
+      FK rejection patterns.
+
+  - id: D-ARCH-243
+    source: CPY-BASE-13
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-004]
+    vertical_slices: []
+    implementation:
+      modules: [identity]
+    verification:
+      - type: unit-test
+        ref: planned/invitation-workflow
+    status: PLANNED
+    notes: >
+      No self-signup policy enforced through invitation flow (not implemented). Workspace/User/
+      Membership model enables controlled onboarding but runtime invitation workflow and WorkOS
+      integration remain EP-14-004 continuation scope.
+
+  - id: D-ARCH-244
+    source: CPY-BASE-13
+    criticality: CRITICAL
+    milestone: M0
+    epics: [EP-14-004]
+    vertical_slices: []
+    implementation:
+      modules: [persistence]
+      issue: "#64, #86"
+    verification:
+      - type: postgresql-integration
+        ref: packages/persistence/src/access-identity.integration.test.ts
+      - type: migration-test
+        ref: packages/persistence/src/migration-fresh.integration.test.ts
+      - type: postgresql-integration
+        ref: packages/persistence/src/membership-mutations.integration.test.ts
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      Membership role enum (ADMIN, OPERATOR, SELLER, OWNER) persisted with PostgreSQL constraint.
+      Integration tests verify enum acceptance and reject invalid values. #86 implements role
+      mutation logic with ACTIVE SELLER association requirement (G3-3) validated via fail-closed
+      port (Seller association provided by EP-14-008). Workspace-level locking strategy and
+      explicit lifecycle Commands added per review. membership-mutations.integration.test.ts
+      executes in the PostgreSQL 18 persistence harness and membership-mutations.unit.test.ts
+      provides deterministic unit coverage.
+      Capabilities/scopes runtime resolution and ActorContext remain EP-14-004 continuation (#66).
+
+  - id: D-ARCH-252
+    source: CPY-BASE-13
+    criticality: CRITICAL
+    milestone: M0
+    epics: [EP-14-004]
+    vertical_slices: []
+    implementation:
+      modules: [persistence]
+      issue: "#64, #86"
+    verification:
+      - type: postgresql-integration
+        ref: packages/persistence/src/access-identity.integration.test.ts
+      - type: postgresql-integration
+        ref: packages/persistence/src/membership-mutations.integration.test.ts
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      Transaction-bound monotonic authorization_version advance primitive implemented (G3-7).
+      MUST be called within existing PostgreSQL transaction to guarantee same-transaction
+      participation with role/status mutation. #86 implements mutation Commands that increment
+      authorization_version exactly once per material change in same transaction; no-op preserves
+      version. membership-mutations.integration.test.ts executes in the PostgreSQL 18 persistence
+      harness and membership-mutations.unit.test.ts provides deterministic unit coverage. Session
+      runtime, ActorContext invalidation workflow, and WorkOS session synchronization remain EP-14-004
+      continuation scope.
+
+  - id: D-ARCH-272
+    source: CPY-BASE-13
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-004]
+    vertical_slices: []
+    implementation:
+      modules: [persistence]
+      issue: "#64, #86"
+    verification:
+      - type: postgresql-integration
+        ref: packages/persistence/src/access-identity.integration.test.ts
+      - type: migration-test
+        ref: packages/persistence/src/migration-fresh.integration.test.ts
+      - type: postgresql-integration
+        ref: packages/persistence/src/membership-mutations.integration.test.ts
+      - type: unit-test
+        ref: packages/persistence/src/membership-mutations.unit.test.ts
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      Membership status enum (INVITED, ACTIVE, SUSPENDED, DEACTIVATED) persisted with PostgreSQL
+      constraint. Integration tests verify enum acceptance, default to INVITED, and reject invalid
+      values. #86 implements lifecycle state transition Commands: complete transition matrix
+      (INVITED→ACTIVE, ACTIVE→SUSPENDED/DEACTIVATED, explicit reactivateMembership for
+      SUSPENDED→ACTIVE, explicit reinviteMembership for DEACTIVATED→INVITED), last ACTIVE ADMIN
+      (G3-4) with workspace-level locking, INVITED SELLER allowed, ACTIVE SELLER requires
+      association (G3-3 fail-closed port). membership-mutations.integration.test.ts executes in the
+      PostgreSQL 18 persistence harness and membership-mutations.unit.test.ts provides deterministic
+      unit coverage.
+      ActorContext/capabilities runtime (#66) consumes current Membership state. Persistence and
+      mutation logic complete; WorkOS/session/RLS remain continuation scope.
+
+  - id: D-ARCH-349
+    source: CPY-BASE-13
+    criticality: CRITICAL
+    milestone: M0
+    epics: [EP-14-004]
+    vertical_slices: []
+    implementation:
+      modules: [persistence]
+      issue: "#64"
+    verification:
+      - type: postgresql-integration
+        ref: packages/persistence/src/access-identity.integration.test.ts
+      - type: migration-test
+        ref: packages/persistence/src/migration-fresh.integration.test.ts
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      Workspace table with unique workos_organization_id mapping establishes 1:1 WorkOS Organization
+      ↔ Workspace identity foundation. Integration tests verify uniqueness constraint. Runtime
+      WorkOS Organization callbacks and synchronization logic remain EP-14-004 continuation scope.
+      Membership, roles, capabilities and authorization_version remain in PostgreSQL per baseline.
+
   - id: D-ARCH-341
     source: CPY-BASE-13
     criticality: MATERIAL

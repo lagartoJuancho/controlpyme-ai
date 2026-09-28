@@ -270,4 +270,77 @@ describe.runIf(runIntegration)("Migration upgrade (D-ARCH-396)", () => {
     );
     expect(final.rows[0]).toEqual({ label: "cas_success", row_version: 2 });
   });
+
+  it.skipIf(!previousTag)(
+    "access schema is created through upgrade (EP-14-004 / #64)",
+    async () => {
+      await applyMigrations(client);
+
+      const schemasResult = await executeExplicitSql<{ schema_name: string }>(
+        client,
+        `SELECT schema_name FROM information_schema.schemata
+       WHERE schema_name = 'access'`,
+      );
+      expect(schemasResult.rows).toHaveLength(1);
+      expect(schemasResult.rows[0]?.schema_name).toBe("access");
+    },
+  );
+
+  it.skipIf(!previousTag)(
+    "workspace/user/membership tables are created through upgrade",
+    async () => {
+      await applyMigrations(client);
+
+      const tablesResult = await executeExplicitSql<{ table_name: string }>(
+        client,
+        `SELECT table_name FROM information_schema.tables
+       WHERE table_schema = 'access'
+       ORDER BY table_name`,
+      );
+
+      const tableNames = tablesResult.rows.map((r) => r.table_name);
+      expect(tableNames).toContain("workspace");
+      expect(tableNames).toContain("user");
+      expect(tableNames).toContain("membership");
+    },
+  );
+
+  it.skipIf(!previousTag)("membership constraints are correct after upgrade", async () => {
+    await applyMigrations(client);
+
+    // Verify composite PK
+    const pkResult = await executeExplicitSql<{
+      column_name: string;
+    }>(
+      client,
+      `SELECT kcu.column_name
+       FROM information_schema.key_column_usage kcu
+       JOIN information_schema.table_constraints tc
+         ON kcu.constraint_name = tc.constraint_name
+       WHERE tc.table_schema = 'access'
+         AND tc.table_name = 'membership'
+         AND tc.constraint_type = 'PRIMARY KEY'
+       ORDER BY kcu.ordinal_position`,
+    );
+
+    expect(pkResult.rows).toHaveLength(2);
+    expect(pkResult.rows[0]?.column_name).toBe("workspace_id");
+    expect(pkResult.rows[1]?.column_name).toBe("user_id");
+
+    // Verify cascade delete FKs
+    const fkResult = await executeExplicitSql<{
+      constraint_name: string;
+      delete_rule: string;
+    }>(
+      client,
+      `SELECT rc.constraint_name, rc.delete_rule
+       FROM information_schema.referential_constraints rc
+       WHERE rc.constraint_schema = 'access'
+         AND rc.constraint_name LIKE 'membership_%_fk'
+       ORDER BY rc.constraint_name`,
+    );
+
+    expect(fkResult.rows).toHaveLength(2);
+    expect(fkResult.rows.every((r) => r.delete_rule === "CASCADE")).toBe(true);
+  });
 });
