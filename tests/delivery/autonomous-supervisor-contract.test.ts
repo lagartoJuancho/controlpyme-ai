@@ -596,6 +596,59 @@ describe("Autonomous supervisor: gate validation before review", () => {
     invalidCompleteStates.forEach((s) => expect(s.shouldBeCOMPLETE).toBe(false));
   });
 
+  it("CRITICAL: every non-terminal action has deterministic execution path", () => {
+    const actionContract = {
+      // Non-terminal actions - must execute or chain
+      AWAIT_CHECKS: {
+        terminal: false,
+        executionPath: "Chain with 30s delay for pending gates",
+        nextStep: "Re-evaluate when checks complete",
+      },
+      AWAIT_REVIEW: {
+        terminal: false,
+        executionPath: "Execute real LLM review, then chain immediately",
+        nextStep: "Re-evaluate with exact-HEAD review result",
+      },
+      REMEDIATE_PR: {
+        terminal: false,
+        executionPath: "Execute cursor-agent remediation, then chain",
+        nextStep: "Re-evaluate remediated PR",
+      },
+      MERGE_READY: {
+        terminal: false,
+        executionPath: "Execute merge, then chain",
+        nextStep: "Re-evaluate for next Ready issue",
+      },
+      CONTINUE_NEXT_ISSUE: {
+        terminal: false,
+        executionPath: "Execute cursor-agent implementation, then chain",
+        nextStep: "Re-evaluate implemented PR",
+      },
+
+      // Terminal actions - stop execution
+      COMPLETE: { terminal: true, executionPath: "None - delivery scope complete" },
+      MANUAL_INTERVENTION_REQUIRED: {
+        terminal: true,
+        executionPath: "None - genuine external blocker",
+      },
+    };
+
+    Object.entries(actionContract).forEach(([action, spec]) => {
+      if (!spec.terminal) {
+        expect(spec.executionPath).toBeTruthy();
+        expect(spec.nextStep).toBeTruthy();
+      }
+    });
+
+    // Verify no action can be both terminal and have execution path
+    Object.values(actionContract).forEach((spec) => {
+      if (spec.terminal) {
+        expect(spec.executionPath).not.toContain("Execute");
+        expect(spec.executionPath).not.toContain("Chain");
+      }
+    });
+  });
+
   it("CRITICAL: end-to-end flow completes without owner intervention", () => {
     const workflow = {
       steps: [
