@@ -8,7 +8,7 @@
  * Reference: event-crm-operations run-supervised-cursor-loop pattern
  */
 
-import { execSync, spawn } from "node:child_process";
+import { execSync, spawn, spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -208,11 +208,20 @@ function buildCursorAgentArgs(mode, target, promptFile) {
 
 function getRepoFullName() {
   try {
-    const repoJson = execSync("gh repo view --json nameWithOwner --jq '.nameWithOwner'", {
-      encoding: "utf8",
-    }).trim();
-    if (repoJson && /^[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+$/.test(repoJson)) {
-      return repoJson;
+    const result = spawnSync(
+      "gh",
+      ["repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner"],
+      {
+        encoding: "utf8",
+        stdio: ["pipe", "pipe", "pipe"],
+      },
+    );
+
+    if (result.status === 0 && result.stdout) {
+      const repoName = result.stdout.trim();
+      if (/^[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+$/.test(repoName)) {
+        return repoName;
+      }
     }
   } catch (error) {
     console.error("Warning: Could not get repo from gh CLI, falling back");
