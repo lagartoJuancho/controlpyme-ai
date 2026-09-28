@@ -81,8 +81,15 @@ async function inspectCanonicalState() {
 
             if (checksOutput && checksOutput.trim() !== "") {
               const parsedChecks = JSON.parse(checksOutput);
+              // Filter out supervisor's own check runs (not gates to validate)
+              const supervisorChecks = [
+                "Evaluate Delivery State",
+                "Execute Autonomous Action",
+                "Chain Next Continuation",
+              ];
+              const filteredChecks = parsedChecks.filter((c) => !supervisorChecks.includes(c.name));
               // Map REST API format (status: queued/in_progress/completed, conclusion: success/failure/etc)
-              checks = parsedChecks.map((c) => ({
+              checks = filteredChecks.map((c) => ({
                 name: c.name,
                 status: c.status.toUpperCase(),
                 conclusion: c.conclusion ? c.conclusion.toUpperCase() : null,
