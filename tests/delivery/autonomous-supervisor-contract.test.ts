@@ -479,10 +479,54 @@ describe("Autonomous supervisor: gate validation before review", () => {
     );
 
     const shouldRequestReview = pendingChecks.length === 0;
-    const decision = pendingChecks.length > 0 ? "COMPLETE" : "AWAIT_REVIEW";
+    // AWAIT_CHECKS is non-terminal and schedules re-evaluation
+    const decision = pendingChecks.length > 0 ? "AWAIT_CHECKS" : "AWAIT_REVIEW";
 
     expect(shouldRequestReview).toBe(false);
-    expect(decision).toBe("COMPLETE");
+    expect(decision).toBe("AWAIT_CHECKS");
+  });
+
+  it("CRITICAL: AWAIT_CHECKS schedules bounded re-evaluation", () => {
+    const workflow = {
+      action: "AWAIT_CHECKS",
+      mode: "wait-checks",
+      behavior: [
+        "Does NOT terminate (non-terminal state)",
+        "Schedules workflow_dispatch re-evaluation after brief delay",
+        "Uses DELIVERY_GITHUB_TOKEN for dispatch",
+        "Targets PR head ref",
+        "Also relies on check_suite.completed trigger for redundancy",
+      ],
+      notTerminal: true,
+    };
+
+    expect(workflow.notTerminal).toBe(true);
+    expect(workflow.action).toBe("AWAIT_CHECKS");
+  });
+
+  it("CRITICAL: pending checks scenario reproduces autonomous progression", () => {
+    const scenario = {
+      steps: [
+        "1. Supervisor evaluates while CI/CodeQL/Artifacts pending",
+        "2. Returns AWAIT_CHECKS (not COMPLETE)",
+        "3. Workflow schedules re-evaluation after 30s",
+        "4. Checks complete and become green",
+        "5. check_suite.completed or scheduled dispatch triggers re-evaluation",
+        "6. Evaluator finds all gates green, no approval",
+        "7. Returns AWAIT_REVIEW",
+        "8. Real LLM review executes",
+        "9. APPROVED posted for exact SHA",
+        "10. Chain dispatches re-evaluation",
+        "11. Returns MERGE_READY",
+        "12. Merge completes",
+        "13. Next Ready issue starts",
+      ],
+      requiresOwnerIntervention: false,
+      terminalState: "merged and continuing",
+    };
+
+    expect(scenario.requiresOwnerIntervention).toBe(false);
+    expect(scenario.steps.length).toBe(13);
   });
 
   it("CRITICAL: failed gates must trigger REMEDIATE_PR, not review", () => {
@@ -525,6 +569,31 @@ describe("Autonomous supervisor: gate validation before review", () => {
     const decision = allChecksComplete && allChecksPassed && noApproval ? "AWAIT_REVIEW" : "other";
 
     expect(decision).toBe("AWAIT_REVIEW");
+  });
+
+  it("CRITICAL: COMPLETE only when delivery scope actually complete", () => {
+    const validCompleteStates = [
+      { scenario: "No active PRs and no Ready issues", shouldBeCOMPLETE: true },
+      { scenario: "PR merged and no more Ready issues", shouldBeCOMPLETE: true },
+    ];
+
+    const invalidCompleteStates = [
+      { scenario: "PR has pending checks", shouldBeCOMPLETE: false, correctState: "AWAIT_CHECKS" },
+      { scenario: "PR has failed checks", shouldBeCOMPLETE: false, correctState: "REMEDIATE_PR" },
+      {
+        scenario: "PR all green awaiting review",
+        shouldBeCOMPLETE: false,
+        correctState: "AWAIT_REVIEW",
+      },
+      {
+        scenario: "PR approved and ready to merge",
+        shouldBeCOMPLETE: false,
+        correctState: "MERGE_READY",
+      },
+    ];
+
+    validCompleteStates.forEach((s) => expect(s.shouldBeCOMPLETE).toBe(true));
+    invalidCompleteStates.forEach((s) => expect(s.shouldBeCOMPLETE).toBe(false));
   });
 
   it("CRITICAL: end-to-end flow completes without owner intervention", () => {

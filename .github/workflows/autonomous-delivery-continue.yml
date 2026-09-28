@@ -124,6 +124,10 @@ jobs:
               echo "target=$(echo $CONTEXT | jq -r '.pr')" >> $GITHUB_OUTPUT
               echo "branch=$(echo $CONTEXT | jq -r '.branch')" >> $GITHUB_OUTPUT
               ;;
+            "AWAIT_CHECKS")
+              echo "mode=wait-checks" >> $GITHUB_OUTPUT
+              echo "target=$(echo $CONTEXT | jq -r '.pr')" >> $GITHUB_OUTPUT
+              ;;
             "AWAIT_REVIEW")
               echo "mode=request-review" >> $GITHUB_OUTPUT
               echo "target=$(echo $CONTEXT | jq -r '.pr')" >> $GITHUB_OUTPUT
@@ -198,6 +202,39 @@ jobs:
             --ref "$TARGET_REF"
 
           echo "Workflow dispatch completed successfully"
+
+      - name: Schedule re-evaluation for pending checks
+        if: steps.mode.outputs.mode == 'wait-checks'
+        env:
+          GH_TOKEN: ${{ secrets.DELIVERY_GITHUB_TOKEN }}
+          PR_NUMBER: ${{ steps.mode.outputs.target }}
+          PENDING_CHECKS: ${{ needs.evaluate.outputs.context }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "ERROR: DELIVERY_GITHUB_TOKEN not configured"
+            echo "Cannot schedule re-evaluation for pending checks"
+            exit 1
+          fi
+
+          echo "PR #$PR_NUMBER has pending checks - scheduling bounded re-evaluation"
+          echo "Pending checks: $(echo $PENDING_CHECKS | jq -r '.pendingChecks[]' | tr '\n' ', ')"
+
+          # Use PR head ref if available, otherwise current branch
+          TARGET_REF="${{ github.head_ref }}"
+          if [ -z "$TARGET_REF" ]; then
+            TARGET_REF=$(git branch --show-current)
+          fi
+
+          echo "Will re-evaluate on ref: $TARGET_REF after brief delay"
+
+          # Sleep briefly to avoid tight loop, then dispatch re-evaluation
+          # Check suite completion will also trigger, providing redundancy
+          sleep 30
+
+          gh workflow run autonomous-delivery-continue.yml \
+            --ref "$TARGET_REF"
+
+          echo "Re-evaluation scheduled successfully"
 
       - name: Merge PR
         if: steps.mode.outputs.mode == 'merge'

@@ -20,7 +20,7 @@ const MAX_REMEDIATION_ATTEMPTS = 3;
 
 /**
  * @typedef {Object} ContinuationDecision
- * @property {'CONTINUE_NEXT_ISSUE' | 'REMEDIATE_PR' | 'AWAIT_REVIEW' | 'MERGE_READY' | 'MANUAL_INTERVENTION_REQUIRED' | 'COMPLETE'} action
+ * @property {'CONTINUE_NEXT_ISSUE' | 'REMEDIATE_PR' | 'AWAIT_CHECKS' | 'AWAIT_REVIEW' | 'MERGE_READY' | 'MANUAL_INTERVENTION_REQUIRED' | 'COMPLETE'} action
  * @property {string} reason
  * @property {Object} context
  */
@@ -276,14 +276,15 @@ function evaluateNextAction(state) {
       };
     }
 
-    // If checks are pending, wait for them to complete before requesting review
-    // Pending gates => continue/re-evaluate (don't request review)
+    // If checks are pending, schedule re-evaluation (non-terminal state)
+    // NEVER return COMPLETE for "waiting" - COMPLETE means delivery scope is done
     if (pendingChecks.length > 0) {
       return {
-        action: "COMPLETE",
-        reason: `PR #${pr.number} has checks still running - waiting for completion before review`,
+        action: "AWAIT_CHECKS",
+        reason: `PR #${pr.number} has ${pendingChecks.length} checks still running - will re-evaluate when complete`,
         context: {
           pr: pr.number,
+          branch: pr.branch,
           pendingChecks: pendingChecks.map((c) => c.name),
         },
       };
