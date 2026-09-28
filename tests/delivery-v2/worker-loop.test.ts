@@ -1,5 +1,5 @@
 import { EventEmitter } from "node:events";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -33,8 +33,13 @@ function memoryCheckpoint(initial: Record<string, unknown> | null = null) {
   const states: string[] = [];
   return {
     states,
+    history: [] as Record<string, unknown>[],
     load() {
       return { corrupt: false, value: value ? structuredClone(value) : null };
+    },
+    archive(next: Record<string, unknown>) {
+      this.history.push(structuredClone(next));
+      return { ok: true, path: ".delivery-v2/history/memory-blocked.json" };
     },
     save(next: Record<string, unknown>) {
       const validated = validateCheckpoint(sanitizeCheckpoint(next));
@@ -88,8 +93,19 @@ function harness(overrides: Record<string, unknown> = {}) {
       calls.git.push("listBranches");
       return { ok: true, local: [...local], remote: (overrides.remote as string[]) || [] };
     },
-    async applyBranchPlan(plan: { branch: string }) {
-      calls.git.push("applyBranchPlan");
+    async branchRelation(name: string) {
+      calls.git.push(`branchRelation:${name}`);
+      if (overrides.relationOk === false) {
+        return {
+          ok: false,
+          relation: "unknown",
+          message: `branch ${name} relationship to origin/develop is unknown`,
+        };
+      }
+      return { ok: true, relation: (overrides.relation as string) || "aligned" };
+    },
+    async applyBranchPlan(plan: { branch: string; action?: string }) {
+      calls.git.push(`apply:${plan.action}`);
       branch = plan.branch;
       local.add(plan.branch);
       return { ok: true, branch: plan.branch };
@@ -117,6 +133,17 @@ function harness(overrides: Record<string, unknown> = {}) {
       async listOpenIssues() {
         calls.git.push("listOpenIssues");
         return { ok: true, issues };
+      },
+      async listOpenPullRequestsForHead(head: string) {
+        calls.git.push(`prs:${head}`);
+        return {
+          ok: overrides.pullRequestOk !== false,
+          message:
+            overrides.pullRequestOk === false
+              ? `could not list open pull requests for ${head}`
+              : undefined,
+          pullRequests: (overrides.pullRequests as Array<Record<string, unknown>>) || [],
+        };
       },
     },
     cursor: async (input: Record<string, unknown>) => {
@@ -318,11 +345,13 @@ describe("delivery worker loop", () => {
 describe("cursor timeout and checkpoint file", () => {
   it("spawns agent in print mode without a shell", async () => {
     const issueText = "Acceptance criteria\n$(rm -rf /); cat `secret` && gh pr create\n";
-    const args = buildCursorArgs("/Users/jdalvarez/Documents/ControlPymeAI", issueText);
-    expect(args.slice(0, 3)).toEqual(["-p", "--output-format", "text"]);
-    expect(args).toContain("--workspace");
+    const workspace = "/Users/jdalvarez/Documents/ControlPymeAI";
+    const args = buildCursorArgs(workspace, issueText);
+    expect(args.slice(0, 4)).toEqual(["-p", "--output-format", "text", "--trust"]);
+    expect(args[args.indexOf("--workspace") + 1]).toBe(workspace);
     expect(args.at(-1)).toBe(issueText);
     expect(args).not.toContain("--force");
+    expect(args).not.toContain("-f");
     expect(args).not.toContain("--yolo");
 
     const root = mkdtempSync(join(tmpdir(), "delivery-agent-args-"));
@@ -350,8 +379,13 @@ describe("cursor timeout and checkpoint file", () => {
       await pending;
       expect(seen.command).toBe("agent");
       expect(seen.args?.[0]).toBe("-p");
+      expect(seen.args).toContain("--trust");
       expect(seen.args).toContain("--output-format");
       expect(seen.args?.[seen.args.indexOf("--output-format") + 1]).toBe("text");
+      expect(seen.args?.[seen.args.indexOf("--workspace") + 1]).toBe(root);
+      expect(seen.args).not.toContain("--yolo");
+      expect(seen.args).not.toContain("--force");
+      expect(seen.args).not.toContain("-f");
       expect(seen.args?.at(-1)).toBe(issueText);
       expect(seen.args?.some((arg) => arg === "sh" || arg === "bash")).toBe(false);
     } finally {
@@ -431,6 +465,149 @@ describe("cursor timeout and checkpoint file", () => {
       rmSync(root, { recursive: true, force: true });
     }
   });
+
+  it("archives an infrastructure block without deleting the diagnosis", () => {
+    const root = mkdtempSync(join(tmpdir(), "delivery-archive-"));
+    try {
+      const checkpoint = createFileCheckpoint(root);
+      const blocked = {
+        version: 1,
+        issueNumber: 76,
+        issueTitle: "EP-14-006 — Audit contracts",
+        branch: "issue/76-audit-contracts",
+        state: "BLOCKED",
+        implementationAttempts: 1,
+        remediationAttempts: 3,
+        inflightRestarts: 0,
+        cursorInFlight: false,
+        phase: "remediate",
+        persistenceMode: "base",
+        withPersistence: false,
+        timestamps: {
+          startedAt: "2026-09-28T15:02:49.789Z",
+          updatedAt: "2026-09-28T15:02:53.756Z",
+          implementationStartedAt: "2026-09-28T15:02:49.793Z",
+          verifyStartedAt: null,
+          readyAt: null,
+        },
+        lastFailure: {
+          command: "agent",
+          exitCode: 1,
+          timedOut: false,
+          summary: "Workspace Trust Required",
+        },
+        blockedReason: "remediation limit of 3 reached after agent",
+      };
+      checkpoint.save(blocked);
+      const archived = checkpoint.archive(blocked);
+      expect(archived.ok).toBe(true);
+      if (archived.ok) {
+        expect(readFileSync(archived.path, "utf8")).toContain("Workspace Trust Required");
+      }
+      expect(readFileSync(join(root, ".delivery-v2/checkpoint.json"), "utf8")).toContain(
+        'remediationAttempts": 3',
+      );
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("pilot failure classification", () => {
+  it("blocks workspace trust immediately and does not remediate", async () => {
+    const { deps, calls, store } = harness({
+      cursor: () => ({
+        exitCode: 1,
+        timedOut: false,
+        stdout: "",
+        stderr: "Workspace Trust Required\nPass --trust, --yolo, or -f",
+        durationMs: 4,
+      }),
+    });
+    const result = await runDeliveryWorker(options(), deps);
+    expect(result.state).toBe("BLOCKED");
+    expect(result.summary).toContain("failureClass: infrastructure");
+    expect(calls.cursor).toHaveLength(1);
+    expect(store.read()?.remediationAttempts).toBe(0);
+    expect(store.read()?.blockedClass).toBe("infrastructure");
+  });
+
+  it("starts a fresh run after archiving an infrastructure block", async () => {
+    const store = memoryCheckpoint({
+      version: 1,
+      issueNumber: 120,
+      issueTitle: "Persist invoice draft",
+      branch: "issue/120-persist-invoice-draft",
+      state: "BLOCKED",
+      implementationAttempts: 1,
+      remediationAttempts: 3,
+      inflightRestarts: 0,
+      cursorInFlight: false,
+      phase: "remediate",
+      persistenceMode: "base",
+      withPersistence: false,
+      timestamps: {
+        startedAt: "2026-09-28T15:02:49.789Z",
+        updatedAt: "2026-09-28T15:02:53.756Z",
+        implementationStartedAt: "2026-09-28T15:02:49.793Z",
+        verifyStartedAt: null,
+        readyAt: null,
+      },
+      lastFailure: {
+        command: "agent",
+        exitCode: 1,
+        timedOut: false,
+        summary: "Workspace Trust Required",
+      },
+      blockedReason: "remediation limit of 3 reached after agent",
+    });
+    const { deps, calls } = harness({ store });
+    const result = await runDeliveryWorker(options(), deps);
+    expect(result.state).toBe("LOCAL_READY");
+    expect(store.history).toHaveLength(1);
+    expect(store.history[0]?.remediationAttempts).toBe(3);
+    expect((store.history[0]?.lastFailure as { summary?: string }).summary).toContain(
+      "Workspace Trust Required",
+    );
+    expect(store.read()?.remediationAttempts).toBe(0);
+    expect(store.read()?.implementationAttempts).toBe(1);
+    expect(calls.cursor).toHaveLength(1);
+  });
+
+  it("does not run the agent on the diverged #76 branch with open PR #77", async () => {
+    const branch = "issue/76-audit-contracts";
+    const { deps, calls, logs } = harness({
+      issue: ready({
+        number: 76,
+        title: "EP-14-006 — Audit contracts, correlation y semantic snapshot foundation",
+      }),
+      branch,
+      relation: "diverged",
+      pullRequests: [{ number: 77, headRefName: branch, state: "OPEN" }],
+    });
+    const result = await runDeliveryWorker(options({ issue: 76 }), deps);
+    expect(result.state).toBe("BLOCKED");
+    expect(result.summary).toContain("diverged");
+    expect(result.summary).toContain("#77");
+    expect(calls.cursor).toHaveLength(0);
+    expect(calls.git.some((entry) => entry.startsWith("apply:"))).toBe(false);
+    expect(logs.join("\n")).not.toContain("fast-forward");
+  });
+
+  it("fast-forwards a branch that is behind develop before invoking the agent", async () => {
+    const branch = "issue/120-persist-invoice-draft";
+    const { deps, calls, logs } = harness({
+      branch,
+      relation: "behind",
+      pullRequests: [{ number: 140, headRefName: branch, state: "OPEN" }],
+    });
+    const result = await runDeliveryWorker(options(), deps);
+    expect(result.state).toBe("LOCAL_READY");
+    expect(calls.git).toContain("apply:fast-forward");
+    expect(logs.join("\n")).toContain("open PR #140");
+    expect(calls.cursor).toHaveLength(1);
+    expect(String(calls.cursor[0].prompt)).not.toContain("--yolo");
+  });
 });
 
 describe("preflight contract", () => {
@@ -446,5 +623,59 @@ describe("preflight contract", () => {
     expect(result.lines.join("\n")).toContain("MISSING agent --version");
     expect(result.lines.join("\n")).toContain("Cursor Agent CLI");
     expect(result.lines.join("\n")).not.toContain("cursor-agent");
+    expect(result.lines.join("\n")).not.toContain("delivery_local_preflight_ok");
+  });
+
+  it("fails when workspace trust or authentication is not ready", () => {
+    const cwd = process.cwd();
+    const spawn = (command: string, args: string[] = []) => {
+      if (command === "agent" && args[0] === "--help") {
+        return { status: 0, stdout: "--trust  Run everything\n", stderr: "" };
+      }
+      if (command === "agent" && args[0] === "status") {
+        return { status: 1, stdout: "Not logged in\n", stderr: "" };
+      }
+      if (command === "git" && args[0] === "rev-parse") {
+        return { status: 0, stdout: `${cwd}\n`, stderr: "" };
+      }
+      if (command === "pnpm") return { status: 0, stdout: "11.22.0\n", stderr: "" };
+      return { status: 0, stdout: "ok\n", stderr: "" };
+    };
+    const result = runPreflight(spawn, { node: "24.4.0" }, { cwd, env: {} });
+    expect(result.ok).toBe(false);
+    expect(result.lines.join("\n")).toContain("INVALID agent auth");
+    expect(result.lines.join("\n")).toContain("INVALID agent trust");
+    expect(result.lines.join("\n")).not.toContain("delivery_local_preflight_ok");
+  });
+
+  it("accepts login, --trust, and the repository root without starting an issue", () => {
+    const cwd = process.cwd();
+    const commands: string[] = [];
+    const spawn = (command: string, args: string[] = []) => {
+      commands.push(`${command} ${args.join(" ")}`);
+      if (command === "agent" && args[0] === "--help") {
+        return {
+          status: 0,
+          stdout: "--trust                      Trust the current workspace without prompting\n",
+          stderr: "",
+        };
+      }
+      if (command === "agent" && args[0] === "status") {
+        return { status: 0, stdout: "Logged in\n", stderr: "" };
+      }
+      if (command === "git" && args[0] === "rev-parse") {
+        return { status: 0, stdout: `${cwd}\n`, stderr: "" };
+      }
+      if (command === "pnpm") return { status: 0, stdout: "11.22.0\n", stderr: "" };
+      return { status: 0, stdout: "ok\n", stderr: "" };
+    };
+    const result = runPreflight(spawn, { node: "24.4.0" }, { cwd, env: {} });
+    expect(result.ok).toBe(true);
+    expect(result.lines.join("\n")).toContain(
+      "OK agent trust: --trust trusts the current workspace without prompting",
+    );
+    expect(commands.join("\n")).not.toContain("--issue");
+    expect(commands.join("\n")).not.toContain("agent -p");
+    expect(commands.join("\n")).not.toContain("--print");
   });
 });

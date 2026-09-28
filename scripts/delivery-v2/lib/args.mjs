@@ -100,6 +100,10 @@ export const HELP = `Usage: pnpm delivery:worker [--issue <number>] [--with-pers
        [--max-remediations <n>] [--cursor-timeout-ms <n>]
        [--max-implementation-attempts <n>]
 
+Examples:
+  pnpm delivery:worker --issue 76
+  pnpm delivery:worker --help
+
 Runs the local Delivery v2 worker through LOCAL_READY.
 Does not push, open a pull request, or merge.
 `;

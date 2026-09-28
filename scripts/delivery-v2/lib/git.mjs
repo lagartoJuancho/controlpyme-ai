@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { EXPECTED_PACKAGE, EXPECTED_REPO } from "./constants.mjs";
-import { argsForPlan, assertGitArgsAllowed } from "./branch.mjs";
+import { argsForPlan, assertGitArgsAllowed, classifyBranchRelation } from "./branch.mjs";
 
 export function parseGithubRemote(url) {
   const match = String(url || "").match(/github\.com[:/]([^/\s]+)\/([^/\s]+?)(?:\.git)?$/);
@@ -40,6 +40,15 @@ export function parseStatusPorcelain(stdout) {
 function run(cwd, args) {
   assertGitArgsAllowed(args);
   return spawnSync("git", args, { cwd, encoding: "utf8" });
+}
+
+function resolveBranchRef(cwd, branch) {
+  if (typeof branch !== "string" || branch === "develop" || branch.startsWith("-")) return null;
+  const local = run(cwd, ["rev-parse", "--verify", branch]);
+  if (local.status === 0) return branch;
+  const remote = run(cwd, ["rev-parse", "--verify", `origin/${branch}`]);
+  if (remote.status === 0) return `origin/${branch}`;
+  return null;
 }
 
 export function createGit(cwd) {
@@ -109,7 +118,73 @@ export function createGit(cwd) {
       }
       return { ok: true, local: localBranches, remote: remoteBranches };
     },
+    branchRelation(branch) {
+      const ref = resolveBranchRef(cwd, branch);
+      if (!ref) {
+        return {
+          ok: false,
+          relation: "unknown",
+          message: `branch ${branch} relationship to origin/develop is unknown`,
+        };
+      }
+      const branchTip = run(cwd, ["rev-parse", "--verify", ref]);
+      const developTip = run(cwd, ["rev-parse", "--verify", "origin/develop"]);
+      if (branchTip.status !== 0 || developTip.status !== 0) {
+        return {
+          ok: false,
+          relation: "unknown",
+          message: `branch ${branch} relationship to origin/develop is unknown`,
+        };
+      }
+      const equal =
+        String(branchTip.stdout || "").trim() === String(developTip.stdout || "").trim();
+      const branchContainsDevelop = run(cwd, [
+        "merge-base",
+        "--is-ancestor",
+        "origin/develop",
+        ref,
+      ]);
+      const developContainsBranch = run(cwd, [
+        "merge-base",
+        "--is-ancestor",
+        ref,
+        "origin/develop",
+      ]);
+      if (
+        !equal &&
+        branchContainsDevelop.status !== 0 &&
+        branchContainsDevelop.status !== 1 &&
+        developContainsBranch.status !== 0 &&
+        developContainsBranch.status !== 1
+      ) {
+        return {
+          ok: false,
+          relation: "unknown",
+          message: `branch ${branch} relationship to origin/develop is unknown`,
+        };
+      }
+      return {
+        ok: true,
+        relation: classifyBranchRelation({
+          equal,
+          branchContainsDevelop: branchContainsDevelop.status === 0,
+          developContainsBranch: developContainsBranch.status === 0,
+        }),
+      };
+    },
     applyBranchPlan(plan) {
+      if (plan.action === "fast-forward") {
+        const switched = this.applyBranchPlan(plan.checkout);
+        if (!switched.ok) return switched;
+        const merged = run(cwd, ["merge", "--ff-only", "origin/develop"]);
+        if (merged.status !== 0) {
+          return {
+            ok: false,
+            message: `fast-forward of ${plan.branch} onto origin/develop failed; refusing to run the agent`,
+          };
+        }
+        return { ok: true, branch: plan.branch };
+      }
       if (plan.action === "switch") {
         const status = run(cwd, ["status", "--porcelain=v1", "-b"]);
         const current = parseStatusPorcelain(status.stdout || "").branch;

@@ -1,8 +1,10 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { parseWorkerArgs } from "../../scripts/delivery-v2/lib/args.mjs";
+import { HELP, parseWorkerArgs } from "../../scripts/delivery-v2/lib/args.mjs";
 import {
   argsForPlan,
   assertGitArgsAllowed,
+  classifyBranchRelation,
   planBranch,
 } from "../../scripts/delivery-v2/lib/branch.mjs";
 import { validateCheckpoint } from "../../scripts/delivery-v2/lib/checkpoint.mjs";
@@ -132,6 +134,7 @@ describe("branch and git safety", () => {
       currentBranch: "develop",
       localBranches: ["develop", "issue/96-delivery-v2-local-foundation"],
       remoteBranches: [],
+      branchRelations: { "issue/96-delivery-v2-local-foundation": "aligned" },
     });
     expect(reused).toMatchObject({
       action: "switch",
@@ -170,6 +173,11 @@ describe("branch and git safety", () => {
   it("refuses push, merge, reset, and clean", () => {
     expect(() => assertGitArgsAllowed(["push", "origin", "HEAD"])).toThrow(/push/);
     expect(() => assertGitArgsAllowed(["merge", "origin/develop"])).toThrow(/merge/);
+    expect(assertGitArgsAllowed(["merge", "--ff-only", "origin/develop"])).toEqual([
+      "merge",
+      "--ff-only",
+      "origin/develop",
+    ]);
     expect(() => assertGitArgsAllowed(["reset", "--hard", "HEAD"])).toThrow(/reset|--hard/);
     expect(() => assertGitArgsAllowed(["clean", "-fd"])).toThrow(/clean/);
     expect(() =>
@@ -286,5 +294,83 @@ describe("checkpoint and arguments", () => {
     }
     expect(parseWorkerArgs(["--issue", "nope"]).ok).toBe(false);
     expect(parseWorkerArgs(["--push"]).ok).toBe(false);
+    const separator = parseWorkerArgs(["--", "--issue", "76"]);
+    expect(separator.ok).toBe(false);
+    if (!separator.ok) expect(separator.message).toBe("Unknown argument: --");
+  });
+
+  it("documents the canonical worker invocation", () => {
+    const docs = readFileSync("docs/delivery-v2.md", "utf8");
+    for (const text of [docs, HELP]) {
+      expect(text).toContain("pnpm delivery:worker --issue");
+      expect(text).toContain("pnpm delivery:worker --help");
+      expect(text).not.toContain("-- --issue");
+    }
+  });
+});
+
+describe("existing issue branches", () => {
+  const branch = "issue/76-audit-contracts";
+  const base = {
+    issueNumber: 76,
+    title: "EP-14-006 — Audit contracts, correlation y semantic snapshot foundation",
+    currentBranch: "develop",
+    localBranches: ["develop", branch],
+    remoteBranches: [branch],
+  };
+
+  it("creates a missing branch from origin/develop", () => {
+    const created = planBranch({
+      issueNumber: 76,
+      title: base.title,
+      currentBranch: "develop",
+      localBranches: ["develop"],
+      remoteBranches: ["develop"],
+    });
+    expect(created.action).toBe("create");
+    expect(created.startPoint).toBe("origin/develop");
+  });
+
+  it("reuses a branch that already contains origin/develop", () => {
+    expect(classifyBranchRelation({ branchContainsDevelop: true })).toBe("aligned");
+    const plan = planBranch({
+      ...base,
+      branchRelations: { [branch]: "aligned" },
+      openPullRequests: [{ number: 77, headRefName: branch, state: "OPEN" }],
+    });
+    expect(plan).toMatchObject({ action: "switch", branch, pullRequests: [77] });
+  });
+
+  it("fast-forwards a branch that is strictly behind origin/develop", () => {
+    expect(classifyBranchRelation({ developContainsBranch: true })).toBe("behind");
+    const plan = planBranch({
+      ...base,
+      branchRelations: { [branch]: "behind" },
+      openPullRequests: [{ number: 77, headRefName: branch, state: "OPEN" }],
+    });
+    expect(plan.action).toBe("fast-forward");
+    expect(plan.branch).toBe(branch);
+    expect(plan.pullRequests).toEqual([77]);
+    expect(() => argsForPlan(plan)).toThrow(/fast-forward/);
+  });
+
+  it("stops a diverged branch and names the open pull request", () => {
+    expect(classifyBranchRelation({})).toBe("diverged");
+    const plan = planBranch({
+      ...base,
+      branchRelations: { [branch]: "diverged" },
+      openPullRequests: [{ number: 77, headRefName: branch, state: "OPEN" }],
+    });
+    expect(plan.action).toBe("stop");
+    expect(plan.reason).toContain(branch);
+    expect(plan.reason).toContain("diverged");
+    expect(plan.reason).toContain("#77");
+    expect(plan.reason).toContain("reconcile");
+  });
+
+  it("stops when the relationship to origin/develop is unknown", () => {
+    const plan = planBranch({ ...base, branchRelations: {} });
+    expect(plan.action).toBe("stop");
+    expect(plan.reason).toContain("unknown");
   });
 });

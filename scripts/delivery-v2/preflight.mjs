@@ -1,6 +1,9 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
+import { realpathSync, statSync } from "node:fs";
 import { pathToFileURL } from "node:url";
+
+const TRUST_HELP = /--trust\s+Trust the current workspace without prompting/;
 
 const required = [
   ["git", ["--version"]],
@@ -12,9 +15,11 @@ const required = [
   ["agent", ["--version"]],
 ];
 
-export function runPreflight(spawn = spawnSync, versions = process.versions) {
+export function runPreflight(spawn = spawnSync, versions = process.versions, options = {}) {
   const lines = [];
   let failed = false;
+  const cwd = options.cwd || process.cwd();
+  const env = options.env || process.env;
 
   for (const [command, args] of required) {
     const result = spawn(command, args, { encoding: "utf8" });
@@ -65,8 +70,79 @@ export function runPreflight(spawn = spawnSync, versions = process.versions) {
     lines.push("INVALID docker: daemon is not reachable");
   }
 
+  const agentMissing = lines.some((line) => line.startsWith("MISSING agent"));
+  if (!agentMissing) {
+    const status = spawn("agent", ["status", "--format", "text"], { encoding: "utf8" });
+    const statusText = `${status.stdout || ""}\n${status.stderr || ""}`;
+    const loggedIn = status.status === 0 && !/not logged in/i.test(statusText);
+    const keyConfigured =
+      typeof env.CURSOR_API_KEY === "string" && env.CURSOR_API_KEY.trim() !== "";
+    if (!loggedIn && !keyConfigured) {
+      failed = true;
+      lines.push("INVALID agent auth: not logged in. Run `agent login` or set CURSOR_API_KEY");
+    } else {
+      lines.push("OK agent auth");
+    }
+
+    const help = spawn("agent", ["--help"], { encoding: "utf8" });
+    const helpText = `${help.stdout || ""}\n${help.stderr || ""}`;
+    if (help.status !== 0 || !TRUST_HELP.test(helpText)) {
+      failed = true;
+      lines.push(
+        "INVALID agent trust: installed CLI does not advertise `--trust` as trusting the current workspace without prompting. Update the Cursor Agent CLI. Do not use --yolo or --force",
+      );
+    } else {
+      lines.push("OK agent trust: --trust trusts the current workspace without prompting");
+    }
+  }
+
+  const workspace = assessWorkspace(cwd, spawn);
+  if (!workspace.ok) {
+    failed = true;
+    lines.push(workspace.message);
+  } else {
+    lines.push(`OK workspace: ${workspace.workspace}`);
+  }
+
   if (!failed) lines.push("delivery_local_preflight_ok");
   return { ok: !failed, lines };
+}
+
+function assessWorkspace(cwd, spawn) {
+  let directory = cwd;
+  try {
+    const stat = statSync(cwd);
+    if (!stat.isDirectory()) {
+      return { ok: false, message: "INVALID workspace: delivery cwd is not a directory" };
+    }
+    directory = realpathSync(cwd);
+  } catch {
+    return { ok: false, message: "INVALID workspace: delivery cwd is not a directory" };
+  }
+  if (!directory.startsWith("/")) {
+    return { ok: false, message: "INVALID workspace: delivery cwd must be an absolute path" };
+  }
+  const top = spawn("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8", cwd: directory });
+  if (top.status !== 0) {
+    return { ok: false, message: "INVALID workspace: git repository root is unavailable" };
+  }
+  const reported = String(top.stdout || "").trim();
+  let root = reported;
+  try {
+    root = realpathSync(reported);
+  } catch {
+    return {
+      ok: false,
+      message: "INVALID workspace: cwd is not the repository root the worker can trust",
+    };
+  }
+  if (root !== directory) {
+    return {
+      ok: false,
+      message: "INVALID workspace: cwd is not the repository root the worker can trust",
+    };
+  }
+  return { ok: true, workspace: directory };
 }
 
 function isDirectRun() {
