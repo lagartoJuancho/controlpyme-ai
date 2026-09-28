@@ -150,6 +150,8 @@ jobs:
         if: steps.mode.outputs.mode == 'implement' || steps.mode.outputs.mode == 'remediate'
         env:
           GH_TOKEN: ${{ github.token }}
+          CURSOR_API_KEY: ${{ secrets.CURSOR_API_KEY }}
+          DELIVERY_GITHUB_TOKEN: ${{ secrets.DELIVERY_GITHUB_TOKEN }}
         run: |
           node scripts/delivery/run-supervised-cursor-loop.mjs \
             ${{ steps.mode.outputs.mode }} \
@@ -160,8 +162,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ steps.mode.outputs.target }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: |
-          echo "Requesting independent review for PR #$PR_NUMBER"
+          echo "Running independent automated review for PR #$PR_NUMBER"
           node scripts/delivery/request-independent-review.mjs $PR_NUMBER
 
       - name: Merge PR
@@ -217,9 +221,9 @@ jobs:
       - name: Trigger next continuation
         if: steps.check.outputs.should_chain == 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.DELIVERY_GITHUB_TOKEN }}
         run: |
-          echo "Triggering next autonomous continuation cycle..."
+          echo "Triggering next autonomous continuation cycle via DELIVERY_GITHUB_TOKEN..."
           gh workflow run autonomous-delivery-continue.yml \
             --ref ${{ env.CANONICAL_BRANCH }}
 

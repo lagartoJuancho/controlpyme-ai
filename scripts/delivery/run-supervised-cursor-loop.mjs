@@ -2,8 +2,10 @@
 /**
  * Supervised Cursor execution loop
  *
- * Runs Cursor Cloud Agent against the current repository state with supervision.
- * Bounded invocations per job to prevent runaway execution.
+ * Executes real cursor-agent CLI using CURSOR_API_KEY with bounded invocations.
+ * Evaluates canonical state after each invocation and chains via DELIVERY_GITHUB_TOKEN.
+ *
+ * Reference: event-crm-operations run-supervised-cursor-loop pattern
  */
 
 import { execSync, spawn } from "node:child_process";
@@ -14,26 +16,58 @@ const MAX_INVOCATIONS_PER_JOB = parseInt(process.env.MAX_CURSOR_INVOCATIONS || "
 const CURSOR_TIMEOUT_MS = parseInt(process.env.CURSOR_TIMEOUT_MS || "1800000", 10); // 30 min default
 
 async function main() {
+  console.log("=== Supervised Cursor Loop ===");
+
+  // Runtime verification of required secrets
+  if (!process.env.CURSOR_API_KEY) {
+    console.error("MANUAL_INTERVENTION_REQUIRED: CURSOR_API_KEY not configured");
+    console.log(
+      JSON.stringify({
+        status: "MANUAL_INTERVENTION_REQUIRED",
+        reason: "Missing CURSOR_API_KEY secret",
+        required: "Configure CURSOR_API_KEY in GitHub repository secrets",
+      }),
+    );
+    process.exit(1);
+  }
+
+  if (!process.env.DELIVERY_GITHUB_TOKEN) {
+    console.error("MANUAL_INTERVENTION_REQUIRED: DELIVERY_GITHUB_TOKEN not configured");
+    console.log(
+      JSON.stringify({
+        status: "MANUAL_INTERVENTION_REQUIRED",
+        reason: "Missing DELIVERY_GITHUB_TOKEN secret",
+        required:
+          "Configure DELIVERY_GITHUB_TOKEN in GitHub repository secrets for workflow chaining",
+      }),
+    );
+    process.exit(1);
+  }
+
   const args = process.argv.slice(2);
   const mode = args[0] || "implement"; // implement | remediate | continue
   const target = args[1]; // issue number or PR number
 
-  console.log(`Starting supervised Cursor loop: mode=${mode}, target=${target}`);
+  console.log(`Mode: ${mode}, Target: ${target}`);
 
   const invocationCount = getCurrentInvocationCount();
+  console.log(`Invocation count: ${invocationCount}/${MAX_INVOCATIONS_PER_JOB}`);
 
   if (invocationCount >= MAX_INVOCATIONS_PER_JOB) {
-    console.log(`Invocation limit reached (${invocationCount}/${MAX_INVOCATIONS_PER_JOB})`);
-    console.log("Will chain to next workflow run for continuation");
-    return { status: "LIMIT_REACHED", invocationCount };
+    console.log("Invocation limit reached - will chain to next workflow run");
+    return {
+      status: "DELIVERY_CONTINUING",
+      invocationCount,
+      message: "Bounded invocation limit reached, workflow will chain continuation",
+    };
   }
 
   incrementInvocationCount();
 
   const prompt = buildPrompt(mode, target);
-  const result = await runCursor(prompt);
+  const result = await runCursorAgent(prompt, mode, target);
 
-  console.log("Cursor execution completed");
+  console.log("Cursor agent execution completed");
   return result;
 }
 
@@ -76,7 +110,6 @@ function buildPrompt(mode, target) {
 
   let prompt = readFileSync(promptFile, "utf8");
 
-  // Replace placeholders
   prompt = prompt.replace(/\{TARGET\}/g, target || "N/A");
   prompt = prompt.replace(/\{REPO\}/g, getRepoFullName());
   prompt = prompt.replace(/\{BRANCH\}/g, getCurrentBranch());
@@ -84,60 +117,72 @@ function buildPrompt(mode, target) {
   return prompt;
 }
 
-async function runCursor(prompt) {
-  console.log("Invoking Cursor Cloud Agent...");
+async function runCursorAgent(prompt, mode, target) {
+  console.log("Invoking real cursor-agent CLI...");
   console.log("Prompt length:", prompt.length, "chars");
 
-  // Write prompt file for Cursor agent reference
   const promptFile = resolve(process.cwd(), ".github/.cursor-prompt.txt");
   writeFileSync(promptFile, prompt, "utf8");
-  console.log("Cursor prompt written to:", promptFile);
 
-  // Signal Cursor Cloud Agent via GitHub issue comment
-  // The Cursor GitHub App monitors for these signals and dispatches agents accordingly
   try {
-    const mode = process.argv[0] || "implement";
-    const target = process.argv[1] || "";
-    const repoFullName = getRepoFullName();
+    const agentCommand = buildCursorAgentCommand(mode, target, promptFile);
+    console.log("Executing:", agentCommand);
 
-    // Create GitHub issue comment with prompt for Cursor to pick up
-    const comment = `@cursor ${mode} ${target}\n\n${prompt}`;
+    const result = execSync(agentCommand, {
+      encoding: "utf8",
+      stdio: "inherit",
+      env: {
+        ...process.env,
+        CURSOR_API_KEY: process.env.CURSOR_API_KEY,
+      },
+      timeout: CURSOR_TIMEOUT_MS,
+    });
 
-    if (target && target.match(/^\d+$/)) {
-      // Post to issue or PR
-      execSync(
-        `gh issue comment ${target} --body "${escapeForShell(comment)}" --repo ${repoFullName}`,
-        { encoding: "utf8", stdio: "inherit" },
-      );
+    console.log("✓ Cursor agent invocation completed successfully");
 
-      console.log(`Posted Cursor agent signal to #${target}`);
+    return {
+      status: "DELIVERY_CONTINUING",
+      message: "Cursor agent execution completed, canonical state evaluation required",
+      timestamp: new Date().toISOString(),
+    };
+  } catch (error) {
+    console.error("Cursor agent invocation failed:", error.message);
 
+    if (error.killed && error.signal === "SIGTERM") {
       return {
-        status: "SUCCESS",
-        message: `Cursor Cloud Agent signaled via comment on #${target}`,
-        timestamp: new Date().toISOString(),
-      };
-    } else {
-      console.warn("No valid target for Cursor invocation");
-      return {
-        status: "SKIPPED",
-        message: "No valid issue/PR target provided",
+        status: "TIMEOUT",
+        message: `Cursor agent timed out after ${CURSOR_TIMEOUT_MS}ms`,
         timestamp: new Date().toISOString(),
       };
     }
-  } catch (error) {
-    console.error("Failed to signal Cursor:", error.message);
-    throw error;
+
+    return {
+      status: "FAILED",
+      message: `Cursor agent failed: ${error.message}`,
+      timestamp: new Date().toISOString(),
+    };
   }
 }
 
-function escapeForShell(text) {
-  return text
-    .replace(/\\/g, "\\\\")
-    .replace(/"/g, '\\"')
-    .replace(/\$/g, "\\$")
-    .replace(/`/g, "\\`")
-    .replace(/\n/g, "\\n");
+function buildCursorAgentCommand(mode, target, promptFile) {
+  const repo = getRepoFullName();
+  const branch = getCurrentBranch();
+
+  const baseArgs = [
+    "cursor-agent",
+    "run",
+    `--repo=${repo}`,
+    `--branch=${branch}`,
+    `--prompt-file=${promptFile}`,
+  ];
+
+  if (mode === "implement" && target) {
+    baseArgs.push(`--issue=${target}`);
+  } else if (mode === "remediate" && target) {
+    baseArgs.push(`--pr=${target}`);
+  }
+
+  return baseArgs.join(" ");
 }
 
 function getRepoFullName() {
