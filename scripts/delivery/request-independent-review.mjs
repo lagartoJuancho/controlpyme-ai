@@ -14,8 +14,8 @@
  */
 
 import { execSync, spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { resolve, join } from "node:path";
 
 function execCommand(cmd, args = []) {
   try {
@@ -134,13 +134,30 @@ async function main() {
   );
 }
 
+function findRuleFiles(dir, files = []) {
+  try {
+    const entries = readdirSync(dir, { withFileTypes: true });
+    for (const entry of entries) {
+      const fullPath = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        findRuleFiles(fullPath, files);
+      } else if (entry.isFile() && (entry.name.endsWith(".mdc") || entry.name.endsWith(".md"))) {
+        files.push(fullPath);
+      }
+    }
+  } catch (error) {
+    console.error(`Warning: Could not read directory ${dir}:`, error.message);
+  }
+  return files;
+}
+
 async function buildReviewContext(pr) {
   const rulesDir = resolve(process.cwd(), ".cursor/rules");
   const rules = [];
 
   try {
-    const ruleFiles = execCommand(`find ${rulesDir} -name "*.mdc" -o -name "*.md"`).split("\n");
-    for (const file of ruleFiles.filter((f) => f)) {
+    const ruleFiles = findRuleFiles(rulesDir);
+    for (const file of ruleFiles) {
       const content = readFileSync(file, "utf8");
       rules.push({ file: file.replace(process.cwd(), ""), content });
     }
