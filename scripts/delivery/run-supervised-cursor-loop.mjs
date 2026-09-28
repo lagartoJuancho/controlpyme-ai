@@ -168,6 +168,18 @@ function buildCursorAgentCommand(mode, target, promptFile) {
   const repo = getRepoFullName();
   const branch = getCurrentBranch();
 
+  if (!["implement", "remediate", "continue"].includes(mode)) {
+    throw new Error(`Invalid mode: ${mode}`);
+  }
+
+  if (target && !/^\d+$/.test(target)) {
+    throw new Error(`Invalid target: ${target} (must be numeric)`);
+  }
+
+  if (!promptFile.startsWith("/") || promptFile.includes("..")) {
+    throw new Error(`Invalid prompt file path: ${promptFile}`);
+  }
+
   const baseArgs = [
     "cursor-agent",
     "run",
@@ -177,9 +189,9 @@ function buildCursorAgentCommand(mode, target, promptFile) {
   ];
 
   if (mode === "implement" && target) {
-    baseArgs.push(`--issue=${target}`);
+    baseArgs.push(`--issue=${parseInt(target)}`);
   } else if (mode === "remediate" && target) {
-    baseArgs.push(`--pr=${target}`);
+    baseArgs.push(`--pr=${parseInt(target)}`);
   }
 
   return baseArgs.join(" ");

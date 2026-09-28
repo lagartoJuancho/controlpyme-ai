@@ -40,12 +40,13 @@ function getRepoFullName() {
 
 async function main() {
   const prNumber = process.argv[2];
-  if (!prNumber) {
+  if (!prNumber || !/^\d+$/.test(prNumber)) {
     console.error("Usage: request-independent-review.mjs <pr-number>");
+    console.error("Error: PR number must be a positive integer");
     process.exit(1);
   }
 
-  console.error(`Running independent automated review for PR #${prNumber}...`);
+  console.error(`Running independent automated review for PR #${parseInt(prNumber)}...`);
 
   // Verify reviewer credential available at runtime
   if (!process.env.OPENAI_API_KEY && !process.env.ANTHROPIC_API_KEY) {
@@ -223,13 +224,24 @@ ${decision.concerns.length > 0 ? `\n**Concerns:**\n${decision.concerns.map((c) =
 ---
 *This review is performed by an automated reviewer context separate from the implementation agent and Product Owner.*`;
 
-  const event = decision.state === "APPROVED" ? "APPROVE" : "REQUEST_CHANGES";
+  const event = decision.state === "APPROVED" ? "approve" : "request-changes";
 
   try {
-    execCommand(
-      `gh pr review ${prNumber} --${event === "APPROVE" ? "approve" : "request-changes"} --body "${body.replace(/"/g, '\\"').replace(/\n/g, "\\n")}"`,
-    );
-    console.error(`✓ Review posted: ${decision.state}`);
+    const { writeFileSync, unlinkSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const { tmpdir } = await import("node:os");
+
+    const tempFile = join(tmpdir(), `review-body-${Date.now()}.txt`);
+    writeFileSync(tempFile, body, "utf8");
+
+    try {
+      execCommand(`gh pr review ${parseInt(prNumber)} --${event} --body-file ${tempFile}`);
+      console.error(`✓ Review posted: ${decision.state}`);
+    } finally {
+      try {
+        unlinkSync(tempFile);
+      } catch {}
+    }
   } catch (error) {
     console.error(`Failed to post GitHub review: ${error.message}`);
     throw error;
