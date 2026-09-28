@@ -65,11 +65,10 @@ async function inspectCanonicalState() {
         if (prBody.includes("CPY_AUTOREVIEW: ENABLED")) {
           // Fetch exact-HEAD checks using REST API (permission-compatible)
           let checks = [];
+          let headSha = "";
           try {
             // Get PR head SHA for exact-HEAD check query
-            const headSha = execCommand(
-              `gh pr view ${pr.number} --json headRefOid --jq '.headRefOid'`,
-            );
+            headSha = execCommand(`gh pr view ${pr.number} --json headRefOid --jq '.headRefOid'`);
 
             if (!headSha || headSha.trim() === "") {
               throw new Error("Could not determine PR head SHA");
