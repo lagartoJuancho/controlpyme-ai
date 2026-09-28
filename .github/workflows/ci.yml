@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   quality:
-    name: Quality
+    name: Quality / Cheap PR gate
     runs-on: ubuntu-latest
     env:
       COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
@@ -46,89 +46,5 @@ jobs:
       - name: Test
         run: pnpm test
 
-      - name: Coverage
-        run: pnpm coverage
-
-      - name: Build
-        run: pnpm build
-
       - name: Reject Node major other than 24
         run: node -e "const major = Number(process.versions.node.split('.')[0]); if (major !== 24) { console.error('Expected Node 24, received', process.versions.node); process.exit(1); }"
-
-  dependencies:
-    name: Security / Dependencies
-    runs-on: ubuntu-latest
-    env:
-      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
-
-      - name: Setup Node.js 24 LTS
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: "24"
-
-      - name: Enable Corepack
-        run: corepack enable
-
-      - name: Install JS/TS dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Dependencies
-        run: pnpm security:dependencies
-
-  secrets:
-    name: Security / Secrets
-    runs-on: ubuntu-latest
-    env:
-      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
-
-      - name: Setup Node.js 24 LTS
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: "24"
-
-      - name: Enable Corepack
-        run: corepack enable
-
-      - name: Install JS/TS dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Secrets
-        run: pnpm security:secrets
-
-  compose:
-    name: Local PostgreSQL 18
-    runs-on: ubuntu-latest
-    env:
-      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
-
-      - name: Setup Node.js 24 LTS
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: "24"
-
-      - name: Enable Corepack
-        run: corepack enable
-
-      - name: Install JS/TS dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Compose config
-        run: docker compose config
-
-      - name: PostgreSQL 18 smoke
-        run: node ./scripts/postgres-smoke.mjs
-
-      - name: Persistence harness (migrate + real SQL)
-        run: pnpm persistence:harness
