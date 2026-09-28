@@ -185,7 +185,7 @@ async function buildReviewContext(pr) {
 }
 
 async function executeAutomatedReview(context) {
-  console.error("Executing automated governance review...");
+  console.error("Executing automated governance review via LLM...");
 
   const prompt = `You are an independent automated code reviewer for ControlPyme AI.
 
@@ -218,36 +218,157 @@ Respond with ONLY a JSON object:
   "concerns": ["concern1", "concern2", ...] or []
 }`;
 
-  // For now, use a simple heuristic-based review until LLM integration is complete
-  // TODO: Integrate with OpenAI/Anthropic API for actual LLM review
-  console.error(
-    "Note: Using heuristic review placeholder - full LLM integration pending OPENAI_API_KEY setup",
-  );
+  try {
+    let response;
 
-  const concerns = [];
+    if (process.env.OPENAI_API_KEY) {
+      console.error("Using OpenAI API for automated review");
+      response = await callOpenAI(prompt);
+    } else if (process.env.ANTHROPIC_API_KEY) {
+      console.error("Using Anthropic API for automated review");
+      response = await callAnthropic(prompt);
+    } else {
+      throw new Error("No LLM API key available (checked OPENAI_API_KEY and ANTHROPIC_API_KEY)");
+    }
 
-  // Basic heuristics
-  if (context.pr.title.toLowerCase().includes("wip") || context.pr.title.startsWith("[WIP]")) {
-    concerns.push("PR title indicates work-in-progress");
-  }
+    console.error("LLM review response received, parsing decision...");
+    const decision = JSON.parse(response);
 
-  if (!context.pr.body || context.pr.body.length < 50) {
-    concerns.push("PR description is missing or too brief");
-  }
+    if (!decision.state || !["APPROVED", "CHANGES_REQUESTED"].includes(decision.state)) {
+      throw new Error(`Invalid review state: ${decision.state}`);
+    }
 
-  if (concerns.length > 0) {
+    if (!decision.summary) {
+      throw new Error("Review decision missing summary");
+    }
+
+    console.error(`LLM review decision: ${decision.state}`);
     return {
-      state: "CHANGES_REQUESTED",
-      summary: `Automated review found ${concerns.length} concern(s)`,
-      concerns,
+      state: decision.state,
+      summary: decision.summary,
+      concerns: decision.concerns || [],
     };
+  } catch (error) {
+    console.error("FATAL: Automated review failed:", error.message);
+    console.error("Cannot proceed without valid review decision - failing closed");
+    throw error;
   }
+}
 
-  return {
-    state: "APPROVED",
-    summary: "Automated review: meets baseline requirements and repository contracts",
-    concerns: [],
-  };
+async function callOpenAI(prompt) {
+  const https = await import("node:https");
+
+  const data = JSON.stringify({
+    model: "gpt-4",
+    messages: [
+      {
+        role: "system",
+        content: "You are an expert code reviewer. Respond only with valid JSON.",
+      },
+      {
+        role: "user",
+        content: prompt,
+      },
+    ],
+    temperature: 0.3,
+    max_tokens: 1000,
+  });
+
+  return new Promise((resolve, reject) => {
+    const options = {
+      hostname: "api.openai.com",
+      port: 443,
+      path: "/v1/chat/completions",
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Content-Length": data.length,
+        Authorization: `Bearer ${process.env.OPENAI_API_KEY}`,
+      },
+    };
+
+    const req = https.request(options, (res) => {
+      let body = "";
+      res.on("data", (chunk) => (body += chunk));
+      res.on("end", () => {
+        if (res.statusCode !== 200) {
+          reject(new Error(`OpenAI API error: ${res.statusCode} ${body}`));
+          return;
+        }
+        try {
+          const json = JSON.parse(body);
+          const content = json.choices?.[0]?.message?.content;
+          if (!content) {
+            reject(new Error("No content in OpenAI response"));
+            return;
+          }
+          resolve(content);
+        } catch (error) {
+          reject(new Error(`Failed to parse OpenAI response: ${error.message}`));
+        }
+      });
+    });
+
+    req.on("error", reject);
+    req.write(data);
+    req.end();
+  });
+}
+
+async function callAnthropic(prompt) {
+  const https = await import("node:https");
+
+  const data = JSON.stringify({
+    model: "claude-3-5-sonnet-20241022",
+    max_tokens: 1000,
+    messages: [
+      {
+        role: "user",
+        content: prompt,
+      },
+    ],
+  });
+
+  return new Promise((resolve, reject) => {
+    const options = {
+      hostname: "api.anthropic.com",
+      port: 443,
+      path: "/v1/messages",
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Content-Length": data.length,
+        "x-api-key": process.env.ANTHROPIC_API_KEY,
+        "anthropic-version": "2023-06-01",
+      },
+    };
+
+    const req = https.request(options, (res) => {
+      let body = "";
+      res.on("data", (chunk) => (body += chunk));
+      res.on("end", () => {
+        if (res.statusCode !== 200) {
+          reject(new Error(`Anthropic API error: ${res.statusCode} ${body}`));
+          return;
+        }
+        try {
+          const json = JSON.parse(body);
+          const content = json.content?.[0]?.text;
+          if (!content) {
+            reject(new Error("No content in Anthropic response"));
+            return;
+          }
+          resolve(content);
+        } catch (error) {
+          reject(new Error(`Failed to parse Anthropic response: ${error.message}`));
+        }
+      });
+    });
+
+    req.on("error", reject);
+    req.write(data);
+    req.end();
+  });
 }
 
 async function postGitHubReview(prNumber, commitSha, decision) {
