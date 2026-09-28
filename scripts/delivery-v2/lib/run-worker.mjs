@@ -1,6 +1,7 @@
+import { classifyAgentFailure, isInfrastructureCheckpoint } from "./agent-failure.mjs";
+import { isIssueBranch, planBranch } from "./branch.mjs";
 import { EXPECTED_REPO, MAX_INFLIGHT_RESTARTS } from "./constants.mjs";
 import { assessWorkingTree } from "./git.mjs";
-import { planBranch } from "./branch.mjs";
 import { rejectionReasons, selectImplementableIssue } from "./selection.mjs";
 import { resolvePersistenceMode } from "./persistence-mode.mjs";
 import { buildImplementPrompt, buildRemediationPrompt } from "./prompt.mjs";
@@ -41,6 +42,7 @@ function blockedSummary(state, issue) {
     `remediationAttempts: ${state.remediationAttempts}`,
     `persistenceMode: ${state.persistenceMode}`,
     `reason: ${state.blockedReason || "blocked"}`,
+    state.blockedClass ? `failureClass: ${state.blockedClass}` : "",
     state.lastFailure ? `failed command: ${state.lastFailure.command}` : "",
     "push: not performed",
     "pull request: not created",
@@ -74,26 +76,53 @@ function freshCheckpoint(issue, branch, options, now) {
     },
     lastFailure: null,
     blockedReason: null,
+    blockedClass: null,
   };
 }
 
-function scheduleRemediation(state, failure, max) {
+function rememberFailure(state, failure) {
+  const failureClass = isFailureClassOf(failure);
   state.lastFailure = {
     command: String(failure.command || "unknown"),
     exitCode: Number.isInteger(failure.exitCode) ? failure.exitCode : 1,
     timedOut: Boolean(failure.timedOut),
     summary: tail(redact(failure.summary || "")),
+    class: failureClass,
   };
   state.cursorInFlight = false;
+  return failureClass;
+}
+
+function isFailureClassOf(failure) {
+  if (
+    failure?.class === "infrastructure" ||
+    failure?.class === "implementation" ||
+    failure?.class === "timeout"
+  ) {
+    return failure.class;
+  }
+  return classifyAgentFailure(failure);
+}
+
+function scheduleRemediation(state, failure, max) {
+  const failureClass = rememberFailure(state, failure);
+  if (failureClass === "infrastructure") {
+    state.state = "BLOCKED";
+    state.blockedClass = "infrastructure";
+    state.blockedReason = "agent infrastructure/configuration failure";
+    return false;
+  }
   if (state.remediationAttempts >= max) {
     state.state = "BLOCKED";
     state.phase = "remediate";
+    state.blockedClass = failureClass;
     state.blockedReason = `remediation limit of ${max} reached after ${state.lastFailure.command}`;
     return false;
   }
   state.remediationAttempts += 1;
   state.phase = "remediate";
   state.state = "IMPLEMENTING";
+  state.blockedClass = null;
   return true;
 }
 
@@ -106,6 +135,12 @@ function cursorFailure(result) {
     exitCode: Number.isInteger(result.exitCode) ? result.exitCode : 1,
     timedOut: Boolean(result.timedOut),
     summary,
+    class: classifyAgentFailure({
+      timedOut: Boolean(result.timedOut),
+      summary,
+      stderr: result.stderr,
+      stdout: result.stdout,
+    }),
   };
 }
 
@@ -229,8 +264,19 @@ export async function runDeliveryWorker(options, deps) {
   const fetched = await deps.git.fetch();
   if (!fetched.ok) return finish(1, "IDLE", fetched.message || "git fetch origin failed");
 
-  const loaded = deps.checkpoint.load();
+  let loaded = deps.checkpoint.load();
   if (loaded.corrupt) return finish(1, "BLOCKED", loaded.message || "checkpoint is invalid");
+
+  if (loaded.value?.state === "BLOCKED" && isInfrastructureCheckpoint(loaded.value)) {
+    if (typeof deps.checkpoint.archive !== "function") {
+      return finish(1, "BLOCKED", "blocked checkpoint could not be archived");
+    }
+    const archived = deps.checkpoint.archive(loaded.value);
+    if (!archived.ok)
+      return finish(1, "BLOCKED", archived.message || "blocked checkpoint could not be archived");
+    deps.log(`archived infrastructure checkpoint: ${archived.path}`);
+    loaded = { corrupt: false, value: null };
+  }
 
   const tree = assessWorkingTree(snapshot, loaded.value);
   if (!tree.ok) return finish(1, "IDLE", tree.message);
@@ -258,6 +304,33 @@ export async function runDeliveryWorker(options, deps) {
 
   const branches = await deps.git.listBranches();
   if (!branches.ok) return finish(1, "BLOCKED", branches.message);
+  const focus = existingIssueBranch({
+    issueNumber: issue.number,
+    currentBranch: snapshot.branch,
+    localBranches: branches.local,
+    remoteBranches: branches.remote,
+    checkpointBranch: loaded.value?.branch ?? null,
+  });
+  const branchRelations = {};
+  let openPullRequests = [];
+  if (focus) {
+    if (typeof deps.git.branchRelation !== "function") {
+      return finish(
+        1,
+        "BLOCKED",
+        `branch ${focus} relationship to origin/develop is unknown; refusing to run the agent`,
+      );
+    }
+    const relation = await deps.git.branchRelation(focus);
+    if (!relation.ok) return finish(1, "BLOCKED", relation.message);
+    branchRelations[focus] = relation.relation;
+    if (typeof deps.github.listOpenPullRequestsForHead !== "function") {
+      return finish(1, "BLOCKED", `could not list open pull requests for ${focus}`);
+    }
+    const listed = await deps.github.listOpenPullRequestsForHead(focus);
+    if (!listed.ok) return finish(1, "BLOCKED", listed.message);
+    openPullRequests = listed.pullRequests || [];
+  }
   const plan = planBranch({
     issueNumber: issue.number,
     title: issue.title,
@@ -265,8 +338,18 @@ export async function runDeliveryWorker(options, deps) {
     localBranches: branches.local,
     remoteBranches: branches.remote,
     checkpointBranch: loaded.value?.branch ?? null,
+    branchRelations,
+    openPullRequests,
   });
   if (plan.action === "stop") return finish(1, "BLOCKED", plan.reason);
+  if ((plan.pullRequests || []).length > 0) {
+    deps.log(
+      `existing branch ${plan.branch} open PR ${plan.pullRequests.map((number) => `#${number}`).join(", ")}`,
+    );
+  }
+  if (plan.action === "fast-forward") {
+    deps.log(`fast-forward ${plan.branch} onto origin/develop`);
+  }
   if (snapshot.dirty && plan.branch !== snapshot.branch) {
     return finish(1, "IDLE", "working tree is dirty; refusing to switch branches");
   }
@@ -389,6 +472,27 @@ export async function runDeliveryWorker(options, deps) {
   state.timestamps.updatedAt = deps.now();
   deps.checkpoint.save(state);
   return finish(1, "BLOCKED", blockedSummary(state, issue));
+}
+
+function existingIssueBranch({
+  issueNumber,
+  currentBranch,
+  localBranches,
+  remoteBranches,
+  checkpointBranch,
+}) {
+  if (checkpointBranch && isIssueBranch(checkpointBranch, issueNumber)) return checkpointBranch;
+  const names = new Set([...(localBranches || []), ...(remoteBranches || [])]);
+  const matches = [...names].filter((name) => isIssueBranch(name, issueNumber)).sort();
+  if (
+    currentBranch &&
+    isIssueBranch(currentBranch, issueNumber) &&
+    !matches.includes(currentBranch)
+  ) {
+    matches.push(currentBranch);
+    matches.sort();
+  }
+  return matches.length === 1 ? matches[0] : null;
 }
 
 async function selectIssue(options, checkpoint, deps) {

@@ -10,9 +10,14 @@ export function buildCursorArgs(workspace, prompt) {
   if (typeof workspace !== "string" || !workspace.startsWith("/")) {
     throw new Error("cursor workspace must be an absolute path");
   }
+  if (workspace.includes("..") || workspace.includes("\n")) {
+    throw new Error("cursor workspace must be the validated worker cwd");
+  }
   if (typeof prompt !== "string" || !prompt.trim()) throw new Error("cursor prompt is empty");
   if (prompt.startsWith("-")) throw new Error("cursor prompt must not look like a flag");
-  return ["-p", "--output-format", "text", "--workspace", workspace, prompt];
+  // `agent --help`: "--trust  Trust the current workspace without prompting".
+  // The trusted path is only the cwd the worker already validated.
+  return ["-p", "--output-format", "text", "--trust", "--workspace", workspace, prompt];
 }
 
 export function runCursor({ cwd, prompt, timeoutMs, spawnImpl = spawn, now = Date.now }) {

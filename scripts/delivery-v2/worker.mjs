@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { HELP, parseWorkerArgs } from "./lib/args.mjs";
 import { EXPECTED_PROJECT_NUMBER, EXPECTED_REPO } from "./lib/constants.mjs";
@@ -29,7 +30,7 @@ async function main() {
     process.exit(0);
   }
 
-  const cwd = process.cwd();
+  const cwd = realpathSync(process.cwd());
   const result = await runDeliveryWorker(parsed.options, {
     preflight() {
       const preflight = runPreflight();

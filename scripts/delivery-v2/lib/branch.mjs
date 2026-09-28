@@ -21,6 +21,62 @@ export function issueBranchName(issueNumber, title) {
   return `issue/${issueNumber}-${slug || "work"}`;
 }
 
+export function classifyBranchRelation({
+  equal = false,
+  branchContainsDevelop = false,
+  developContainsBranch = false,
+} = {}) {
+  if (equal || branchContainsDevelop) return "aligned";
+  if (developContainsBranch) return "behind";
+  return "diverged";
+}
+
+function openPullRequestsFor(branch, openPullRequests) {
+  return (openPullRequests || []).filter(
+    (pullRequest) =>
+      pullRequest &&
+      pullRequest.headRefName === branch &&
+      String(pullRequest.state || "").toUpperCase() === "OPEN" &&
+      Number.isInteger(pullRequest.number),
+  );
+}
+
+function pullRequestNote(pullRequests) {
+  if (pullRequests.length === 0) return "";
+  return `; open PR ${pullRequests.map((pullRequest) => `#${pullRequest.number}`).join(", ")}`;
+}
+
+function decideExistingBranch({
+  branch,
+  branchRelations,
+  openPullRequests,
+  localBranches,
+  remoteBranches,
+  currentBranch,
+}) {
+  const relation = branchRelations?.[branch];
+  const pullRequests = openPullRequestsFor(branch, openPullRequests);
+  const note = pullRequestNote(pullRequests);
+  const numbers = pullRequests.map((pullRequest) => pullRequest.number);
+  if (relation !== "aligned" && relation !== "behind" && relation !== "diverged") {
+    return {
+      action: "stop",
+      reason: `branch ${branch} relationship to origin/develop is unknown; refusing to run the agent${note}`,
+    };
+  }
+  if (relation === "diverged") {
+    return {
+      action: "stop",
+      reason: `branch ${branch} is diverged from origin/develop${note}; reconcile the prior work before running the agent`,
+    };
+  }
+  const checkout = branchAction(branch, localBranches, remoteBranches, currentBranch);
+  if (relation === "behind") {
+    return { action: "fast-forward", branch, checkout, pullRequests: numbers };
+  }
+  return { ...checkout, pullRequests: numbers };
+}
+
 export function planBranch({
   issueNumber,
   title,
@@ -28,6 +84,8 @@ export function planBranch({
   localBranches,
   remoteBranches,
   checkpointBranch = null,
+  branchRelations = {},
+  openPullRequests = [],
 }) {
   const names = new Set([...(localBranches || []), ...(remoteBranches || [])]);
   const matches = [...names].filter((name) => isIssueBranch(name, issueNumber)).sort();
@@ -45,7 +103,14 @@ export function planBranch({
         reason: `checkpoint branch ${checkpointBranch} is not present locally or on origin`,
       };
     }
-    return branchAction(checkpointBranch, localBranches, remoteBranches, currentBranch);
+    return decideExistingBranch({
+      branch: checkpointBranch,
+      branchRelations,
+      openPullRequests,
+      localBranches,
+      remoteBranches,
+      currentBranch,
+    });
   }
 
   if (
@@ -64,7 +129,14 @@ export function planBranch({
     };
   }
   if (matches.length === 1) {
-    return branchAction(matches[0], localBranches, remoteBranches, currentBranch);
+    return decideExistingBranch({
+      branch: matches[0],
+      branchRelations,
+      openPullRequests,
+      localBranches,
+      remoteBranches,
+      currentBranch,
+    });
   }
   if (currentBranch === "develop" || currentBranch) {
     return {
@@ -92,6 +164,9 @@ export function argsForPlan(plan) {
   }
   if (plan.branch === "develop" || plan.branch === "origin/develop") {
     throw new Error("refusing to use develop as the work branch");
+  }
+  if (plan.action === "fast-forward") {
+    throw new Error("fast-forward is checkout plus merge --ff-only origin/develop");
   }
   if (plan.action === "create") {
     return ["checkout", "--no-track", "-b", plan.branch, "origin/develop"];
@@ -127,11 +202,25 @@ function safeBranch(value) {
   );
 }
 
+function allowedRef(value) {
+  if (value === "origin/develop") return true;
+  if (typeof value === "string" && value.startsWith("origin/")) return safeBranch(value.slice(7));
+  return safeBranch(value);
+}
+
 export function assertGitArgsAllowed(args) {
   if (!Array.isArray(args) || args.length === 0) {
     throw new Error("refusing empty git command");
   }
   const joined = args.join(" ");
+  if (
+    args.length === 3 &&
+    args[0] === "merge" &&
+    args[1] === "--ff-only" &&
+    args[2] === "origin/develop"
+  ) {
+    return args;
+  }
   if (
     args.includes("--hard") ||
     args.includes("-B") ||
@@ -143,6 +232,17 @@ export function assertGitArgsAllowed(args) {
     args.includes("clean")
   ) {
     throw new Error(`refusing destructive git arguments: ${joined}`);
+  }
+  if (args[0] === "merge-base" && args[1] === "--is-ancestor" && args.length === 4) {
+    if (allowedRef(args[2]) && allowedRef(args[3])) return args;
+  }
+  if (
+    args[0] === "rev-parse" &&
+    args[1] === "--verify" &&
+    args.length === 3 &&
+    allowedRef(args[2])
+  ) {
+    return args;
   }
   if (READ_ONLY_GIT.has(joined)) return args;
   if (args[0] === "checkout") {

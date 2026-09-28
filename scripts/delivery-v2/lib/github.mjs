@@ -170,6 +170,57 @@ export function createGithub({
       issue.dependencyState = "known";
       return { ok: true, issue };
     },
+    async listOpenPullRequestsForHead(branch) {
+      if (
+        typeof branch !== "string" ||
+        !/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(branch) ||
+        branch.includes("..") ||
+        branch.startsWith("-")
+      ) {
+        return { ok: false, message: "pull request head is invalid" };
+      }
+      const result = gh(
+        cwd,
+        [
+          "pr",
+          "list",
+          "--repo",
+          `${owner}/${name}`,
+          "--head",
+          branch,
+          "--state",
+          "open",
+          "--limit",
+          "20",
+          "--json",
+          "number,headRefName,state",
+        ],
+        spawnImpl,
+      );
+      if (result.error || result.status !== 0) {
+        return { ok: false, message: `could not list open pull requests for ${branch}` };
+      }
+      try {
+        const payload = JSON.parse(result.stdout || "[]");
+        if (!Array.isArray(payload)) {
+          return { ok: false, message: `could not list open pull requests for ${branch}` };
+        }
+        const pullRequests = [];
+        for (const item of payload) {
+          if (!item || !Number.isInteger(item.number) || typeof item.headRefName !== "string") {
+            return { ok: false, message: `could not list open pull requests for ${branch}` };
+          }
+          pullRequests.push({
+            number: item.number,
+            headRefName: item.headRefName,
+            state: String(item.state || ""),
+          });
+        }
+        return { ok: true, pullRequests };
+      } catch {
+        return { ok: false, message: `could not list open pull requests for ${branch}` };
+      }
+    },
     async listOpenIssues() {
       const issues = [];
       let cursor = null;

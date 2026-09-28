@@ -1,5 +1,6 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { isFailureClass } from "./agent-failure.mjs";
 import { CHECKPOINT_DIR, CHECKPOINT_FILE, STATES } from "./constants.mjs";
 import { containsSecret, redact } from "./redact.mjs";
 
@@ -74,6 +75,12 @@ export function validateCheckpoint(value) {
   if (value.blockedReason != null && typeof value.blockedReason !== "string") {
     return { ok: false, message: "checkpoint blocked reason is invalid" };
   }
+  if (value.blockedClass != null && !isFailureClass(value.blockedClass)) {
+    return { ok: false, message: "checkpoint blocked class is invalid" };
+  }
+  if (value.lastFailure?.class != null && !isFailureClass(value.lastFailure.class)) {
+    return { ok: false, message: "checkpoint failure class is invalid" };
+  }
   const serialized = JSON.stringify(value);
   if (containsSecret(serialized)) {
     return { ok: false, message: "checkpoint contains a secret-like value" };
@@ -106,9 +113,11 @@ export function validateCheckpoint(value) {
             exitCode: value.lastFailure.exitCode,
             timedOut: value.lastFailure.timedOut,
             summary: value.lastFailure.summary,
+            class: value.lastFailure.class ?? null,
           }
         : null,
       blockedReason: value.blockedReason ?? null,
+      blockedClass: value.blockedClass ?? null,
     },
   };
 }
@@ -134,6 +143,39 @@ export function createFileCheckpoint(root) {
       } catch {
         return { corrupt: true, message: "checkpoint JSON is invalid" };
       }
+    },
+    archive(value) {
+      const historyDir = join(root, CHECKPOINT_DIR, "history");
+      mkdirSync(historyDir, { recursive: true, mode: 0o700 });
+      const stamp = String(value?.timestamps?.updatedAt || "unknown").replace(/[:.]/g, "-");
+      let dest = join(historyDir, `${stamp}-blocked.json`);
+      for (let attempt = 2; attempt < 100; attempt += 1) {
+        try {
+          readFileSync(dest, "utf8");
+          dest = join(historyDir, `${stamp}-blocked-${attempt}.json`);
+        } catch (error) {
+          if (error && error.code === "ENOENT") break;
+          return { ok: false, message: "blocked checkpoint could not be archived" };
+        }
+      }
+      let raw;
+      try {
+        raw = readFileSync(file, "utf8");
+      } catch (error) {
+        if (!error || error.code !== "ENOENT") {
+          return { ok: false, message: "blocked checkpoint could not be archived" };
+        }
+        raw = `${JSON.stringify(sanitizeCheckpoint(value), null, 2)}\n`;
+      }
+      if (containsSecret(raw)) {
+        return { ok: false, message: "blocked checkpoint could not be archived" };
+      }
+      try {
+        writeFileSync(dest, raw, { encoding: "utf8", mode: 0o600 });
+      } catch {
+        return { ok: false, message: "blocked checkpoint could not be archived" };
+      }
+      return { ok: true, path: dest };
     },
     save(value) {
       const sanitized = sanitizeCheckpoint(value);
