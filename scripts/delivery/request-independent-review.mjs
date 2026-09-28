@@ -256,9 +256,9 @@ Respond with ONLY a JSON object:
 }
 
 async function callOpenAI(prompt) {
-  const https = await import("node:https");
+  const { default: https } = await import("node:https");
 
-  const data = JSON.stringify({
+  const requestBody = {
     model: "gpt-4",
     messages: [
       {
@@ -272,7 +272,9 @@ async function callOpenAI(prompt) {
     ],
     temperature: 0.3,
     max_tokens: 1000,
-  });
+  };
+
+  const data = JSON.stringify(requestBody);
 
   return new Promise((resolve, reject) => {
     const options = {
@@ -282,7 +284,6 @@ async function callOpenAI(prompt) {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "Content-Length": data.length,
         Authorization: `Bearer ${process.env.OPENAI_API_KEY}`,
       },
     };
@@ -316,9 +317,9 @@ async function callOpenAI(prompt) {
 }
 
 async function callAnthropic(prompt) {
-  const https = await import("node:https");
+  const { default: https } = await import("node:https");
 
-  const data = JSON.stringify({
+  const requestBody = {
     model: "claude-3-5-sonnet-20241022",
     max_tokens: 1000,
     messages: [
@@ -327,7 +328,9 @@ async function callAnthropic(prompt) {
         content: prompt,
       },
     ],
-  });
+  };
+
+  const data = JSON.stringify(requestBody);
 
   return new Promise((resolve, reject) => {
     const options = {
@@ -337,7 +340,6 @@ async function callAnthropic(prompt) {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "Content-Length": data.length,
         "x-api-key": process.env.ANTHROPIC_API_KEY,
         "anthropic-version": "2023-06-01",
       },
