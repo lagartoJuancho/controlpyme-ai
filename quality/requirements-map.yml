@@ -612,7 +612,27 @@ requirements:
       - type: audit-test
         ref: planned/audit-event-append-only-persistence
     status: PLANNED
-    notes: "Contracts exist in #76; append-only persistence requires DB implementation"
+    notes: "AuditEvent contract types exist in #76; append-only persistence (no ordinary modification after insert) is not implemented"
+
+  - id: D-ARCH-077
+    source: CPY-BASE-13
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-006]
+    vertical_slices: []
+    implementation:
+      modules: [audit]
+      pr: "#76"
+      files:
+        - packages/contracts/src/audit/actor.ts
+        - packages/contracts/src/audit/audit-event.ts
+    verification:
+      - type: unit-test
+        ref: tests/contracts/audit/actor.test.ts
+      - type: unit-test
+        ref: tests/contracts/audit/audit-event.test.ts
+    status: PARTIAL
+    notes: "Contract carries actor id and an optional minimal actor snapshot; persistence of that historical snapshot is not implemented"
 
   - id: D-ARCH-078
     source: CPY-BASE-13
@@ -625,9 +645,14 @@ requirements:
       pr: "#76"
       files:
         - packages/contracts/src/audit/correlation.ts
+        - packages/contracts/src/audit/audit-event.ts
     verification:
       - type: unit-test
         ref: tests/contracts/audit/correlation.test.ts
+      - type: unit-test
+        ref: tests/contracts/audit/audit-event.test.ts
+      - type: property-test
+        ref: tests/contracts/audit/audit-event.property.test.ts
     status: IMPLEMENTED
 
   - id: D-ARCH-079
@@ -644,9 +669,28 @@ requirements:
     verification:
       - type: unit-test
         ref: tests/contracts/audit/ordinal.test.ts
+      - type: property-test
+        ref: tests/contracts/audit/audit-event.property.test.ts
     status: IMPLEMENTED
 
   - id: D-ARCH-080
+    source: CPY-BASE-13
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-006]
+    vertical_slices: []
+    implementation:
+      modules: [audit]
+      pr: "#76"
+      files:
+        - packages/contracts/src/audit/snapshot.ts
+        - packages/contracts/src/audit/json-value.ts
+    verification:
+      - type: unit-test
+        ref: tests/contracts/audit/snapshot.test.ts
+    status: IMPLEMENTED
+
+  - id: D-ARCH-081
     source: CPY-BASE-13
     criticality: MATERIAL
     milestone: M0
@@ -661,6 +705,41 @@ requirements:
       - type: unit-test
         ref: tests/contracts/audit/snapshot.test.ts
     status: IMPLEMENTED
+
+  - id: D-ARCH-084
+    source: CPY-BASE-13
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-006]
+    vertical_slices: []
+    implementation:
+      modules: [audit]
+      pr: "#76"
+      files:
+        - packages/contracts/src/audit/rule-version.ts
+    verification:
+      - type: unit-test
+        ref: tests/contracts/audit/rule-version.test.ts
+    status: IMPLEMENTED
+
+  - id: D-ARCH-087
+    source: CPY-BASE-13
+    criticality: CRITICAL
+    milestone: M0
+    epics: [EP-14-006]
+    vertical_slices: []
+    implementation:
+      modules: [audit]
+      pr: "#76"
+      files:
+        - packages/contracts/src/audit/audit-event.ts
+    verification:
+      - type: unit-test
+        ref: tests/contracts/audit/audit-event.test.ts
+      - type: unit-test
+        ref: tests/contracts/audit/serialize.test.ts
+    status: IMPLEMENTED
+    notes: "FinancialAuditEvent and SecurityAuditEvent are distinct; telemetry domains rejected"
 
   - id: D-ARCH-088
     source: CPY-BASE-13
@@ -685,6 +764,81 @@ requirements:
         ref: tests/contracts/audit/rule-version.test.ts
     status: PARTIAL
     notes: "Evidence identity contracts implemented; persistence and storage pending"
+
+  - id: D-AUD-004
+    source: CPY-BASE-12
+    criticality: CRITICAL
+    milestone: M0
+    epics: [EP-14-006]
+    vertical_slices: []
+    implementation:
+      modules: [audit]
+      pr: "#76"
+      files:
+        - packages/contracts/src/audit/actor.ts
+        - packages/contracts/src/audit/audit-event.ts
+    verification:
+      - type: unit-test
+        ref: tests/contracts/audit/actor.test.ts
+      - type: unit-test
+        ref: tests/contracts/audit/audit-event.test.ts
+      - type: property-test
+        ref: tests/contracts/audit/audit-event.property.test.ts
+    status: IMPLEMENTED
+    notes: "HUMAN/SYSTEM/AI/EXTERNAL actor kinds; AI cannot be material confirmer"
+
+  - id: D-AUD-006
+    source: CPY-BASE-12
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-006]
+    vertical_slices: []
+    implementation:
+      modules: [audit]
+      pr: "#76"
+      files:
+        - packages/contracts/src/audit/channel.ts
+    verification:
+      - type: unit-test
+        ref: tests/contracts/audit/channel.test.ts
+    status: IMPLEMENTED
+
+  - id: D-AUD-015
+    source: CPY-BASE-12
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-006]
+    vertical_slices: []
+    implementation:
+      modules: [audit]
+      pr: "#76"
+      files:
+        - packages/contracts/src/audit/correlation.ts
+        - packages/contracts/src/audit/audit-event.ts
+    verification:
+      - type: unit-test
+        ref: tests/contracts/audit/correlation.test.ts
+      - type: unit-test
+        ref: tests/contracts/audit/audit-event.test.ts
+    status: IMPLEMENTED
+    notes: "Material FinancialAuditEvent requires correlation_id; derived requires causation_id"
+
+  - id: D-AUD-060
+    source: CPY-BASE-12
+    criticality: CRITICAL
+    milestone: M0
+    epics: [EP-14-006]
+    vertical_slices: []
+    implementation:
+      modules: [audit]
+      pr: "#76"
+      files:
+        - packages/contracts/src/audit/audit-event.ts
+    verification:
+      - type: unit-test
+        ref: tests/contracts/audit/audit-event.test.ts
+    status: IMPLEMENTED
+    notes: "FinancialAuditEvent ≠ SecurityAuditEvent; telemetry domains rejected"
 
   - id: D-ARCH-206
     source: CPY-BASE-13

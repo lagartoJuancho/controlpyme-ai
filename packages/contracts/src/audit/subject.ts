@@ -1,15 +1,67 @@
 /**
  * Financial Audit — Typed subject/reference contracts.
- * EP-14-006.
+ * EP-14-006, D-AUD-017.
  *
- * Provides type-safe references to domain objects in audit events.
- * Each subject has a type and ID, allowing precise reconstruction of what was affected.
+ * Type-safe references to domain objects in audit events.
+ * Known subject taxonomy from baseline; extensible via well-formed identifiers
+ * without financial `any` or ORM entity dumps.
  */
 
+/** Material subjects that must be able to show relevant history (D-AUD-017+). */
+export const knownAuditSubjectTypes = [
+  "sale",
+  "invoice",
+  "collection",
+  "expense",
+  "payment",
+  "cash_movement",
+  "commission",
+  "tax_obligation",
+  "partner_withdrawal",
+  "reconciliation",
+  "document",
+  "ai_proposal",
+  "allocation",
+  "economic_adjustment",
+  "refund",
+  "monetary_reversal",
+  "cash_adjustment",
+  "financial_account",
+  "customer",
+  "supplier",
+  "seller",
+  "partner",
+  "party",
+  "user",
+  "workspace",
+  "config",
+] as const;
+
+export type KnownAuditSubjectType = (typeof knownAuditSubjectTypes)[number];
+
+/**
+ * Subject type: known taxonomy, or a future well-formed identifier.
+ * Runtime validation enforces the identifier grammar; TypeScript favors known types.
+ */
+export type AuditSubjectType = KnownAuditSubjectType | (string & {});
+
 export interface SubjectReference {
-  readonly subject_type: string;
+  readonly subject_type: AuditSubjectType;
   readonly subject_id: string;
   readonly workspace_id: string;
+}
+
+const SUBJECT_TYPE_PATTERN = /^[a-z][a-z0-9_]{0,63}$/;
+
+export function isKnownAuditSubjectType(value: string): value is KnownAuditSubjectType {
+  return (knownAuditSubjectTypes as readonly string[]).includes(value);
+}
+
+export function validateAuditSubjectType(value: unknown): value is AuditSubjectType {
+  if (typeof value !== "string" || value.length === 0) {
+    return false;
+  }
+  return SUBJECT_TYPE_PATTERN.test(value);
 }
 
 export function validateSubjectReference(subject: unknown): subject is SubjectReference {
@@ -19,7 +71,7 @@ export function validateSubjectReference(subject: unknown): subject is SubjectRe
 
   const s = subject as Record<string, unknown>;
 
-  if (typeof s["subject_type"] !== "string" || s["subject_type"].length === 0) {
+  if (!validateAuditSubjectType(s["subject_type"])) {
     return false;
   }
 
@@ -55,6 +107,10 @@ export function parseSubjectReference(formatted: string): SubjectReference | nul
   const [workspace_id, subject_type, subject_id] = parts;
 
   if (!workspace_id || !subject_type || !subject_id) {
+    return null;
+  }
+
+  if (!validateAuditSubjectType(subject_type)) {
     return null;
   }
 

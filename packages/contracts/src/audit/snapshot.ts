@@ -4,14 +4,17 @@
  *
  * Stores before/after state of material fields, not indiscriminate table dumps.
  * Each snapshot has a schema version for evolution (e.g., "sale.material.v1").
+ * Payload is JSON-compatible only — never ORM entities or financial `any`.
  */
 
-export interface SemanticSnapshot<T = unknown> {
+import { isJsonValue, type JsonValue } from "./json-value.js";
+
+export interface SemanticSnapshot<T extends JsonValue = JsonValue> {
   readonly schema_version: string;
   readonly data: T;
 }
 
-export interface BeforeAfterSnapshot<T = unknown> {
+export interface BeforeAfterSnapshot<T extends JsonValue = JsonValue> {
   readonly before: SemanticSnapshot<T> | null;
   readonly after: SemanticSnapshot<T> | null;
 }
@@ -37,6 +40,10 @@ export function validateSemanticSnapshot(snapshot: unknown): snapshot is Semanti
   }
 
   if (s["data"] === undefined) {
+    return false;
+  }
+
+  if (!isJsonValue(s["data"])) {
     return false;
   }
 

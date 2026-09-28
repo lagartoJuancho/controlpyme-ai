@@ -84,6 +84,24 @@ describe("Subject reference validation", () => {
     };
     expect(validateSubjectReference(subject)).toBe(false);
   });
+
+  it("should reject uppercase subject_type", () => {
+    const subject = {
+      subject_type: "Sale",
+      subject_id: "sale-123",
+      workspace_id: "ws-456",
+    };
+    expect(validateSubjectReference(subject)).toBe(false);
+  });
+
+  it("should reject subject_type with spaces", () => {
+    const subject = {
+      subject_type: "cash movement",
+      subject_id: "cm-1",
+      workspace_id: "ws-456",
+    };
+    expect(validateSubjectReference(subject)).toBe(false);
+  });
 });
 
 describe("Subject equality", () => {

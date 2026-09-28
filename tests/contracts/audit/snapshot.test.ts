@@ -102,6 +102,27 @@ describe("Semantic snapshot validation", () => {
   it("should reject null", () => {
     expect(validateSemanticSnapshot(null)).toBe(false);
   });
+
+  it("should reject class instances (ORM-like dumps)", () => {
+    class OrmRow {
+      id = "sale-1";
+    }
+    expect(
+      validateSemanticSnapshot({
+        schema_version: "sale.material.v1",
+        data: new OrmRow(),
+      }),
+    ).toBe(false);
+  });
+
+  it("should reject Date instances in data", () => {
+    expect(
+      validateSemanticSnapshot({
+        schema_version: "sale.material.v1",
+        data: { at: new Date("2024-01-01T00:00:00Z") },
+      }),
+    ).toBe(false);
+  });
 });
 
 describe("Before/after snapshot validation", () => {

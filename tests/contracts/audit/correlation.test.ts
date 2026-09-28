@@ -71,6 +71,22 @@ describe("Command identity validation", () => {
     };
     expect(validateCommandIdentity(identity)).toBe(false);
   });
+
+  it("should reject empty correlation_id when present", () => {
+    const identity = {
+      command_id: "cmd-123",
+      correlation_id: "",
+    };
+    expect(validateCommandIdentity(identity)).toBe(false);
+  });
+
+  it("should reject empty causation_id when present", () => {
+    const identity = {
+      command_id: "cmd-123",
+      causation_id: "",
+    };
+    expect(validateCommandIdentity(identity)).toBe(false);
+  });
 });
 
 describe("Root command detection", () => {

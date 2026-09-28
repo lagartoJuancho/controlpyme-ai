@@ -25,12 +25,16 @@ export function validateCommandIdentity(identity: unknown): identity is CommandI
     return false;
   }
 
-  if (i["correlation_id"] !== undefined && typeof i["correlation_id"] !== "string") {
-    return false;
+  if (i["correlation_id"] !== undefined) {
+    if (typeof i["correlation_id"] !== "string" || i["correlation_id"].length === 0) {
+      return false;
+    }
   }
 
-  if (i["causation_id"] !== undefined && typeof i["causation_id"] !== "string") {
-    return false;
+  if (i["causation_id"] !== undefined) {
+    if (typeof i["causation_id"] !== "string" || i["causation_id"].length === 0) {
+      return false;
+    }
   }
 
   return true;
