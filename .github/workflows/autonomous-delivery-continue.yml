@@ -181,14 +181,22 @@ jobs:
             echo "Configure DELIVERY_GITHUB_TOKEN secret with workflow permissions"
             exit 1
           fi
-          
+
           echo "Automated review posted - immediately re-evaluating delivery state"
           echo "This prevents deadlock when github-actions posts review (no webhook event)"
           echo "Using DELIVERY_GITHUB_TOKEN for workflow dispatch"
-          
+
+          # Use PR head ref if available, otherwise current branch
+          TARGET_REF="${{ github.head_ref }}"
+          if [ -z "$TARGET_REF" ]; then
+            TARGET_REF=$(git branch --show-current)
+          fi
+
+          echo "Dispatching to ref: $TARGET_REF"
+
           gh workflow run autonomous-delivery-continue.yml \
-            --ref ${{ env.CANONICAL_BRANCH }}
-          
+            --ref "$TARGET_REF"
+
           echo "Workflow dispatch completed successfully"
 
       - name: Merge PR

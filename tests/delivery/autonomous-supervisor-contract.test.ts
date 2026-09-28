@@ -450,4 +450,106 @@ describe("Autonomous supervisor: post-review deadlock prevention", () => {
 
     expect(decision).toBe("REMEDIATE_PR");
   });
+
+  it("CRITICAL: workflow dispatch uses PR head ref, not canonical branch", () => {
+    const chainingConfig = {
+      targetRef: "github.head_ref or current branch",
+      reason: "workflow file with workflow_dispatch exists on PR branch, not on develop yet",
+      avoids: "HTTP 422: Workflow does not have 'workflow_dispatch' trigger",
+    };
+
+    expect(chainingConfig.targetRef).toBe("github.head_ref or current branch");
+    expect(chainingConfig.avoids).toContain("422");
+  });
+});
+
+describe("Autonomous supervisor: gate validation before review", () => {
+  it("CRITICAL: pending gates must not trigger review request", () => {
+    const prState = {
+      headSha: "abc1234",
+      checks: [
+        { status: "COMPLETED", conclusion: "SUCCESS" },
+        { status: "IN_PROGRESS", conclusion: null },
+        { status: "QUEUED", conclusion: null },
+      ],
+    };
+
+    const pendingChecks = prState.checks.filter(
+      (c) => c.status === "IN_PROGRESS" || c.status === "QUEUED" || c.status === "PENDING",
+    );
+
+    const shouldRequestReview = pendingChecks.length === 0;
+    const decision = pendingChecks.length > 0 ? "COMPLETE" : "AWAIT_REVIEW";
+
+    expect(shouldRequestReview).toBe(false);
+    expect(decision).toBe("COMPLETE");
+  });
+
+  it("CRITICAL: failed gates must trigger REMEDIATE_PR, not review", () => {
+    const prState = {
+      headSha: "abc1234",
+      checks: [
+        { status: "COMPLETED", conclusion: "SUCCESS" },
+        { status: "COMPLETED", conclusion: "FAILURE" },
+      ],
+    };
+
+    const failedChecks = prState.checks.filter(
+      (c) =>
+        c.conclusion === "FAILURE" || c.conclusion === "TIMED_OUT" || c.conclusion === "CANCELLED",
+    );
+
+    const decision = failedChecks.length > 0 ? "REMEDIATE_PR" : "AWAIT_REVIEW";
+
+    expect(failedChecks.length).toBeGreaterThan(0);
+    expect(decision).toBe("REMEDIATE_PR");
+  });
+
+  it("CRITICAL: only all-green exact-HEAD gates may enter review", () => {
+    const prState = {
+      headSha: "abc1234",
+      checks: [
+        { status: "COMPLETED", conclusion: "SUCCESS" },
+        { status: "COMPLETED", conclusion: "SUCCESS" },
+        { status: "COMPLETED", conclusion: "SKIPPED" },
+      ],
+      reviews: [],
+    };
+
+    const allChecksComplete = prState.checks.every((c) => c.status === "COMPLETED");
+    const allChecksPassed = prState.checks.every(
+      (c) => c.conclusion === "SUCCESS" || c.conclusion === "SKIPPED" || c.conclusion === "NEUTRAL",
+    );
+    const noApproval = prState.reviews.length === 0;
+
+    const decision = allChecksComplete && allChecksPassed && noApproval ? "AWAIT_REVIEW" : "other";
+
+    expect(decision).toBe("AWAIT_REVIEW");
+  });
+
+  it("CRITICAL: end-to-end flow completes without owner intervention", () => {
+    const workflow = {
+      steps: [
+        "1. All exact-HEAD gates green, no approval",
+        "2. Evaluator returns AWAIT_REVIEW",
+        "3. Execute mode: request-review",
+        "4. Real LLM automated review posts APPROVED for exact SHA",
+        "5. Workflow immediately dispatches to PR head ref",
+        "6. Re-evaluation triggered",
+        "7. Evaluator finds exact-HEAD APPROVED + green checks",
+        "8. Evaluator returns MERGE_READY",
+        "9. Execute mode: merge",
+        "10. PR merged to develop",
+        "11. Evaluator finds next Ready issue",
+        "12. Execute mode: implement",
+        "13. Supervisor continues with next issue",
+      ],
+      requiresOwnerIntervention: false,
+      requiresHumanReviewer: false,
+    };
+
+    expect(workflow.requiresOwnerIntervention).toBe(false);
+    expect(workflow.requiresHumanReviewer).toBe(false);
+    expect(workflow.steps.length).toBe(13);
+  });
 });

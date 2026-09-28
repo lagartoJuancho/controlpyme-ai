@@ -276,11 +276,12 @@ function evaluateNextAction(state) {
       };
     }
 
-    // PR is waiting for review or checks
+    // If checks are pending, wait for them to complete before requesting review
+    // Pending gates => continue/re-evaluate (don't request review)
     if (pendingChecks.length > 0) {
       return {
-        action: "AWAIT_REVIEW",
-        reason: `PR #${pr.number} has checks still running`,
+        action: "COMPLETE",
+        reason: `PR #${pr.number} has checks still running - waiting for completion before review`,
         context: {
           pr: pr.number,
           pendingChecks: pendingChecks.map((c) => c.name),
@@ -288,7 +289,14 @@ function evaluateNextAction(state) {
       };
     }
 
+    // All checks complete - now we can request review if needed
     if (!exactHeadApproval) {
+      // Only request review if all required checks are green
+      if (!allChecksPassed) {
+        // Checks failed but we already handled that above - this shouldn't happen
+        console.error(`Warning: PR #${pr.number} reached review check with non-green checks`);
+      }
+
       const hasStaleApproval = pr.reviews.some(
         (r) => r.state === "APPROVED" && r.commit_id !== pr.headSha,
       );
