@@ -12,40 +12,50 @@ PR: #{TARGET}
 
 ## Required behavior
 
-1. **Read the complete review and failed-check evidence**
+1. **Check for merge conflicts FIRST**
+   - If PR is CONFLICTING with develop:
+     - Fetch latest develop: `git fetch origin develop`
+     - Update branch: `git merge origin/develop` or `git rebase origin/develop`
+     - Resolve conflicts preserving baseline semantics and PR intent
+     - Test conflict resolution locally
+     - Push resolved branch to same PR
+     - Stop after conflict resolution; CI will re-run and supervisor will re-evaluate
+
+2. **Read the complete review and failed-check evidence**
    - Exact PR HEAD and diff
    - All review comments with CHANGES_REQUESTED
    - All failing CI checks with logs
 
-2. **Classify every requested change**
-   - IMPLEMENTATION_BLOCKED: fix autonomously (bugs, tests, typing, migrations, SQL, integration gaps, normal refactors, CI failures, code defects)
+3. **Classify every requested change**
+   - IMPLEMENTATION_BLOCKED: fix autonomously (bugs, tests, typing, migrations, SQL, integration gaps, normal refactors, CI failures, code defects, **merge conflicts**)
    - ARCHITECTURAL_DECISION_REQUIRED: stop and escalate (financial semantics, tenant model, idempotency contracts, audit authority, tax calculations, persistent infrastructure, MVP scope)
 
-3. **Fix IMPLEMENTATION_BLOCKED items only**
+4. **Fix IMPLEMENTATION_BLOCKED items only**
    - Address review comments that are implementation-level
    - Fix failing tests
    - Resolve linting/typing errors
    - Fix CI failures
    - Update migrations if needed
+   - Resolve merge conflicts (see step 1)
 
-4. **Do NOT weaken safety**
+5. **Do NOT weaken safety**
    - Do not lower CI thresholds
    - Do not reduce coverage requirements
    - Do not disable security checks
    - Do not weaken financial invariants
    - Do not hide baseline regressions
 
-5. **Test before pushing**
+6. **Test before pushing**
    - Run affected tests plus area regression
    - Run PostgreSQL 18 tests for persistence changes
    - Verify CI commands locally when possible
 
-6. **Push to the same PR**
+7. **Push to the same PR**
    - Same branch, same PR number
    - Update test evidence in PR body
    - Leave concise comment describing fixes
 
-7. **Stop after push**
+8. **Stop after push**
    - The supervisor will re-evaluate after CI completes
 
 ## Financial invariants (non-negotiable)

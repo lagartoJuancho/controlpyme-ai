@@ -29,6 +29,11 @@ on:
   pull_request_review:
     types: [submitted]
 
+  # Trigger on push to develop (post-merge wake-up)
+  push:
+    branches:
+      - develop
+
 permissions:
   contents: write
   pull-requests: write
@@ -62,11 +67,25 @@ jobs:
 
       - name: Evaluate autonomous continuation
         id: evaluate
+        continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          node scripts/delivery/evaluate-autonomous-continuation.mjs > evaluation.json
-
+          set +e  # Don't exit on error, we'll handle it
+          
+          # Try to evaluate using this PR's evaluator
+          node scripts/delivery/evaluate-autonomous-continuation.mjs > evaluation.json 2>evaluator-error.log
+          EVAL_EXIT_CODE=$?
+          
+          if [ $EVAL_EXIT_CODE -ne 0 ]; then
+            echo "ERROR: Evaluator failed with exit code $EVAL_EXIT_CODE"
+            cat evaluator-error.log
+            
+            # This is a DELIVERY_AUTOMATION_FAILURE - the evaluator itself is broken
+            # Signal for recovery workflow to take over
+            echo '{"action":"DELIVERY_AUTOMATION_FAILURE","reason":"Evaluator execution failed","context":{"exit_code":'$EVAL_EXIT_CODE',"pr":"'${{ github.event.pull_request.number }}'","error":"See evaluator-error.log"}}' > evaluation.json
+          fi
+          
           ACTION=$(jq -r '.action' evaluation.json)
           REASON=$(jq -r '.reason' evaluation.json)
           CONTEXT=$(jq -c '.context' evaluation.json)
@@ -76,7 +95,7 @@ jobs:
           echo "context=$CONTEXT" >> $GITHUB_OUTPUT
 
           # Determine if we should continue processing
-          if [[ "$ACTION" == "COMPLETE" ]]; then
+          if [[ "$ACTION" == "COMPLETE" ]] || [[ "$ACTION" == "DELIVERY_AUTOMATION_FAILURE" ]]; then
             echo "should_continue=false" >> $GITHUB_OUTPUT
           else
             echo "should_continue=true" >> $GITHUB_OUTPUT
@@ -85,6 +104,11 @@ jobs:
           echo "Evaluation result: $ACTION"
           echo "Reason: $REASON"
           echo "Context: $CONTEXT"
+          
+          # If evaluator failed, mark this step as failed so recovery can detect it
+          if [ "$ACTION" = "DELIVERY_AUTOMATION_FAILURE" ]; then
+            exit 1
+          fi
 
   execute:
     name: Execute Autonomous Action
@@ -132,6 +156,10 @@ jobs:
               echo "mode=request-review" >> $GITHUB_OUTPUT
               echo "target=$(echo $CONTEXT | jq -r '.pr')" >> $GITHUB_OUTPUT
               ;;
+            "PROMOTE_READY")
+              echo "mode=promote-ready" >> $GITHUB_OUTPUT
+              echo "target=$(echo $CONTEXT | jq -r '.pr')" >> $GITHUB_OUTPUT
+              ;;
             "MERGE_READY")
               echo "mode=merge" >> $GITHUB_OUTPUT
               echo "target=$(echo $CONTEXT | jq -r '.pr')" >> $GITHUB_OUTPUT
@@ -160,6 +188,48 @@ jobs:
           node scripts/delivery/run-supervised-cursor-loop.mjs \
             ${{ steps.mode.outputs.mode }} \
             ${{ steps.mode.outputs.target }}
+
+      - name: Promote draft to ready for review
+        if: steps.mode.outputs.mode == 'promote-ready'
+        id: promote
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ steps.mode.outputs.target }}
+        run: |
+          echo "Promoting PR #$PR_NUMBER from draft to ready for review"
+          gh pr ready $PR_NUMBER
+          echo "promoted=true" >> $GITHUB_OUTPUT
+
+          # Report success
+          node scripts/delivery/report-supervisor-result.mjs SUCCESS \
+            '{"pr": "'$PR_NUMBER'", "action": "PROMOTED_READY", "promoted": true}'
+
+      - name: Chain after promotion
+        if: steps.mode.outputs.mode == 'promote-ready' && steps.promote.outputs.promoted == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.DELIVERY_GITHUB_TOKEN }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "ERROR: DELIVERY_GITHUB_TOKEN not configured"
+            echo "github.token lacks workflow_dispatch permission"
+            echo "Configure DELIVERY_GITHUB_TOKEN secret with workflow permissions"
+            exit 1
+          fi
+
+          echo "Draft promoted to ready - immediately re-evaluating for independent review"
+
+          # Use PR head ref if available, otherwise current branch
+          TARGET_REF="${{ github.head_ref }}"
+          if [ -z "$TARGET_REF" ]; then
+            TARGET_REF=$(git branch --show-current)
+          fi
+
+          echo "Dispatching to ref: $TARGET_REF"
+
+          gh workflow run autonomous-delivery-continue.yml \
+            --ref "$TARGET_REF"
+
+          echo "Workflow dispatch completed successfully"
 
       - name: Request independent review
         if: steps.mode.outputs.mode == 'request-review'
@@ -226,6 +296,26 @@ jobs:
           node scripts/delivery/report-supervisor-result.mjs \
             MANUAL_INTERVENTION_REQUIRED \
             '{"reason": "'"$REASON"'", "context": '"$CONTEXT"'}'
+      
+      - name: Report automation failure
+        if: needs.evaluate.outputs.action == 'DELIVERY_AUTOMATION_FAILURE'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          if [ -n "$PR_NUMBER" ]; then
+            gh pr comment $PR_NUMBER --body "⚠️ **Delivery Automation Failure Detected**
+
+The supervisor evaluator failed to execute on this PR branch.
+
+This is a recoverable automation fault. The supervisor recovery workflow running from \`develop\` will detect this failure and attempt remediation using the known-good evaluator.
+
+If recovery fails after bounded attempts, manual intervention will be requested.
+
+**This is NOT a product/architecture/security blocker** - it's an automation system fault that the recovery system will handle autonomously."
+          fi
+          
+          echo "Automation failure reported - recovery workflow will take over"
 
   chain_continuation:
     name: Chain Next Continuation

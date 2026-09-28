@@ -255,6 +255,128 @@ describe("Autonomous Delivery Supervisor - Evaluator", () => {
     });
   });
 
+  describe("Draft promotion", () => {
+    it("should return PROMOTE_READY for draft with all checks green", () => {
+      const mockState = {
+        activePRs: [
+          {
+            number: 95,
+            branch: "feature/test-draft",
+            isDraft: true,
+            headSha: "abc1234567890",
+            checks: [
+              { name: "ci", status: "COMPLETED", conclusion: "SUCCESS" },
+              { name: "test", status: "COMPLETED", conclusion: "SUCCESS" },
+            ],
+            reviews: [],
+            mergeable: "MERGEABLE",
+          },
+        ],
+        readyIssues: [],
+      };
+
+      const decision = evaluateNextActionWithDraft(mockState);
+
+      expect(decision.action).toBe("PROMOTE_READY");
+      expect(decision.context.pr).toBe(95);
+    });
+
+    it("should return REMEDIATE_PR for draft with failing checks", () => {
+      const mockState = {
+        activePRs: [
+          {
+            number: 96,
+            branch: "feature/test-draft2",
+            isDraft: true,
+            checks: [
+              { name: "ci", conclusion: "FAILURE" },
+              { name: "test", conclusion: "SUCCESS" },
+            ],
+            reviews: [],
+          },
+        ],
+        readyIssues: [],
+      };
+
+      const decision = evaluateNextActionWithDraft(mockState);
+
+      expect(decision.action).toBe("REMEDIATE_PR");
+      expect(decision.context.pr).toBe(96);
+    });
+
+    it("should return AWAIT_CHECKS for draft with pending checks", () => {
+      const mockState = {
+        activePRs: [
+          {
+            number: 97,
+            branch: "feature/test-draft3",
+            isDraft: true,
+            checks: [
+              { name: "ci", status: "COMPLETED", conclusion: "SUCCESS" },
+              { name: "test", status: "IN_PROGRESS", conclusion: null },
+            ],
+            reviews: [],
+          },
+        ],
+        readyIssues: [],
+      };
+
+      const decision = evaluateNextActionWithDraft(mockState);
+
+      expect(decision.action).toBe("AWAIT_CHECKS");
+      expect(decision.context.pr).toBe(97);
+    });
+
+    it("should return REMEDIATE_PR for draft with merge conflicts", () => {
+      const mockState = {
+        activePRs: [
+          {
+            number: 98,
+            branch: "feature/test-draft4",
+            isDraft: true,
+            checks: [
+              { name: "ci", status: "COMPLETED", conclusion: "SUCCESS" },
+              { name: "test", status: "COMPLETED", conclusion: "SUCCESS" },
+            ],
+            reviews: [],
+            mergeable: "CONFLICTING",
+          },
+        ],
+        readyIssues: [],
+      };
+
+      const decision = evaluateNextActionWithDraft(mockState);
+
+      expect(decision.action).toBe("REMEDIATE_PR");
+      expect(decision.context.conflictState).toBe("CONFLICTING");
+    });
+
+    it("should NOT promote non-draft PRs", () => {
+      const mockState = {
+        activePRs: [
+          {
+            number: 99,
+            branch: "feature/test-nondraft",
+            isDraft: false,
+            headSha: "abc1234567890",
+            checks: [
+              { name: "ci", status: "COMPLETED", conclusion: "SUCCESS" },
+              { name: "test", status: "COMPLETED", conclusion: "SUCCESS" },
+            ],
+            reviews: [],
+            mergeable: "MERGEABLE",
+          },
+        ],
+        readyIssues: [],
+      };
+
+      const decision = evaluateNextActionWithDraft(mockState);
+
+      expect(decision.action).not.toBe("PROMOTE_READY");
+      expect(decision.action).toBe("AWAIT_REVIEW");
+    });
+  });
+
   describe("Happy path continuation", () => {
     it("should return MERGE_READY when PR approved and checks pass", () => {
       const mockState = {
@@ -465,4 +587,127 @@ function analyzeBlocker(pr: any) {
   }
 
   return analysis;
+}
+
+// Enhanced evaluator with draft promotion support
+function evaluateNextActionWithDraft(state: any) {
+  for (const pr of state.activePRs) {
+    // Check for merge conflicts FIRST
+    if (pr.mergeable === "CONFLICTING") {
+      const attempts = countRemediationAttempts(pr.number);
+      if (attempts >= 3) {
+        return {
+          action: "MANUAL_INTERVENTION_REQUIRED",
+          reason: `PR #${pr.number} has merge conflicts after ${attempts} attempts`,
+          context: { pr: pr.number, conflictState: "CONFLICTING", attempts },
+        };
+      }
+
+      return {
+        action: "REMEDIATE_PR",
+        reason: `PR #${pr.number} has merge conflicts`,
+        context: { pr: pr.number, branch: pr.branch, conflictState: "CONFLICTING", attempts },
+      };
+    }
+
+    const failingChecks = pr.checks.filter((c: any) => c.conclusion === "FAILURE");
+
+    if (failingChecks.length > 0) {
+      const attempts = countRemediationAttempts(pr.number);
+      if (attempts >= 3) {
+        return {
+          action: "MANUAL_INTERVENTION_REQUIRED",
+          reason: `PR #${pr.number} has failing checks after ${attempts} attempts`,
+          context: { pr: pr.number, attempts },
+        };
+      }
+
+      return {
+        action: "REMEDIATE_PR",
+        reason: `PR #${pr.number} has failing checks`,
+        context: { pr: pr.number, branch: pr.branch },
+      };
+    }
+
+    const changesRequested = pr.reviews.some((r: any) => r.state === "CHANGES_REQUESTED");
+    if (changesRequested) {
+      const attempts = countRemediationAttempts(pr.number);
+      if (attempts >= 3) {
+        return {
+          action: "MANUAL_INTERVENTION_REQUIRED",
+          reason: `PR #${pr.number} has changes requested after ${attempts} attempts`,
+          context: { pr: pr.number, attempts },
+        };
+      }
+
+      return {
+        action: "REMEDIATE_PR",
+        reason: `PR #${pr.number} has requested changes`,
+        context: { pr: pr.number, branch: pr.branch },
+      };
+    }
+
+    const allChecksPassed =
+      pr.checks.length > 0 && pr.checks.every((c: any) => c.conclusion === "SUCCESS");
+    const pendingChecks = pr.checks.filter(
+      (c: any) => c.status === "IN_PROGRESS" || c.status === "QUEUED" || c.status === "PENDING",
+    );
+
+    // If checks are pending, wait
+    if (pendingChecks.length > 0) {
+      return {
+        action: "AWAIT_CHECKS",
+        reason: `PR #${pr.number} has checks running`,
+        context: { pr: pr.number },
+      };
+    }
+
+    // Draft promotion logic
+    if (pr.isDraft) {
+      if (
+        allChecksPassed &&
+        pendingChecks.length === 0 &&
+        pr.mergeable !== "CONFLICTING" &&
+        !changesRequested
+      ) {
+        return {
+          action: "PROMOTE_READY",
+          reason: `PR #${pr.number} is implementation-complete draft - promoting to ready`,
+          context: { pr: pr.number, branch: pr.branch, headSha: pr.headSha },
+        };
+      }
+    }
+
+    const approved = pr.reviews.some((r: any) => r.state === "APPROVED");
+
+    if (approved && allChecksPassed && pendingChecks.length === 0) {
+      return {
+        action: "MERGE_READY",
+        reason: `PR #${pr.number} approved and checks passed`,
+        context: { pr: pr.number },
+      };
+    }
+
+    if (!approved) {
+      return {
+        action: "AWAIT_REVIEW",
+        reason: `PR #${pr.number} awaiting review`,
+        context: { pr: pr.number },
+      };
+    }
+  }
+
+  if (state.readyIssues.length > 0) {
+    return {
+      action: "CONTINUE_NEXT_ISSUE",
+      reason: `Next ready issue available`,
+      context: { issue: state.readyIssues[0].number },
+    };
+  }
+
+  return {
+    action: "COMPLETE",
+    reason: "No work remaining",
+    context: {},
+  };
 }

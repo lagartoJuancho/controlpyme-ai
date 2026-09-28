@@ -20,7 +20,7 @@ const MAX_REMEDIATION_ATTEMPTS = 3;
 
 /**
  * @typedef {Object} ContinuationDecision
- * @property {'CONTINUE_NEXT_ISSUE' | 'REMEDIATE_PR' | 'AWAIT_CHECKS' | 'AWAIT_REVIEW' | 'MERGE_READY' | 'MANUAL_INTERVENTION_REQUIRED' | 'COMPLETE'} action
+ * @property {'CONTINUE_NEXT_ISSUE' | 'REMEDIATE_PR' | 'AWAIT_CHECKS' | 'AWAIT_REVIEW' | 'PROMOTE_READY' | 'MERGE_READY' | 'MANUAL_INTERVENTION_REQUIRED' | 'COMPLETE'} action
  * @property {string} reason
  * @property {Object} context
  */
@@ -193,6 +193,33 @@ async function inspectCanonicalState() {
 function evaluateNextAction(state) {
   // Priority 1: Handle active PRs
   for (const pr of state.activePRs) {
+    // Check if PR has merge conflicts (must be resolved before any other evaluation)
+    if (pr.mergeable === "CONFLICTING") {
+      const attempts = countRemediationAttempts(pr.number);
+      if (attempts >= MAX_REMEDIATION_ATTEMPTS) {
+        return {
+          action: "MANUAL_INTERVENTION_REQUIRED",
+          reason: `PR #${pr.number} has persistent merge conflicts after ${attempts} remediation attempts`,
+          context: {
+            pr: pr.number,
+            conflictState: "CONFLICTING",
+            attempts,
+          },
+        };
+      }
+
+      return {
+        action: "REMEDIATE_PR",
+        reason: `PR #${pr.number} has merge conflicts with ${CANONICAL_BRANCH}`,
+        context: {
+          pr: pr.number,
+          branch: pr.branch,
+          conflictState: "CONFLICTING",
+          attempts,
+        },
+      };
+    }
+
     // Check if PR has failing checks
     const failingChecks = pr.checks.filter(
       (c) =>
@@ -255,16 +282,63 @@ function evaluateNextAction(state) {
       };
     }
 
-    // Check if PR has exact-HEAD approval (reject stale reviews)
-    const exactHeadApproval = pr.reviews.some(
-      (r) => r.state === "APPROVED" && r.commit_id === pr.headSha,
-    );
+    // Classify check status
     const allChecksPassed =
       pr.checks.length > 0 &&
       pr.checks.every(
         (c) =>
           c.conclusion === "SUCCESS" || c.conclusion === "SKIPPED" || c.conclusion === "NEUTRAL",
       );
+
+    // If checks are pending, schedule re-evaluation (non-terminal state)
+    // NEVER return COMPLETE for "waiting" - COMPLETE means delivery scope is done
+    if (pendingChecks.length > 0) {
+      return {
+        action: "AWAIT_CHECKS",
+        reason: `PR #${pr.number} has ${pendingChecks.length} checks still running - will re-evaluate when complete`,
+        context: {
+          pr: pr.number,
+          branch: pr.branch,
+          pendingChecks: pendingChecks.map((c) => c.name),
+        },
+      };
+    }
+
+    // Draft promotion: implementation-complete CPY_AUTOREVIEW drafts become ready for review
+    if (pr.isDraft) {
+      // If implementation is complete (all checks green, no pending, no conflicts, no changes requested)
+      // then promote to ready for review
+      if (
+        allChecksPassed &&
+        pendingChecks.length === 0 &&
+        pr.mergeable !== "CONFLICTING" &&
+        !changesRequested
+      ) {
+        return {
+          action: "PROMOTE_READY",
+          reason: `PR #${pr.number} is an implementation-complete CPY_AUTOREVIEW draft - promoting to ready for review`,
+          context: {
+            pr: pr.number,
+            branch: pr.branch,
+            url: pr.url,
+            headSha: pr.headSha,
+          },
+        };
+      }
+
+      // Draft with incomplete work should continue implementation
+      // (This will trigger REMEDIATE_PR if there are actual issues, or AWAIT_CHECKS if checks are pending)
+      // For now, if we reach here with a draft, it means implementation may still be in progress
+      // Do not promote incomplete drafts
+      console.log(
+        `PR #${pr.number} is draft but not ready for promotion - continuing implementation`,
+      );
+    }
+
+    // Check if PR has exact-HEAD approval (reject stale reviews)
+    const exactHeadApproval = pr.reviews.some(
+      (r) => r.state === "APPROVED" && r.commit_id === pr.headSha,
+    );
 
     if (
       exactHeadApproval &&
@@ -279,20 +353,6 @@ function evaluateNextAction(state) {
           pr: pr.number,
           branch: pr.branch,
           url: pr.url,
-        },
-      };
-    }
-
-    // If checks are pending, schedule re-evaluation (non-terminal state)
-    // NEVER return COMPLETE for "waiting" - COMPLETE means delivery scope is done
-    if (pendingChecks.length > 0) {
-      return {
-        action: "AWAIT_CHECKS",
-        reason: `PR #${pr.number} has ${pendingChecks.length} checks still running - will re-evaluate when complete`,
-        context: {
-          pr: pr.number,
-          branch: pr.branch,
-          pendingChecks: pendingChecks.map((c) => c.name),
         },
       };
     }

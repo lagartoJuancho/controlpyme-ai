@@ -1,0 +1,210 @@
+name: Supervisor Recovery
+
+# Runs from develop (known-good) to detect and recover failed supervisor runs on PRs
+# This provides fail-safe recovery when a PR's supervisor code is broken
+
+on:
+  schedule:
+    # Check for stuck/failed PRs every hour
+    - cron: '*/60 * * * *'
+  
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: 'PR number to recover (optional - will scan all if empty)'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+  checks: read
+  actions: read
+
+env:
+  CANONICAL_BRANCH: develop
+
+jobs:
+  detect_failures:
+    name: Detect Failed Supervisor Runs
+    runs-on: ubuntu-latest
+    outputs:
+      failed_prs: ${{ steps.scan.outputs.failed_prs }}
+      should_recover: ${{ steps.scan.outputs.should_recover }}
+    
+    steps:
+      - name: Checkout develop (known-good)
+        uses: actions/checkout@v4
+        with:
+          ref: develop
+          fetch-depth: 0
+      
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      
+      - name: Scan for failed supervisor runs
+        id: scan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_PR: ${{ inputs.pr_number }}
+        run: |
+          echo "Scanning for CPY_AUTOREVIEW PRs with failed supervisor runs..."
+          
+          # Get all open CPY_AUTOREVIEW PRs
+          if [ -n "$TARGET_PR" ]; then
+            PRS="$TARGET_PR"
+          else
+            PRS=$(gh pr list --json number,body --jq '.[] | select(.body | contains("CPY_AUTOREVIEW: ENABLED")) | .number' | tr '\n' ' ')
+          fi
+          
+          FAILED_PRS=""
+          
+          for pr in $PRS; do
+            echo "Checking PR #$pr..."
+            
+            # Get the PR's head ref
+            HEAD_REF=$(gh pr view $pr --json headRefName --jq '.headRefName')
+            HEAD_SHA=$(gh pr view $pr --json headRefOid --jq '.headRefOid')
+            
+            # Check if the most recent "Autonomous Delivery Continue" run for this PR failed
+            WORKFLOW_RUNS=$(gh run list \
+              --workflow=autonomous-delivery-continue.yml \
+              --branch="$HEAD_REF" \
+              --json databaseId,conclusion,headSha \
+              --limit 5)
+            
+            # Find runs for the current HEAD
+            LATEST_RUN=$(echo "$WORKFLOW_RUNS" | jq --arg sha "$HEAD_SHA" \
+              'map(select(.headSha == $sha)) | .[0]')
+            
+            if [ "$LATEST_RUN" != "null" ] && [ -n "$LATEST_RUN" ]; then
+              CONCLUSION=$(echo "$LATEST_RUN" | jq -r '.conclusion')
+              RUN_ID=$(echo "$LATEST_RUN" | jq -r '.databaseId')
+              
+              if [ "$CONCLUSION" = "failure" ]; then
+                echo "PR #$pr has failed supervisor run $RUN_ID at HEAD $HEAD_SHA"
+                FAILED_PRS="$FAILED_PRS$pr "
+                
+                # Comment on the PR about the failure
+                gh pr comment $pr --body "⚠️ **Supervisor Recovery Detected Failure**
+
+The autonomous delivery supervisor failed on this PR at commit \`${HEAD_SHA:0:7}\`.
+
+Recovery workflow is attempting to remediate using known-good supervisor from \`develop\`.
+
+Run: https://github.com/${{ github.repository }}/actions/runs/$RUN_ID"
+              fi
+            fi
+          done
+          
+          if [ -n "$FAILED_PRS" ]; then
+            echo "failed_prs=$FAILED_PRS" >> $GITHUB_OUTPUT
+            echo "should_recover=true" >> $GITHUB_OUTPUT
+            echo "Found failed PRs: $FAILED_PRS"
+          else
+            echo "should_recover=false" >> $GITHUB_OUTPUT
+            echo "No failed supervisor runs found"
+          fi
+  
+  recover:
+    name: Recover Failed PR
+    needs: detect_failures
+    if: needs.detect_failures.outputs.should_recover == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        pr: ${{ fromJson(format('[{0}]', needs.detect_failures.outputs.failed_prs)) }}
+      max-parallel: 1
+    
+    steps:
+      - name: Checkout develop (known-good)
+        uses: actions/checkout@v4
+        with:
+          ref: develop
+          fetch-depth: 0
+      
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      
+      - name: Configure Git
+        run: |
+          git config --global user.name "ControlPyme Supervisor Recovery"
+          git config --global user.email "supervisor-recovery@controlpyme.ai"
+      
+      - name: Evaluate failed PR using known-good evaluator
+        id: evaluate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ matrix.pr }}
+        run: |
+          echo "Evaluating PR #$PR_NUMBER using known-good evaluator from develop..."
+          
+          # Use the known-good evaluator from develop to evaluate the PR's state
+          # This bypasses any broken evaluator code on the PR branch
+          node scripts/delivery/evaluate-autonomous-continuation.mjs > evaluation.json
+          
+          ACTION=$(jq -r '.action' evaluation.json)
+          REASON=$(jq -r '.reason' evaluation.json)
+          CONTEXT=$(jq -c '.context' evaluation.json)
+          
+          echo "action=$ACTION" >> $GITHUB_OUTPUT
+          echo "reason=$REASON" >> $GITHUB_OUTPUT
+          echo "context=$CONTEXT" >> $GITHUB_OUTPUT
+          
+          echo "Evaluation result: $ACTION"
+          echo "Reason: $REASON"
+      
+      - name: Trigger recovery remediation
+        if: steps.evaluate.outputs.action == 'REMEDIATE_PR'
+        env:
+          GH_TOKEN: ${{ secrets.DELIVERY_GITHUB_TOKEN }}
+          PR_NUMBER: ${{ matrix.pr }}
+          CONTEXT: ${{ steps.evaluate.outputs.context }}
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "ERROR: DELIVERY_GITHUB_TOKEN not configured"
+            exit 1
+          fi
+          
+          PR_BRANCH=$(echo $CONTEXT | jq -r '.branch')
+          
+          echo "Triggering recovery remediation for PR #$PR_NUMBER on branch $PR_BRANCH"
+          
+          gh pr comment $PR_NUMBER --body "🔧 **Supervisor Recovery Initiated**
+
+The recovery workflow from \`develop\` has detected this PR needs remediation.
+
+Action: REMEDIATE_PR
+Reason: ${{ steps.evaluate.outputs.reason }}
+
+A new supervisor run will be triggered using the known-good workflow."
+          
+          # Trigger the workflow using develop's version, but target the PR's branch
+          gh workflow run autonomous-delivery-continue.yml \
+            --ref develop \
+            -f force_action=remediate \
+            -f target=$PR_NUMBER
+          
+          echo "Recovery workflow triggered successfully"
+      
+      - name: Report unrecoverable failure
+        if: steps.evaluate.outputs.action == 'MANUAL_INTERVENTION_REQUIRED'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ matrix.pr }}
+        run: |
+          gh pr comment $PR_NUMBER --body "🚨 **Manual Intervention Required**
+
+The supervisor recovery workflow has determined this PR requires manual intervention.
+
+Reason: ${{ steps.evaluate.outputs.reason }}
+
+@lagartoJuancho Please review."
+          
+          # Add label
+          gh pr edit $PR_NUMBER --add-label "needs:manual-intervention"
