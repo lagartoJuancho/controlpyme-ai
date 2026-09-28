@@ -173,13 +173,22 @@ jobs:
       - name: Chain after automated review
         if: steps.mode.outputs.mode == 'request-review' && steps.review.outputs.review_posted == 'true'
         env:
-          GH_TOKEN: ${{ secrets.DELIVERY_GITHUB_TOKEN || github.token }}
+          GH_TOKEN: ${{ secrets.DELIVERY_GITHUB_TOKEN }}
         run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "ERROR: DELIVERY_GITHUB_TOKEN not configured"
+            echo "github.token lacks workflow_dispatch permission"
+            echo "Configure DELIVERY_GITHUB_TOKEN secret with workflow permissions"
+            exit 1
+          fi
+          
           echo "Automated review posted - immediately re-evaluating delivery state"
           echo "This prevents deadlock when github-actions posts review (no webhook event)"
-          echo "Using token for workflow dispatch: $([ -n '${{ secrets.DELIVERY_GITHUB_TOKEN }}' ] && echo 'DELIVERY_GITHUB_TOKEN' || echo 'github.token')"
+          echo "Using DELIVERY_GITHUB_TOKEN for workflow dispatch"
+          
           gh workflow run autonomous-delivery-continue.yml \
             --ref ${{ env.CANONICAL_BRANCH }}
+          
           echo "Workflow dispatch completed successfully"
 
       - name: Merge PR
