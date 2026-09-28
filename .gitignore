@@ -76,6 +76,7 @@ logs/
 Thumbs.db
 
 # Local data and generated files
+.delivery-v2/
 tmp/
 temp/
 uploads/
