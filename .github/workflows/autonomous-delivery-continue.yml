@@ -203,39 +203,6 @@ jobs:
 
           echo "Workflow dispatch completed successfully"
 
-      - name: Schedule re-evaluation for pending checks
-        if: steps.mode.outputs.mode == 'wait-checks'
-        env:
-          GH_TOKEN: ${{ secrets.DELIVERY_GITHUB_TOKEN }}
-          PR_NUMBER: ${{ steps.mode.outputs.target }}
-          PENDING_CHECKS: ${{ needs.evaluate.outputs.context }}
-        run: |
-          if [ -z "$GH_TOKEN" ]; then
-            echo "ERROR: DELIVERY_GITHUB_TOKEN not configured"
-            echo "Cannot schedule re-evaluation for pending checks"
-            exit 1
-          fi
-
-          echo "PR #$PR_NUMBER has pending checks - scheduling bounded re-evaluation"
-          echo "Pending checks: $(echo $PENDING_CHECKS | jq -r '.pendingChecks[]' | tr '\n' ', ')"
-
-          # Use PR head ref if available, otherwise current branch
-          TARGET_REF="${{ github.head_ref }}"
-          if [ -z "$TARGET_REF" ]; then
-            TARGET_REF=$(git branch --show-current)
-          fi
-
-          echo "Will re-evaluate on ref: $TARGET_REF after brief delay"
-
-          # Sleep briefly to avoid tight loop, then dispatch re-evaluation
-          # Check suite completion will also trigger, providing redundancy
-          sleep 30
-
-          gh workflow run autonomous-delivery-continue.yml \
-            --ref "$TARGET_REF"
-
-          echo "Re-evaluation scheduled successfully"
-
       - name: Merge PR
         if: steps.mode.outputs.mode == 'merge'
         env:
@@ -278,21 +245,51 @@ jobs:
         env:
           ACTION: ${{ needs.evaluate.outputs.action }}
         run: |
-          # Chain if we merged, remediated, or implemented successfully
-          # Do NOT chain on AWAIT_REVIEW - wait for review event to re-trigger
-          if [[ "$ACTION" == "MERGE_READY" ]] || [[ "$ACTION" == "REMEDIATE_PR" ]] || [[ "$ACTION" == "CONTINUE_NEXT_ISSUE" ]]; then
-            echo "should_chain=true" >> $GITHUB_OUTPUT
-          else
-            echo "should_chain=false" >> $GITHUB_OUTPUT
-          fi
+          # Chain for all non-terminal actions
+          # Terminal: COMPLETE (true scope done), MANUAL_INTERVENTION_REQUIRED (genuine blocker)
+          # Non-terminal: all others require continued execution
+          case "$ACTION" in
+            "COMPLETE"|"MANUAL_INTERVENTION_REQUIRED")
+              echo "Terminal action: $ACTION"
+              echo "should_chain=false" >> $GITHUB_OUTPUT
+              ;;
+            "AWAIT_CHECKS")
+              echo "Non-terminal: $ACTION (pending gates, will re-evaluate)"
+              echo "should_chain=true" >> $GITHUB_OUTPUT
+              echo "delay_seconds=30" >> $GITHUB_OUTPUT
+              ;;
+            *)
+              echo "Non-terminal: $ACTION (continuing delivery)"
+              echo "should_chain=true" >> $GITHUB_OUTPUT
+              echo "delay_seconds=0" >> $GITHUB_OUTPUT
+              ;;
+          esac
 
       - name: Trigger next continuation
         if: steps.check.outputs.should_chain == 'true'
         env:
           GH_TOKEN: ${{ secrets.DELIVERY_GITHUB_TOKEN }}
         run: |
-          echo "Triggering next autonomous continuation cycle via DELIVERY_GITHUB_TOKEN..."
-          gh workflow run autonomous-delivery-continue.yml \
-            --ref ${{ env.CANONICAL_BRANCH }}
+          if [ -z "$GH_TOKEN" ]; then
+            echo "ERROR: DELIVERY_GITHUB_TOKEN not configured"
+            echo "Cannot chain autonomous continuation"
+            exit 1
+          fi
 
-          echo "Next cycle dispatched"
+          DELAY="${{ steps.check.outputs.delay_seconds }}"
+          if [ "$DELAY" -gt 0 ]; then
+            echo "Delaying $DELAY seconds before chaining (avoiding tight loop)..."
+            sleep "$DELAY"
+          fi
+
+          # Use PR head ref if available, otherwise canonical branch
+          TARGET_REF="${{ github.head_ref }}"
+          if [ -z "$TARGET_REF" ]; then
+            TARGET_REF="${{ env.CANONICAL_BRANCH }}"
+          fi
+
+          echo "Triggering next autonomous continuation via DELIVERY_GITHUB_TOKEN on ref: $TARGET_REF"
+          gh workflow run autonomous-delivery-continue.yml \
+            --ref "$TARGET_REF"
+
+          echo "Next cycle dispatched successfully"
