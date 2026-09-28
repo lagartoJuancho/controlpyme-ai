@@ -55,10 +55,10 @@ describe("persistence harness foundation", () => {
     expect(read("scripts/persistence-harness.mjs")).toContain("concurrency.integration.test.ts");
   });
 
-  it("wires CI and root scripts to a non-empty PostgreSQL harness gate", () => {
+  it("keeps the PostgreSQL harness script out of the cheap PR workflow", () => {
     const root = JSON.parse(read("package.json")) as { scripts?: Record<string, string> };
     expect(root.scripts?.["persistence:harness"]).toContain("persistence-harness.mjs");
-    expect(read(".github/workflows/ci.yml")).toContain("persistence:harness");
+    expect(read(".github/workflows/ci.yml")).not.toContain("persistence:harness");
     expect(read("quality/pr-gates.yml")).toMatch(
       /when_persistence_harness_exists:[\s\S]*status:\s*active/,
     );
