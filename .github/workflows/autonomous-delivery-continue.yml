@@ -17,17 +17,6 @@ on:
         required: false
         type: string
 
-  # Trigger on PR events for CPY_AUTOREVIEW PRs
-  pull_request:
-    types: [opened, synchronize, ready_for_review]
-
-  # Trigger when CI checks complete
-  check_suite:
-    types: [completed]
-
-  # Trigger on PR reviews
-  pull_request_review:
-    types: [submitted]
 
 permissions:
   contents: write
