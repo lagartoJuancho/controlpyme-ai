@@ -1888,3 +1888,23 @@ requirements:
       smoke PASS, Option-D teardown, convergence NO_CHANGES). Full BASE-13 RC gate still depends
       on later browser/golden/RLS/migration/performance/integrity/backup and related gates.
       Not COVERED.
+
+  - id: D-DELIVERY-101
+    source: CPY-BASE-14
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-002]
+    vertical_slices: []
+    implementation:
+      modules: [platform]
+      issue: "#101"
+    verification:
+      - type: unit-test
+        ref: tests/delivery-v2/worker-loop.test.ts
+      - type: unit-test
+        ref: tests/delivery-v2/worker-delivery-complete.test.ts
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      Unit tests cover publish, exact-SHA review checkout, evidence-based final gates, the GitHub
+      squash merge SHA, and the DONE/NEXT_READY checkpoint lifecycle. Not COVERED: there is no live
+      GitHub merge evidence yet. Documentation is not test evidence.

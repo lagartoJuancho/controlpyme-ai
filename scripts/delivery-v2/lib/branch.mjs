@@ -186,11 +186,48 @@ const READ_ONLY_GIT = new Set([
   "rev-parse -q --verify MERGE_HEAD",
   "rev-parse -q --verify REBASE_HEAD",
   "rev-parse --verify origin/develop",
+  "rev-parse --verify HEAD",
   "fetch origin",
   "branch --list --format=%(refname:short)",
   "ls-remote --heads origin",
   "diff --name-only origin/develop",
+  "diff --name-only --cached",
 ]);
+
+function reviewWorktreePath(value) {
+  return (
+    typeof value === "string" &&
+    value.startsWith("/") &&
+    value.includes("delivery-v2-review-") &&
+    !value.includes("..") &&
+    !value.includes("\0")
+  );
+}
+
+function isExactShaWorktreeAdd(args) {
+  return (
+    args.length === 5 &&
+    args[0] === "worktree" &&
+    args[1] === "add" &&
+    args[2] === "--detach" &&
+    reviewWorktreePath(args[3]) &&
+    /^[0-9a-f]{7,40}$/i.test(args[4])
+  );
+}
+
+function isExactShaWorktreeRemove(args) {
+  return (
+    args.length === 4 &&
+    args[0] === "worktree" &&
+    args[1] === "remove" &&
+    args[2] === "--force" &&
+    reviewWorktreePath(args[3])
+  );
+}
+
+function pushableBranch(value) {
+  return safeBranch(value) && value !== "HEAD";
+}
 
 function safeBranch(value) {
   return (
@@ -202,8 +239,19 @@ function safeBranch(value) {
   );
 }
 
+function safePath(value) {
+  return (
+    typeof value === "string" &&
+    value.length > 0 &&
+    !value.startsWith("-") &&
+    !value.includes("\0") &&
+    !value.includes("..")
+  );
+}
+
 function allowedRef(value) {
-  if (value === "origin/develop") return true;
+  if (value === "origin/develop" || value === "HEAD" || value === "develop") return true;
+  if (typeof value === "string" && /^[0-9a-f]{7,40}$/i.test(value)) return true;
   if (typeof value === "string" && value.startsWith("origin/")) return safeBranch(value.slice(7));
   return safeBranch(value);
 }
@@ -213,6 +261,7 @@ export function assertGitArgsAllowed(args) {
     throw new Error("refusing empty git command");
   }
   const joined = args.join(" ");
+  if (isExactShaWorktreeAdd(args) || isExactShaWorktreeRemove(args)) return args;
   if (
     args.length === 3 &&
     args[0] === "merge" &&
@@ -226,12 +275,38 @@ export function assertGitArgsAllowed(args) {
     args.includes("-B") ||
     args.includes("-C") ||
     args.includes("--force") ||
-    args.includes("push") ||
-    args.includes("merge") ||
+    args.includes("-f") ||
+    args.includes("--force-with-lease") ||
     args.includes("reset") ||
     args.includes("clean")
   ) {
     throw new Error(`refusing destructive git arguments: ${joined}`);
+  }
+  if (args[0] === "push") {
+    // Never force-push. Allow: push -u origin <branch> OR push origin <branch>
+    const forceFlags = args.some(
+      (arg) => arg === "--force" || arg === "-f" || arg === "--force-with-lease",
+    );
+    if (forceFlags) throw new Error(`refusing force push: ${joined}`);
+    if (args.length === 4 && args[1] === "-u" && args[2] === "origin" && pushableBranch(args[3])) {
+      return args;
+    }
+    if (args.length === 3 && args[1] === "origin" && pushableBranch(args[2])) {
+      return args;
+    }
+    throw new Error(`refusing git push arguments: ${joined}`);
+  }
+  if (args[0] === "add") {
+    if (args[1] !== "--" || args.length < 3 || !args.slice(2).every(safePath)) {
+      throw new Error(`refusing git add arguments: ${joined}`);
+    }
+    return args;
+  }
+  if (args[0] === "commit") {
+    if (!(args.length === 3 && args[1] === "-m" && typeof args[2] === "string" && args[2])) {
+      throw new Error(`refusing git commit arguments: ${joined}`);
+    }
+    return args;
   }
   if (args[0] === "merge-base" && args[1] === "--is-ancestor" && args.length === 4) {
     if (allowedRef(args[2]) && allowedRef(args[3])) return args;
@@ -246,6 +321,7 @@ export function assertGitArgsAllowed(args) {
   }
   if (READ_ONLY_GIT.has(joined)) return args;
   if (args[0] === "checkout") {
+    if (args.length === 2 && args[1] === "develop") return args;
     const start = args[4];
     const expected =
       args[1] === "--no-track" &&
@@ -258,10 +334,13 @@ export function assertGitArgsAllowed(args) {
     return args;
   }
   if (args[0] === "switch") {
-    if (!(args.length === 3 && args[1] === "--" && safeBranch(args[2]))) {
-      throw new Error(`refusing git switch arguments: ${joined}`);
+    if (args.length === 3 && args[1] === "--" && (safeBranch(args[2]) || args[2] === "develop")) {
+      return args;
     }
-    return args;
+    throw new Error(`refusing git switch arguments: ${joined}`);
+  }
+  if (args.includes("merge") && !(args[0] === "merge" && args[1] === "--ff-only")) {
+    throw new Error(`refusing destructive git arguments: ${joined}`);
   }
   throw new Error(`refusing git command: ${joined}`);
 }

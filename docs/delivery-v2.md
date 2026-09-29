@@ -1,8 +1,8 @@
 # Delivery v2 — local pilot
 
-Issue: #96
+Issues: #96 (local implement/verify), #101 (publish through merge)
 
-The v0.1 pilot runs on the owner's local machine. GitHub Actions is verification only; Cursor is never executed from Actions.
+The v0.1 pilot runs on the owner's local machine. GitHub Actions is verification only; Cursor is never executed from Actions and the worker never runs `gh workflow run`.
 
 ## Host preflight
 
@@ -13,14 +13,6 @@ pnpm delivery:preflight
 Requires Git, authenticated GitHub CLI, Node 24, pnpm 11, Docker + Compose with a reachable daemon, and the Cursor Agent CLI (`agent`).
 
 Preflight also checks that `agent status` shows a login, or that `CURSOR_API_KEY` is set, and that `agent --help` advertises `--trust` as trusting the current workspace without prompting. The current directory must be the git repository root. Preflight does not implement an issue. If any of those checks fail, it exits non-zero and the worker does not start.
-
-Check the CLI with:
-
-```bash
-agent --version
-```
-
-Authenticate with `agent login` or `CURSOR_API_KEY` in the environment. Do not store tokens in the repository. The worker does not install the CLI.
 
 ## Local verification contract
 
@@ -36,11 +28,9 @@ For persistence-sensitive changes (database, migrations, tenancy/RLS, money, ide
 pnpm verify:local:persistence
 ```
 
-The base command delegates to the repository's existing `pnpm check`; the persistence variant additionally runs the PostgreSQL 18 persistence harness.
-
 The delivery worker must call these stable commands instead of duplicating their internal steps.
 
-## Local worker v0.1
+## Local worker
 
 ```bash
 pnpm delivery:worker --issue <number>
@@ -58,59 +48,65 @@ The worker runs on the Product Owner machine:
 4. create `issue/<number>-<slug>` from current `origin/develop`, or reuse an existing issue branch only when it already contains `origin/develop`
 5. run local `agent -p <prompt> --output-format text --trust --workspace <repository-root>`
 6. run `pnpm verify:local`, or `pnpm verify:local:persistence` when required
+7. continue past `LOCAL_READY` through publish, CI observation, independent review, final gates, squash merge, and next Ready selection
 
-The worker spawns `agent` with an argument array. The issue text is one prompt argument, not a shell command. `--workspace` is the repository root the worker validated as its cwd, never a path taken from the issue or the model. `--trust` means only what the installed CLI documents: trust the current workspace without prompting. The worker does not pass `--force`, `-f`, or `--yolo`. Git push, pull-request creation, and merge stay outside the agent.
+The worker spawns `agent` with an argument array. The issue text is one prompt argument, not a shell command. Git push, pull-request creation, and squash merge are performed by the worker outside the agent. The agent prompts still forbid push/merge/workflow dispatch.
 
-An existing issue branch that is behind `origin/develop` and has no unique commits is fast-forwarded with `git merge --ff-only origin/develop`. A diverged branch, including one with an open pull request, stops the worker before `agent` starts. The stop reason names the branch and any open pull request so the prior work can be reconciled. The worker does not resolve merge conflicts.
+### State machine (after #101)
 
-### Ready issue
+`IMPLEMENTING` → `LOCAL_VERIFY` → `LOCAL_READY` → `PUBLISHING` → `WAIT_CI` → `REVIEW` → `FINAL_GATES` → `MERGING` → `DONE` → `NEXT_READY`
 
-Status is the canonical project field on project `3`, value `Ready`. Epics (`type:epic`), closed issues, `needs:*` labels, blocked labels, and open GitHub `blocked_by` links are rejected. Priority is used only when every candidate has a unique best `P0`–`P3`. Otherwise the worker stops and lists the candidates. It does not infer priority or dependencies from issue prose.
+- **PUBLISHING**: commit only allowed paths, non-force push, open or reuse one PR against `develop`.
+- **WAIT_CI**: poll `gh pr checks` for the exact `publishedHeadSha` only; never dispatch workflows.
+- **REVIEW**: separate reviewer context on a detached worktree of `publishedHeadSha`, not the mutable main worktree.
+- **FINAL_GATES**: a gate is satisfied only with recorded success for that SHA. Expensive/`needs:*` gates fail closed.
+- **MERGING**: squash merge with `--match-head-commit`. `mergeSha` is GitHub's merge commit, not the PR head.
+- **DONE**: leave the completed checkpoint in place. Fast-forward `develop` and record the next Ready issue.
+- **NEXT_READY**: terminal observation of that cycle. The next cycle archives `issue-<n>-done.json` once, then starts with zero counters.
 
-`--issue <number>` is the pilot mode. The issue must still exist and be implementable.
+Restart is idempotent for `PUBLISHING`, `WAIT_CI`, `REVIEW`, `MERGING`, `DONE`, and `NEXT_READY`.
 
-### Persistence
+### CI and review outcomes
 
-`--with-persistence` forces `pnpm verify:local:persistence`.
+- CI pending → sleep (`pollIntervalMs`, min 30s) and poll; no push/rerun
+- CI success (exact SHA) → proceed to review
+- CI code failure → remediation loop (`LOCAL_VERIFY` path)
+- CI infrastructure/billing → `BLOCKED`
+- Review `APPROVE` → final gates → merge
+- Review `CHANGES_REQUIRED` → remediation loop
+- Review `HUMAN_REQUIRED` → `BLOCKED`
+- New HEAD after publish → invalidates review; re-publish/re-review
 
-Without the flag, persistence verification runs only for a deterministic signal:
+Trivial Prettier-only verify failures may run `pnpm format:write` once via mechanical fix before a long remediation agent session.
 
-- labels `risk:financial-integrity`, `risk:tenant-isolation`, `risk:migration`, `risk:concurrency`, `risk:data-loss`, `gate:rls`, `gate:concurrency`
-- diff paths under `packages/persistence/`, `migrations/`, `*.sql`, or shared-kernel money/rate sources
+### Budgets and limits
 
-An uncertain issue should pass `--with-persistence`. An extra check is preferred to a missing one.
+- Remediations: 3 — `DELIVERY_MAX_REMEDIATIONS` / `--max-remediations`
+- Pushes: 3 — `DELIVERY_MAX_PUSHES` / `--max-pushes`
+- Cursor timeout: 30 min — `DELIVERY_CURSOR_TIMEOUT_MS` / `--cursor-timeout-ms`
+- Implementation attempts: 2 — `DELIVERY_MAX_IMPLEMENTATION_ATTEMPTS` / `--max-implementation-attempts`
+- CI poll interval: 30s (min) — `DELIVERY_POLL_INTERVAL_MS` / `--poll-interval-ms`
+- CI wait timeout: 60 min — `DELIVERY_CI_TIMEOUT_MS` / `--ci-timeout-ms`
 
-### Checkpoint
+Interrupted cursor restarts are capped. Infrastructure/configuration failures go straight to `BLOCKED` without consuming remediation attempts.
 
-Progress is stored in `.delivery-v2/checkpoint.json` (gitignored). It records the issue, branch, state, implementation attempts, remediation attempts, persistence mode, and timestamps. It must not contain secrets.
+### Checkpoint (version 2)
 
-On restart the worker loads the checkpoint and revalidates it against Git and GitHub before continuing. A corrupt checkpoint or a secret-like value stops the run.
+Progress is stored in `.delivery-v2/checkpoint.json` (gitignored). Version 2 adds publication/review/merge fields: `publishedHeadSha`, `localHeadSha`, `reviewedSha`, `prNumber`, `pushCount`, `ci`, `verification`, `reviewResult`, `reviewFindings`, `gates`, `mergeSha`, `nextIssueNumber`, `doneArchived`, and extended timestamps. Version 1 checkpoints load and normalize to version 2.
 
-An infrastructure or local-configuration `BLOCKED` checkpoint, including a legacy checkpoint whose failure text contains `Workspace Trust Required`, is copied to `.delivery-v2/history/<timestamp>-blocked.json` and the new operator run starts with fresh attempt counters. The previous diagnosis is not deleted. Any other `BLOCKED` checkpoint stays blocked until that file is removed.
+`BLOCKED` checkpoints (except archived infrastructure blocks) stay blocked until removed. A completed cycle stays observable as `DONE` or `NEXT_READY` until the next issue actually starts. That start archives `issue-<n>-done.json` once.
 
-### Limits
+### Branch rules
 
-- Remediation attempts default to 3 (`--max-remediations`, `DELIVERY_MAX_REMEDIATIONS`).
-- Cursor timeout defaults to 30 minutes (`--cursor-timeout-ms`, `DELIVERY_CURSOR_TIMEOUT_MS`).
-- Interrupted cursor restarts are capped. The worker does not loop forever.
+An existing issue branch that is behind `origin/develop` is fast-forwarded before the agent. A diverged branch stops before the agent unless resuming post-`LOCAL_READY` publication states on the checkpoint branch.
 
-Verification failures and implementation failures enter the local remediation loop. A cursor timeout is a separate class and also enters that loop. An infrastructure or configuration failure, such as `Workspace Trust Required`, goes straight to `BLOCKED` with the sanitized agent output and does not consume remediation attempts. Nothing is pushed.
+### What the worker does not do
 
-### `LOCAL_READY`
-
-`LOCAL_READY` means the implementation finished and the required local verification passed. The branch is still local. The worker exits successfully and does not push.
-
-### What v0.1 does not do
-
-- automatic pull requests
-- GitHub Actions changes, polling, waiting, chaining, or recovery
-- independent review
-- final gates
-- automatic merge
-- selecting the next issue after merge
-- webhooks, multi-worker, distributed scheduling, VPS, or cron
-- `git reset --hard`, `git clean`, or other destructive cleanup
+- `gh workflow run` or workflow dispatch
+- force push, `git reset --hard`, or `git clean`
+- remote expensive gates without a safe local executor
+- webhooks, multi-worker scheduling, or VPS/cron orchestration
 
 ## Push rule
 
-Do not push a known-red HEAD. A remote failure is remediation input, not a reason to keep development loops inside GitHub Actions. v0.1 does not push at all.
+Do not push a known-red HEAD. The worker pushes only after `LOCAL_READY` and local verification, without force, within the push budget.
