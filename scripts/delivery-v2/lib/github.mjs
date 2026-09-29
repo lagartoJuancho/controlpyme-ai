@@ -115,6 +115,13 @@ export function parseBlockedBy(payload) {
   return { ok: true, openBlockers };
 }
 
+export function pullRequestMergeability(pullRequest) {
+  const raw = pullRequest?.mergeable;
+  if (typeof raw === "string" && raw.toUpperCase() === "MERGEABLE") return { ok: true };
+  const shown = raw == null || raw === "" ? "missing" : String(raw);
+  return { ok: false, message: `pull request is not MERGEABLE (${shown})` };
+}
+
 export function blockedByApiPath(repo, number) {
   const { owner, name } = assertRepo(repo);
   assertIssueNumber(number);
@@ -382,9 +389,8 @@ export function createGithub({
           message: `PR head ${view.pullRequest.headRefOid} does not match reviewed SHA ${headSha}`,
         };
       }
-      if (String(view.pullRequest.mergeable || "").toUpperCase() === "CONFLICTING") {
-        return { ok: false, message: `PR #${prNumber} is not mergeable` };
-      }
+      const mergeable = pullRequestMergeability(view.pullRequest);
+      if (!mergeable.ok) return { ok: false, message: mergeable.message };
       const args = [
         "pr",
         "merge",

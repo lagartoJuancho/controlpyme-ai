@@ -62,18 +62,85 @@ export function buildPullRequestBody({ issue, branch, headSha }) {
   ].join("\n");
 }
 
+export function verificationMatchesHead(state) {
+  const evidence = state?.verification;
+  return Boolean(
+    evidence &&
+    evidence.ok === true &&
+    evidence.mode === state.persistenceMode &&
+    typeof evidence.sha === "string" &&
+    evidence.sha.length > 0 &&
+    evidence.sha === state.localHeadSha,
+  );
+}
+
 /**
- * Publish LOCAL_READY work: validate paths, commit if needed, push without force, ensure PR.
- * Idempotent for a given local HEAD / publishedHeadSha.
+ * Create the candidate commit when the tree is dirty. Does not push.
+ * A new commit invalidates verification evidence for any other SHA.
+ */
+export async function commitCandidateIfNeeded({ state, issue, deps }) {
+  const status = await deps.git.workingTreePaths();
+  if (!status.ok) {
+    return { ok: false, block: true, reason: status.message || "could not read working tree" };
+  }
+  if (status.paths.length === 0) {
+    const head = await deps.git.headSha();
+    if (!head.ok || !head.sha) {
+      return { ok: false, block: true, reason: head.message || "could not read HEAD" };
+    }
+    state.localHeadSha = head.sha;
+    return { ok: true, committed: false, headSha: head.sha };
+  }
+
+  const classified = classifyPublishPaths(status.paths);
+  if (classified.rejected.length > 0) {
+    return {
+      ok: false,
+      block: true,
+      reason: `unexpected publish paths: ${classified.rejected.join(", ")}`,
+    };
+  }
+  if (classified.accepted.length === 0) {
+    return { ok: false, block: true, reason: "working tree has only rejected paths" };
+  }
+  const committed = await deps.git.commitPaths({
+    paths: classified.accepted,
+    message: buildCommitMessage({ issueNumber: issue.number, title: issue.title }),
+  });
+  if (!committed.ok) {
+    return { ok: false, block: true, reason: committed.message || "commit failed" };
+  }
+  const after = await deps.git.headSha();
+  if (!after.ok || !after.sha) {
+    return { ok: false, block: true, reason: after.message || "HEAD missing after commit" };
+  }
+  state.localHeadSha = after.sha;
+  if (state.verification?.sha !== after.sha) state.verification = null;
+  return { ok: true, committed: true, headSha: after.sha };
+}
+
+/**
+ * Publish LOCAL_READY work: commit the candidate if needed, then push only the
+ * SHA that already has successful local verification. Idempotent for that SHA.
  */
 export async function publishLocalReady({ state, issue, deps, options }) {
   const maxPushes = options.maxPushes ?? 3;
 
-  const head = await deps.git.headSha();
-  if (!head.ok) return { ok: false, block: true, reason: head.message || "could not read HEAD" };
-  state.localHeadSha = head.sha;
+  const prepared = await commitCandidateIfNeeded({ state, issue, deps });
+  if (!prepared.ok) return prepared;
 
-  if (state.publishedHeadSha && state.prNumber && state.publishedHeadSha === head.sha) {
+  if (!verificationMatchesHead(state)) {
+    state.verification = null;
+    return {
+      ok: false,
+      verifyRequired: true,
+      block: false,
+      headSha: state.localHeadSha,
+      reason: `local verification evidence does not match candidate HEAD ${state.localHeadSha}`,
+    };
+  }
+
+  if (state.publishedHeadSha && state.prNumber && state.publishedHeadSha === state.localHeadSha) {
     const existing = await deps.github.listOpenPullRequestsForHead(state.branch);
     if (!existing.ok) {
       return { ok: false, block: true, reason: existing.message || "could not list PRs" };
@@ -81,37 +148,8 @@ export async function publishLocalReady({ state, issue, deps, options }) {
     const match = (existing.pullRequests || []).find((pr) => pr.number === state.prNumber);
     if (match || (existing.pullRequests || []).length === 1) {
       if (!match && existing.pullRequests[0]) state.prNumber = existing.pullRequests[0].number;
-      return { ok: true, reused: true, headSha: head.sha, prNumber: state.prNumber };
+      return { ok: true, reused: true, headSha: state.localHeadSha, prNumber: state.prNumber };
     }
-  }
-
-  const status = await deps.git.workingTreePaths();
-  if (!status.ok) {
-    return { ok: false, block: true, reason: status.message || "could not read working tree" };
-  }
-
-  if (status.paths.length > 0) {
-    const classified = classifyPublishPaths(status.paths);
-    if (classified.rejected.length > 0) {
-      return {
-        ok: false,
-        block: true,
-        reason: `unexpected publish paths: ${classified.rejected.join(", ")}`,
-      };
-    }
-    if (classified.accepted.length === 0) {
-      return { ok: false, block: true, reason: "working tree has only rejected paths" };
-    }
-    const committed = await deps.git.commitPaths({
-      paths: classified.accepted,
-      message: buildCommitMessage({ issueNumber: issue.number, title: issue.title }),
-    });
-    if (!committed.ok) {
-      return { ok: false, block: true, reason: committed.message || "commit failed" };
-    }
-    const after = await deps.git.headSha();
-    if (!after.ok) return { ok: false, block: true, reason: after.message || "HEAD missing" };
-    state.localHeadSha = after.sha;
   }
 
   const remote = await deps.git.remoteBranchHead(state.branch);

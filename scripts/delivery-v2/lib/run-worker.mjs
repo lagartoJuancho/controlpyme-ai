@@ -4,8 +4,9 @@ import { observePublishedCi } from "./ci.mjs";
 import { CHECKPOINT_VERSION, EXPECTED_REPO, MAX_INFLIGHT_RESTARTS } from "./constants.mjs";
 import { evaluateFinalGates } from "./gates.mjs";
 import { assessWorkingTree } from "./git.mjs";
+import { pullRequestMergeability } from "./github.mjs";
 import { tryMechanicalFix } from "./mechanical-fix.mjs";
-import { publishLocalReady } from "./publish.mjs";
+import { commitCandidateIfNeeded, publishLocalReady } from "./publish.mjs";
 import { resolvePersistenceMode } from "./persistence-mode.mjs";
 import { buildImplementPrompt, buildRemediationPrompt } from "./prompt.mjs";
 import { runIndependentReview } from "./review.mjs";
@@ -332,11 +333,39 @@ async function invalidatePublishArtifacts(state) {
   state.gates = null;
 }
 
+async function revalidateActiveIssue(state, deps) {
+  if (typeof deps.github.getIssue !== "function") {
+    return { ok: false, reason: "could not revalidate the active issue" };
+  }
+  const fetched = await deps.github.getIssue(state.issueNumber);
+  if (!fetched.ok) {
+    return { ok: false, reason: fetched.message || "could not revalidate the active issue" };
+  }
+  if (!fetched.issue || fetched.issue.number !== state.issueNumber) {
+    return {
+      ok: false,
+      reason: `active issue #${state.issueNumber} no longer matches the checkpoint`,
+    };
+  }
+  const reasons = activeDeliveryBlockers(fetched.issue);
+  if (reasons.length > 0) {
+    return { ok: false, reason: `issue is not mergeable: ${reasons.join("; ")}` };
+  }
+  return { ok: true, issue: fetched.issue };
+}
+
 async function runPublishPhase(state, issue, options, deps) {
   state.state = "PUBLISHING";
   state.timestamps.updatedAt = deps.now();
   deps.checkpoint.save(state);
   const published = await publishLocalReady({ state, issue, deps, options });
+  if (published.verifyRequired) {
+    state.verification = null;
+    state.state = "LOCAL_VERIFY";
+    state.timestamps.updatedAt = deps.now();
+    deps.checkpoint.save(state);
+    return { ok: true, verifyRequired: true };
+  }
   if (!published.ok) {
     if (published.block) {
       blockState(state, published.reason || "publish blocked");
@@ -438,13 +467,13 @@ async function runFinalGatesPhase(state, issue, deps) {
   state.timestamps.updatedAt = deps.now();
   deps.checkpoint.save(state);
 
-  const reasons = activeDeliveryBlockers(issue);
-  if (reasons.length > 0) {
-    blockState(state, `issue is not mergeable: ${reasons.join("; ")}`);
+  const current = await revalidateActiveIssue(state, deps);
+  if (!current.ok) {
+    blockState(state, current.reason || "active issue failed revalidation");
     return { ok: false, blocked: true };
   }
 
-  const gates = evaluateFinalGates({ state, issue });
+  const gates = evaluateFinalGates({ state, issue: current.issue });
   if (!gates.ok) {
     blockState(state, gates.reason || "final gates failed");
     return { ok: false, blocked: true, gates: gates.gates };
@@ -457,6 +486,13 @@ async function runMergePhase(state, issue, deps) {
   state.state = "MERGING";
   state.timestamps.updatedAt = deps.now();
   deps.checkpoint.save(state);
+
+  const current = await revalidateActiveIssue(state, deps);
+  if (!current.ok) {
+    blockState(state, current.reason || "active issue failed revalidation before merge");
+    return { ok: false, blocked: true };
+  }
+  issue = current.issue;
 
   const sha = state.publishedHeadSha;
   if (!sha || state.reviewedSha !== sha || state.reviewResult !== "APPROVE") {
@@ -486,8 +522,9 @@ async function runMergePhase(state, issue, deps) {
     );
     return { ok: false, blocked: true };
   }
-  if (String(prView.pullRequest.mergeable || "").toUpperCase() === "CONFLICTING") {
-    blockState(state, "merge rejected: pull request is not mergeable");
+  const mergeable = pullRequestMergeability(prView.pullRequest);
+  if (!mergeable.ok) {
+    blockState(state, `merge rejected: ${mergeable.message}`);
     return { ok: false, blocked: true };
   }
 
@@ -845,6 +882,19 @@ export async function runDeliveryWorker(options, deps) {
       });
       state.persistenceMode = mode;
       if (mode === "persistence") state.withPersistence = true;
+      const prepared = await commitCandidateIfNeeded({
+        state,
+        issue,
+        deps: workerDeps,
+      });
+      if (!prepared.ok) {
+        if (prepared.block) {
+          blockState(state, prepared.reason || "could not prepare the candidate commit");
+        }
+        state.timestamps.updatedAt = workerDeps.now();
+        workerDeps.checkpoint.save(state);
+        return finish(1, "BLOCKED", blockedSummary(state, issue));
+      }
       state.timestamps.verifyStartedAt = workerDeps.now();
       state.timestamps.updatedAt = workerDeps.now();
       workerDeps.checkpoint.save(state);

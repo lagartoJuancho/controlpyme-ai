@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { assertNoWorkflowRun } from "../../scripts/delivery-v2/lib/ci.mjs";
 import { publishLocalReady } from "../../scripts/delivery-v2/lib/publish.mjs";
-import { createGithub } from "../../scripts/delivery-v2/lib/github.mjs";
+import { createGithub, pullRequestMergeability } from "../../scripts/delivery-v2/lib/github.mjs";
 import { evaluateFinalGates } from "../../scripts/delivery-v2/lib/gates.mjs";
 import {
   createFileCheckpoint,
@@ -82,6 +82,8 @@ function deliveryHarness(overrides: HarnessOpts = {}) {
     sleep: [] as number[],
     push: 0,
     gh: [] as string[][],
+    order: [] as string[],
+    issueReads: 0,
   };
   let branch = (overrides.branch as string) || "issue/120-persist-invoice-draft";
   let dirty = Boolean(overrides.dirty);
@@ -159,12 +161,14 @@ function deliveryHarness(overrides: HarnessOpts = {}) {
     },
     async commitPaths({ paths }: { paths: string[] }) {
       calls.git.push(`commit:${paths.join(",")}`);
+      calls.order.push("commit");
       dirty = false;
       headSha = "def1234567890abcdef1234567890abcdef12345";
       return { ok: true, sha: headSha };
     },
     async pushBranch(name: string) {
       calls.git.push(`push:${name}`);
+      calls.order.push("push");
       calls.push += 1;
       remoteSha = headSha;
       return { ok: true };
@@ -198,10 +202,17 @@ function deliveryHarness(overrides: HarnessOpts = {}) {
   const github = {
     _ghCalls: calls.gh,
     async getIssue(number: number) {
-      return {
-        ok: true,
-        issue: issues.find((candidate) => candidate.number === number) || null,
-      };
+      calls.issueReads += 1;
+      const found = issues.find((candidate) => candidate.number === number) || null;
+      if (!found) return { ok: true, issue: null };
+      const snapshot = structuredClone(found);
+      if (typeof overrides.mutateIssueRead === "function") {
+        (overrides.mutateIssueRead as (issue: typeof snapshot, read: number) => void)(
+          snapshot,
+          calls.issueReads,
+        );
+      }
+      return { ok: true, issue: snapshot };
     },
     async listOpenIssues() {
       return { ok: true, issues };
@@ -225,7 +236,12 @@ function deliveryHarness(overrides: HarnessOpts = {}) {
         pullRequest: {
           number,
           state: "OPEN",
-          mergeable: overrides.mergeable === false ? "CONFLICTING" : "MERGEABLE",
+          mergeable:
+            overrides.mergeable === false
+              ? "CONFLICTING"
+              : overrides.mergeable === undefined
+                ? "MERGEABLE"
+                : overrides.mergeable,
           headRefOid: head,
           headRefName: branch,
           url: `https://github.com/x/y/pull/${number}`,
@@ -316,6 +332,7 @@ function deliveryHarness(overrides: HarnessOpts = {}) {
       return { ok: true, result: "APPROVE", findings: [] as string[] };
     },
     verify: async (input: Record<string, unknown>) => {
+      calls.order.push("verify");
       calls.verify.push(input);
       if (overrides.verify) return (overrides.verify as Function)(input, calls.verify.length);
       return {
@@ -597,19 +614,26 @@ describe("delivery worker complete path (#101)", () => {
 
   it("invalidates a prior review when publish records a new HEAD", async () => {
     const branch = "issue/120-persist-invoice-draft";
+    const sha = "new2222222222222222222222222222222222222222";
     const state = {
       branch,
       pushCount: 0,
       prNumber: null,
       publishedHeadSha: null,
       localHeadSha: null,
+      persistenceMode: "base",
+      verification: {
+        ok: true,
+        sha,
+        command: "pnpm verify:local",
+        mode: "base",
+      },
       reviewedSha: "old1111111111111111111111111111111111111111",
       reviewResult: "APPROVE",
       reviewFindings: ["ok"],
       ci: { sha: "old", conclusion: "success", rerunAttempted: false },
       timestamps: {},
     };
-    const sha = "new2222222222222222222222222222222222222222";
     const published = await publishLocalReady({
       state,
       issue: ready(),
@@ -801,16 +825,31 @@ describe("delivery worker complete path (#101)", () => {
 
   it("refuses merge when local verification evidence is missing", async () => {
     const branch = "issue/120-persist-invoice-draft";
-    const store = memoryCheckpoint(localReadyCheckpoint(branch, { verification: null }));
-    const { deps } = deliveryHarness({
+    const sha = "abc1234567890abcdef1234567890abcdef12345";
+    const store = memoryCheckpoint(
+      localReadyCheckpoint(branch, {
+        state: "FINAL_GATES",
+        verification: null,
+        publishedHeadSha: sha,
+        localHeadSha: sha,
+        reviewedSha: sha,
+        reviewResult: "APPROVE",
+        prNumber: 140,
+        pushCount: 1,
+        ci: { sha, conclusion: "success", rerunAttempted: false },
+      }),
+    );
+    const { deps, calls } = deliveryHarness({
       store,
       branch,
+      headSha: sha,
       pullRequests: [{ number: 140, headRefName: branch, state: "OPEN" }],
     });
     const result = await runDeliveryWorker(options(), deps);
     expect(result.state).toBe("BLOCKED");
     expect(result.summary).toMatch(/local-base-verify/);
     expect(store.read()?.mergeSha).toBeNull();
+    expect(calls.gh.some((args) => args[0] === "pr" && args[1] === "merge")).toBe(false);
   });
 
   it("accepts a local gate only when successful evidence matches the published SHA", () => {
@@ -932,6 +971,175 @@ describe("delivery worker complete path (#101)", () => {
     expect(merged.ok).toBe(true);
     expect(merged.mergeSha).toBe(merge);
     expect(merged.mergeSha).not.toBe(head);
+  });
+
+  it("verifies the candidate commit before push when the tree starts dirty", async () => {
+    const branch = "issue/120-persist-invoice-draft";
+    const initial = "abc1234567890abcdef1234567890abcdef12345";
+    const committed = "def1234567890abcdef1234567890abcdef12345";
+    const store = memoryCheckpoint(localReadyCheckpoint(branch));
+    const { deps, calls } = deliveryHarness({ store, branch, dirty: true });
+    const result = await runDeliveryWorker(options(), deps);
+    expect(result.state).toBe("NEXT_READY");
+    const saved = store.read();
+    expect(saved?.verification).toMatchObject({ ok: true, sha: committed, mode: "base" });
+    expect(saved?.verification?.sha).not.toBe(initial);
+    expect(saved?.publishedHeadSha).toBe(committed);
+    const commitAt = calls.order.indexOf("commit");
+    const verifyAt = calls.order.indexOf("verify");
+    const pushAt = calls.order.indexOf("push");
+    expect(commitAt).toBeGreaterThanOrEqual(0);
+    expect(verifyAt).toBeGreaterThan(commitAt);
+    expect(pushAt).toBeGreaterThan(verifyAt);
+    expect(calls.push).toBe(1);
+  });
+
+  it("does not push or open a PR when verification of the candidate commit fails", async () => {
+    const branch = "issue/120-persist-invoice-draft";
+    const committed = "def1234567890abcdef1234567890abcdef12345";
+    const store = memoryCheckpoint(localReadyCheckpoint(branch));
+    const { deps, calls } = deliveryHarness({
+      store,
+      branch,
+      dirty: true,
+      verify: () => ({
+        ok: false,
+        exitCode: 1,
+        command: "pnpm verify:local",
+        output: "candidate commit is red",
+      }),
+    });
+    const result = await runDeliveryWorker(options(), deps);
+    expect(result.state).toBe("BLOCKED");
+    expect(calls.order).toContain("commit");
+    expect(calls.order).toContain("verify");
+    expect(calls.order).not.toContain("push");
+    expect(calls.push).toBe(0);
+    expect(calls.gh.some((args) => args[0] === "pr" && args[1] === "create")).toBe(false);
+    expect(calls.gh.some((args) => args[0] === "pr" && args[1] === "merge")).toBe(false);
+    const saved = store.read();
+    expect(saved?.publishedHeadSha).toBeNull();
+    expect(saved?.verification).toBeNull();
+    expect(saved?.state).not.toBe("FINAL_GATES");
+    expect(saved?.verification?.sha).not.toBe(committed);
+  });
+
+  it("blocks final gates when the active issue gains a needs label", async () => {
+    const branch = "issue/120-persist-invoice-draft";
+    const sha = "abc1234567890abcdef1234567890abcdef12345";
+    const store = memoryCheckpoint(
+      localReadyCheckpoint(branch, {
+        state: "FINAL_GATES",
+        publishedHeadSha: sha,
+        localHeadSha: sha,
+        reviewedSha: sha,
+        reviewResult: "APPROVE",
+        prNumber: 140,
+        pushCount: 1,
+        ci: { sha, conclusion: "success", rerunAttempted: false },
+      }),
+    );
+    const { deps, calls } = deliveryHarness({
+      store,
+      branch,
+      headSha: sha,
+      remoteSha: sha,
+      pullRequests: [{ number: 140, headRefName: branch, state: "OPEN" }],
+      mutateIssueRead: (issue, read) => {
+        if (read >= 2) issue.labels = [...issue.labels, "needs:architecture-decision"];
+      },
+    });
+    const result = await runDeliveryWorker(options(), deps);
+    expect(result.state).toBe("BLOCKED");
+    expect(result.summary).toMatch(/needs:architecture-decision/);
+    expect(calls.gh.some((args) => args[0] === "pr" && args[1] === "merge")).toBe(false);
+  });
+
+  it("blocks merge when an open blocker appears after final gates", async () => {
+    const branch = "issue/120-persist-invoice-draft";
+    const sha = "abc1234567890abcdef1234567890abcdef12345";
+    const store = memoryCheckpoint(
+      localReadyCheckpoint(branch, {
+        state: "FINAL_GATES",
+        publishedHeadSha: sha,
+        localHeadSha: sha,
+        reviewedSha: sha,
+        reviewResult: "APPROVE",
+        prNumber: 140,
+        pushCount: 1,
+        ci: { sha, conclusion: "success", rerunAttempted: false },
+      }),
+    );
+    const { deps, calls } = deliveryHarness({
+      store,
+      branch,
+      headSha: sha,
+      remoteSha: sha,
+      pullRequests: [{ number: 140, headRefName: branch, state: "OPEN" }],
+      mutateIssueRead: (issue, read) => {
+        if (read >= 3) issue.openBlockers = [77];
+      },
+    });
+    const result = await runDeliveryWorker(options(), deps);
+    expect(result.state).toBe("BLOCKED");
+    expect(result.summary).toMatch(/blocked by #77/);
+    expect(calls.gh.some((args) => args[0] === "pr" && args[1] === "merge")).toBe(false);
+    expect(calls.issueReads).toBeGreaterThanOrEqual(3);
+  });
+
+  it("revalidates the active issue before final gates and again before merge", async () => {
+    const branch = "issue/120-persist-invoice-draft";
+    const store = memoryCheckpoint(localReadyCheckpoint(branch));
+    const { deps, calls } = deliveryHarness({ store, branch });
+    const result = await runDeliveryWorker(options(), deps);
+    expect(result.state).toBe("NEXT_READY");
+    expect(calls.issueReads).toBeGreaterThanOrEqual(3);
+    expect(calls.gh.some((args) => args[0] === "pr" && args[1] === "merge")).toBe(true);
+  });
+
+  it("merges only when GitHub reports MERGEABLE", async () => {
+    expect(pullRequestMergeability({ mergeable: "MERGEABLE" }).ok).toBe(true);
+    expect(pullRequestMergeability({ mergeable: "CONFLICTING" }).ok).toBe(false);
+    expect(pullRequestMergeability({ mergeable: "UNKNOWN" }).ok).toBe(false);
+    expect(pullRequestMergeability({}).ok).toBe(false);
+    expect(pullRequestMergeability({ mergeable: null }).ok).toBe(false);
+    expect(pullRequestMergeability({ mergeable: "mergeable-ish" }).ok).toBe(false);
+
+    const branch = "issue/120-persist-invoice-draft";
+    const sha = "abc1234567890abcdef1234567890abcdef12345";
+    const cases = ["MERGEABLE", "CONFLICTING", "UNKNOWN", null, ""] as const;
+    for (const mergeable of cases) {
+      const store = memoryCheckpoint(
+        localReadyCheckpoint(branch, {
+          state: "MERGING",
+          publishedHeadSha: sha,
+          localHeadSha: sha,
+          reviewedSha: sha,
+          reviewResult: "APPROVE",
+          prNumber: 140,
+          pushCount: 1,
+          ci: { sha, conclusion: "success", rerunAttempted: false },
+        }),
+      );
+      const { deps, calls } = deliveryHarness({
+        store,
+        branch,
+        headSha: sha,
+        remoteSha: sha,
+        mergeable,
+        pullRequests: [{ number: 140, headRefName: branch, state: "OPEN" }],
+      });
+      const result = await runDeliveryWorker(options(), deps);
+      const merged = calls.gh.some((args) => args[0] === "pr" && args[1] === "merge");
+      if (mergeable === "MERGEABLE") {
+        expect(result.state).toBe("NEXT_READY");
+        expect(merged).toBe(true);
+      } else {
+        expect(result.state).toBe("BLOCKED");
+        expect(result.summary).toMatch(/not MERGEABLE/);
+        expect(merged).toBe(false);
+      }
+    }
   });
 
   it("archives a completed cycle once even if archive is repeated", () => {
