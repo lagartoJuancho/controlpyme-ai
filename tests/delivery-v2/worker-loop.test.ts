@@ -41,6 +41,10 @@ function memoryCheckpoint(initial: Record<string, unknown> | null = null) {
       this.history.push(structuredClone(next));
       return { ok: true, path: ".delivery-v2/history/memory-blocked.json" };
     },
+    clear() {
+      value = null;
+      return { ok: true };
+    },
     save(next: Record<string, unknown>) {
       const validated = validateCheckpoint(sanitizeCheckpoint(next));
       if (!validated.ok) throw new Error(validated.message);
@@ -55,7 +59,8 @@ function memoryCheckpoint(initial: Record<string, unknown> | null = null) {
 
 function harness(overrides: Record<string, unknown> = {}) {
   const issue = ready((overrides.issue as Record<string, unknown>) || {});
-  const issues = (overrides.issues as ReturnType<typeof ready>[]) || [issue];
+  const nextIssue = ready({ number: 121, title: "Next task" });
+  const issues = (overrides.issues as ReturnType<typeof ready>[]) || [issue, nextIssue];
   const store = (overrides.store as ReturnType<typeof memoryCheckpoint>) || memoryCheckpoint();
   const calls: {
     cursor: Array<Record<string, unknown>>;
@@ -63,8 +68,10 @@ function harness(overrides: Record<string, unknown> = {}) {
     git: string[];
   } = { cursor: [], verify: [], git: [] };
   const logs: string[] = [];
-  let branch = (overrides.branch as string) || "develop";
+  let branch = (overrides.branch as string) || "issue/120-persist-invoice-draft";
   let dirty = Boolean(overrides.dirty);
+  let headSha = "abc1234567890abcdef1234567890abcdef12345";
+  let remoteSha: string | null = null;
   const local = new Set<string>(["develop", branch]);
   const git = {
     async inspect() {
@@ -118,6 +125,46 @@ function harness(overrides: Record<string, unknown> = {}) {
       calls.git.push("hasChangesVsBase");
       return { ok: true, changed: overrides.hasChanges !== false };
     },
+    async headSha() {
+      return { ok: true, sha: headSha };
+    },
+    async workingTreePaths() {
+      if (!dirty) return { ok: true, paths: [], dirty: false };
+      return { ok: true, paths: ["docs/delivery-v2.md"], dirty: true };
+    },
+    async remoteBranchHead() {
+      return { ok: true, sha: remoteSha };
+    },
+    async isAncestor() {
+      return { ok: true, isAncestor: true };
+    },
+    async commitPaths() {
+      dirty = false;
+      headSha = "def1234567890abcdef1234567890abcdef12345";
+      return { ok: true, sha: headSha };
+    },
+    async pushBranch(name: string) {
+      calls.git.push(`push:${name}`);
+      remoteSha = headSha;
+      return { ok: true };
+    },
+    async checkoutDevelopFastForward() {
+      branch = "develop";
+      return { ok: true, branch: "develop" };
+    },
+    async materializeDetachedWorktree(sha: string) {
+      calls.git.push(`review-tree:${sha}`);
+      return {
+        ok: true,
+        path: `/tmp/delivery-v2-review-${sha}`,
+        sha,
+        files: ["docs/delivery-v2.md"],
+      };
+    },
+    async removeWorktree(path: string) {
+      calls.git.push(`review-cleanup:${path}`);
+      return { ok: true };
+    },
   };
   const deps = {
     preflight: async () => ({
@@ -145,7 +192,46 @@ function harness(overrides: Record<string, unknown> = {}) {
           pullRequests: (overrides.pullRequests as Array<Record<string, unknown>>) || [],
         };
       },
+      async createPullRequest() {
+        return { ok: true, number: 140, url: "https://github.com/x/y/pull/140" };
+      },
+      async getPullRequest() {
+        return {
+          ok: true,
+          pullRequest: {
+            number: 140,
+            state: "OPEN",
+            mergeable: "MERGEABLE",
+            headRefOid: headSha,
+            headRefName: branch,
+            url: "https://github.com/x/y/pull/140",
+            isDraft: false,
+            labels: [],
+          },
+        };
+      },
+      async getPullRequestChecks({ headSha: sha }: { headSha: string }) {
+        return {
+          ok: true,
+          headSha: sha,
+          checkRuns: [{ name: "cheap-ci", status: "completed", conclusion: "success" }],
+        };
+      },
+      async squashMergePullRequest({ headSha: sha }: { headSha: string }) {
+        calls.git.push(`merge:${sha}`);
+        return {
+          ok: true,
+          merged: true,
+          mergeSha: "bbb2222222222222222222222222222222222222",
+        };
+      },
+      async closeIssueIfOpen() {
+        return { ok: true, closed: true };
+      },
     },
+    reviewer: async () => ({ ok: true, result: "APPROVE", findings: [] }),
+    sleep: async () => {},
+    writeReviewArtifact: () => {},
     cursor: async (input: Record<string, unknown>) => {
       calls.cursor.push(input);
       if (overrides.cursor)
@@ -185,24 +271,25 @@ function options(overrides: Record<string, unknown> = {}) {
     maxRemediations: 3,
     cursorTimeoutMs: 30_000,
     maxImplementationAttempts: 2,
+    maxPushes: 3,
+    pollIntervalMs: 30_000,
+    ciTimeoutMs: 60_000,
     ...overrides,
   };
 }
 
 describe("delivery worker loop", () => {
-  it("moves IDLE through IMPLEMENTING and LOCAL_VERIFY to LOCAL_READY without pushing", async () => {
+  it("moves IDLE through LOCAL_READY to NEXT_READY with publish and merge", async () => {
     const { deps, calls, store } = harness();
     const result = await runDeliveryWorker(options(), deps);
     expect(result.exitCode).toBe(0);
-    expect(result.state).toBe("LOCAL_READY");
-    expect(result.summary).toContain("push: not performed");
-    expect(result.summary).toContain("merge: not performed");
+    expect(result.state).toBe("NEXT_READY");
     expect(store.states[0]).toBe("IMPLEMENTING");
     expect(store.states).toContain("LOCAL_VERIFY");
-    expect(store.states.at(-1)).toBe("LOCAL_READY");
+    expect(store.states).toContain("LOCAL_READY");
     expect(calls.cursor).toHaveLength(1);
     expect(calls.verify).toHaveLength(1);
-    expect(calls.git).not.toContain("push");
+    expect(calls.git.some((entry) => entry.startsWith("push:"))).toBe(true);
     expect(String(calls.cursor[0].prompt)).toContain("Do not push.");
   });
 
@@ -242,7 +329,7 @@ describe("delivery worker loop", () => {
       }),
     });
     const result = await runDeliveryWorker(options(), deps);
-    expect(result.state).toBe("LOCAL_READY");
+    expect(result.state).toBe("NEXT_READY");
     expect(calls.cursor.map((call) => call.kind)).toEqual(["implement", "remediate"]);
     expect(calls.verify).toHaveLength(2);
     expect(String(calls.cursor[1].prompt)).toContain("pnpm verify:local");
@@ -291,17 +378,17 @@ describe("delivery worker loop", () => {
       cursor: () => ({ exitCode: 0, timedOut: false, stdout: "done", stderr: "", durationMs: 4 }),
     });
     const result = await runDeliveryWorker(options(), second.deps);
-    expect(result.state).toBe("LOCAL_READY");
-    expect(store.read()?.implementationAttempts).toBe(1);
+    expect(result.state).toBe("NEXT_READY");
+    expect(store.read()?.state).toBe("NEXT_READY");
     expect(store.read()?.cursorInFlight).toBe(false);
+    expect(store.read()?.issueNumber).toBe(120);
   });
 
   it("runs persistence verification when requested or detected", async () => {
     const forced = harness();
     const forcedResult = await runDeliveryWorker(options({ withPersistence: true }), forced.deps);
-    expect(forcedResult.summary).toContain("pnpm verify:local:persistence");
+    expect(forcedResult.state).toBe("NEXT_READY");
     expect(forced.calls.verify[0].withPersistence).toBe(true);
-
     const detected = harness({ paths: ["packages/persistence/src/client.ts"] });
     await runDeliveryWorker(options(), detected.deps);
     expect(detected.calls.verify[0].withPersistence).toBe(true);
@@ -427,7 +514,7 @@ describe("cursor timeout and checkpoint file", () => {
     try {
       const checkpoint = createFileCheckpoint(root);
       checkpoint.save({
-        version: 1,
+        version: 2,
         issueNumber: 120,
         issueTitle: "Persist invoice draft",
         branch: "issue/120-persist-invoice-draft",
@@ -435,16 +522,33 @@ describe("cursor timeout and checkpoint file", () => {
         implementationAttempts: 1,
         remediationAttempts: 0,
         inflightRestarts: 0,
+        pushCount: 0,
         cursorInFlight: false,
         phase: "implement",
         persistenceMode: "base",
         withPersistence: false,
+        publishedHeadSha: null,
+        localHeadSha: null,
+        reviewedSha: null,
+        prNumber: null,
+        ci: null,
+        reviewResult: null,
+        reviewFindings: null,
+        gates: null,
+        mergeSha: null,
+        nextIssueNumber: null,
         timestamps: {
           startedAt: "2026-09-28T12:00:00.000Z",
           updatedAt: "2026-09-28T12:00:00.000Z",
           implementationStartedAt: "2026-09-28T12:00:00.000Z",
           verifyStartedAt: "2026-09-28T12:00:00.000Z",
           readyAt: null,
+          publishedAt: null,
+          ciStartedAt: null,
+          ciCompletedAt: null,
+          reviewedAt: null,
+          mergedAt: null,
+          doneAt: null,
         },
         lastFailure: {
           command: "pnpm verify:local",
@@ -453,6 +557,7 @@ describe("cursor timeout and checkpoint file", () => {
           summary: `token ${["ghp", "abcdefghijklmnop"].join("_")}`,
         },
         blockedReason: null,
+        blockedClass: null,
       });
       const token = ["ghp", "abcdefghijklmnop"].join("_");
       expect(JSON.stringify(checkpoint.load().value)).not.toContain(token);
@@ -497,6 +602,7 @@ describe("cursor timeout and checkpoint file", () => {
           summary: "Workspace Trust Required",
         },
         blockedReason: "remediation limit of 3 reached after agent",
+        blockedClass: "infrastructure",
       };
       checkpoint.save(blocked);
       const archived = checkpoint.archive(blocked);
@@ -563,12 +669,16 @@ describe("pilot failure classification", () => {
     });
     const { deps, calls } = harness({ store });
     const result = await runDeliveryWorker(options(), deps);
-    expect(result.state).toBe("LOCAL_READY");
+    expect(result.state).toBe("NEXT_READY");
     expect(store.history).toHaveLength(1);
+    expect(store.history[0]?.issueNumber).toBe(120);
+    expect(store.history[0]?.state).toBe("BLOCKED");
     expect(store.history[0]?.remediationAttempts).toBe(3);
     expect((store.history[0]?.lastFailure as { summary?: string }).summary).toContain(
       "Workspace Trust Required",
     );
+    expect(store.read()?.issueNumber).toBe(120);
+    expect(store.read()?.state).toBe("NEXT_READY");
     expect(store.read()?.remediationAttempts).toBe(0);
     expect(store.read()?.implementationAttempts).toBe(1);
     expect(calls.cursor).toHaveLength(1);
@@ -602,7 +712,7 @@ describe("pilot failure classification", () => {
       pullRequests: [{ number: 140, headRefName: branch, state: "OPEN" }],
     });
     const result = await runDeliveryWorker(options(), deps);
-    expect(result.state).toBe("LOCAL_READY");
+    expect(result.state).toBe("NEXT_READY");
     expect(calls.git).toContain("apply:fast-forward");
     expect(logs.join("\n")).toContain("open PR #140");
     expect(calls.cursor).toHaveLength(1);

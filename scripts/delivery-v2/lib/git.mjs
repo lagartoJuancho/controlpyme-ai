@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { EXPECTED_PACKAGE, EXPECTED_REPO } from "./constants.mjs";
 import { argsForPlan, assertGitArgsAllowed, classifyBranchRelation } from "./branch.mjs";
@@ -219,6 +220,112 @@ export function createGit(cwd) {
       if (status.status !== 0) return { ok: false, message: "git status failed" };
       const parsed = parseStatusPorcelain(status.stdout);
       return { ok: true, changed: paths.paths.length > 0 || parsed.dirty };
+    },
+    headSha() {
+      const result = run(cwd, ["rev-parse", "--verify", "HEAD"]);
+      if (result.status !== 0) return { ok: false, message: "could not read HEAD sha" };
+      const sha = String(result.stdout || "").trim();
+      if (!/^[0-9a-f]{7,40}$/i.test(sha)) return { ok: false, message: "HEAD sha is invalid" };
+      return { ok: true, sha };
+    },
+    workingTreePaths() {
+      const status = run(cwd, ["status", "--porcelain=v1", "-b"]);
+      if (status.status !== 0) return { ok: false, message: "git status failed" };
+      const parsed = parseStatusPorcelain(status.stdout);
+      return { ok: true, paths: pathsFromStatusEntries(parsed.entries), dirty: parsed.dirty };
+    },
+    remoteBranchHead(branch) {
+      if (typeof branch !== "string" || branch === "develop" || branch.startsWith("-")) {
+        return { ok: false, message: "branch is invalid" };
+      }
+      const result = run(cwd, ["ls-remote", "--heads", "origin"]);
+      if (result.status !== 0) return { ok: false, message: "git ls-remote failed" };
+      const needle = `refs/heads/${branch}`;
+      for (const line of String(result.stdout || "").split("\n")) {
+        const [sha, ref] = line.split("\t");
+        if (ref === needle) {
+          const value = String(sha || "").trim();
+          if (!/^[0-9a-f]{7,40}$/i.test(value)) {
+            return { ok: false, message: `remote head for ${branch} is invalid` };
+          }
+          return { ok: true, sha: value };
+        }
+      }
+      return { ok: true, sha: null };
+    },
+    isAncestor(ancestorSha, descendantSha) {
+      if (
+        !/^[0-9a-f]{7,40}$/i.test(String(ancestorSha || "")) ||
+        !/^[0-9a-f]{7,40}$/i.test(String(descendantSha || ""))
+      ) {
+        return { ok: false, message: "sha is invalid for ancestry check" };
+      }
+      const result = run(cwd, [
+        "merge-base",
+        "--is-ancestor",
+        String(ancestorSha),
+        String(descendantSha),
+      ]);
+      if (result.status === 0) return { ok: true, isAncestor: true };
+      if (result.status === 1) return { ok: true, isAncestor: false };
+      return { ok: false, message: "merge-base ancestry check failed" };
+    },
+    commitPaths({ paths, message }) {
+      if (!Array.isArray(paths) || paths.length === 0) {
+        return { ok: false, message: "commit paths are required" };
+      }
+      if (typeof message !== "string" || !message.trim()) {
+        return { ok: false, message: "commit message is required" };
+      }
+      const add = run(cwd, ["add", "--", ...paths]);
+      if (add.status !== 0) return { ok: false, message: "git add failed" };
+      const commit = run(cwd, ["commit", "-m", message]);
+      if (commit.status !== 0) return { ok: false, message: "git commit failed" };
+      return this.headSha();
+    },
+    pushBranch(branch) {
+      if (typeof branch !== "string" || branch === "develop" || branch.startsWith("-")) {
+        return { ok: false, message: "push branch is invalid" };
+      }
+      const result = run(cwd, ["push", "-u", "origin", branch]);
+      if (result.status !== 0) {
+        return { ok: false, message: "git push failed" };
+      }
+      return { ok: true };
+    },
+    materializeDetachedWorktree(sha) {
+      if (!/^[0-9a-f]{7,40}$/i.test(String(sha || ""))) {
+        return { ok: false, message: "review sha is invalid" };
+      }
+      const path = mkdtempSync(join(tmpdir(), "delivery-v2-review-"));
+      const added = run(cwd, ["worktree", "add", "--detach", path, String(sha)]);
+      if (added.status !== 0) {
+        rmSync(path, { recursive: true, force: true });
+        return { ok: false, message: "could not check out the exact review SHA" };
+      }
+      return { ok: true, path, sha: String(sha), files: [] };
+    },
+    removeWorktree(path) {
+      const removed = run(cwd, ["worktree", "remove", "--force", path]);
+      rmSync(path, { recursive: true, force: true });
+      if (removed.status !== 0) {
+        return { ok: false, message: "review worktree could not be removed" };
+      }
+      return { ok: true };
+    },
+    checkoutDevelopFastForward() {
+      const switched = run(cwd, ["switch", "--", "develop"]);
+      if (switched.status !== 0) {
+        const checkout = run(cwd, ["checkout", "develop"]);
+        if (checkout.status !== 0) return { ok: false, message: "could not switch to develop" };
+      }
+      const fetched = this.fetch();
+      if (!fetched.ok) return fetched;
+      const merged = run(cwd, ["merge", "--ff-only", "origin/develop"]);
+      if (merged.status !== 0) {
+        return { ok: false, message: "fast-forward of develop onto origin/develop failed" };
+      }
+      return { ok: true, branch: "develop" };
     },
   };
 }

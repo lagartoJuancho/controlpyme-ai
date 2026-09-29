@@ -1,6 +1,6 @@
 const PRIORITY_RANK = { P0: 0, P1: 1, P2: 2, P3: 3 };
 
-export function rejectionReasons(issue, { requireBody = true } = {}) {
+export function rejectionReasons(issue, { requireBody = true, requireReady = true } = {}) {
   if (!issue) return ["issue not found"];
   const reasons = [];
   if (issue.state !== "OPEN") reasons.push("issue is not open");
@@ -18,7 +18,7 @@ export function rejectionReasons(issue, { requireBody = true } = {}) {
   } else if ((issue.openBlockers || []).length > 0) {
     reasons.push(`blocked by #${issue.openBlockers.join(", #")}`);
   }
-  if (issue.projectStatus !== "Ready") {
+  if (requireReady && issue.projectStatus !== "Ready") {
     reasons.push(
       issue.projectStatus
         ? `project status is ${issue.projectStatus}`
@@ -29,6 +29,11 @@ export function rejectionReasons(issue, { requireBody = true } = {}) {
     reasons.push("issue body is empty");
   }
   return reasons;
+}
+
+/** Merge-time blockers: needs/*, blockers, open state — not Ready status. */
+export function activeDeliveryBlockers(issue) {
+  return rejectionReasons(issue, { requireBody: false, requireReady: false });
 }
 
 export function selectImplementableIssue(issues, { explicitNumber = null } = {}) {

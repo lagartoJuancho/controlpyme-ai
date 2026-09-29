@@ -1,7 +1,10 @@
 import {
+  DEFAULT_CI_TIMEOUT_MS,
   DEFAULT_CURSOR_TIMEOUT_MS,
   DEFAULT_MAX_IMPLEMENTATION_ATTEMPTS,
+  DEFAULT_MAX_PUSHES,
   DEFAULT_MAX_REMEDIATIONS,
+  DEFAULT_POLL_INTERVAL_MS,
 } from "./constants.mjs";
 
 function parseBoundedInt(raw, label, min, max) {
@@ -39,6 +42,24 @@ export function parseWorkerArgs(argv, env = process.env) {
     10,
   );
   if (!implementations.ok) return implementations;
+  const maxPushes = envInt(env, "DELIVERY_MAX_PUSHES", DEFAULT_MAX_PUSHES, 0, 20);
+  if (!maxPushes.ok) return maxPushes;
+  const pollIntervalMs = envInt(
+    env,
+    "DELIVERY_POLL_INTERVAL_MS",
+    DEFAULT_POLL_INTERVAL_MS,
+    30_000,
+    3_600_000,
+  );
+  if (!pollIntervalMs.ok) return pollIntervalMs;
+  const ciTimeoutMs = envInt(
+    env,
+    "DELIVERY_CI_TIMEOUT_MS",
+    DEFAULT_CI_TIMEOUT_MS,
+    60_000,
+    21_600_000,
+  );
+  if (!ciTimeoutMs.ok) return ciTimeoutMs;
 
   const options = {
     help: false,
@@ -47,6 +68,9 @@ export function parseWorkerArgs(argv, env = process.env) {
     maxRemediations: remediations.value,
     cursorTimeoutMs: timeout.value,
     maxImplementationAttempts: implementations.value,
+    maxPushes: maxPushes.value,
+    pollIntervalMs: pollIntervalMs.value,
+    ciTimeoutMs: ciTimeoutMs.value,
   };
 
   for (let index = 0; index < argv.length; index += 1) {
@@ -90,6 +114,24 @@ export function parseWorkerArgs(argv, env = process.env) {
       options.maxImplementationAttempts = parsed.value;
       continue;
     }
+    if (arg === "--max-pushes" || arg.startsWith("--max-pushes=")) {
+      const parsed = take("--max-pushes", 0, 20);
+      if (!parsed.ok) return parsed;
+      options.maxPushes = parsed.value;
+      continue;
+    }
+    if (arg === "--poll-interval-ms" || arg.startsWith("--poll-interval-ms=")) {
+      const parsed = take("--poll-interval-ms", 30_000, 3_600_000);
+      if (!parsed.ok) return parsed;
+      options.pollIntervalMs = parsed.value;
+      continue;
+    }
+    if (arg === "--ci-timeout-ms" || arg.startsWith("--ci-timeout-ms=")) {
+      const parsed = take("--ci-timeout-ms", 60_000, 21_600_000);
+      if (!parsed.ok) return parsed;
+      options.ciTimeoutMs = parsed.value;
+      continue;
+    }
     return { ok: false, message: `Unknown argument: ${arg}` };
   }
 
@@ -98,12 +140,17 @@ export function parseWorkerArgs(argv, env = process.env) {
 
 export const HELP = `Usage: pnpm delivery:worker [--issue <number>] [--with-persistence]
        [--max-remediations <n>] [--cursor-timeout-ms <n>]
-       [--max-implementation-attempts <n>]
+       [--max-implementation-attempts <n>] [--max-pushes <n>]
+       [--poll-interval-ms <n>] [--ci-timeout-ms <n>]
 
 Examples:
   pnpm delivery:worker --issue 76
   pnpm delivery:worker --help
 
-Runs the local Delivery v2 worker through LOCAL_READY.
-Does not push, open a pull request, or merge.
+Runs the local Delivery v2 worker from issue selection through LOCAL_READY,
+then continues through publish, CI observation, independent review, final gates,
+squash merge, and selection of the next Ready issue (NEXT_READY).
+
+The worker never runs \`gh workflow run\` or dispatches GitHub Actions.
+Push, pull-request creation, and merge are performed by the worker outside the agent.
 `;
