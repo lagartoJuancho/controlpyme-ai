@@ -10,6 +10,12 @@
  *
  * This foundation supports future RLS policies (#68); it does NOT implement ActorContext,
  * WorkOS sessions, or authorization logic (#65, #66).
+ *
+ * Pre-tenant seam: work that runs before a workspace is known (session lookup by token
+ * hash, identity resolution from an IdP id) must not invent a workspaceId and must not
+ * import pg/drizzle outside this package (INV-SEC-032). That access is a future
+ * system-scoped primitive inside packages/persistence, not an allowlist exception for
+ * packages/access. It is not implemented here.
  */
 import type pg from "pg";
 import { assertSessionIsolationReadCommitted, beginReadCommitted } from "./locking/isolation.js";
@@ -37,9 +43,11 @@ export type TenantContext = {
   readonly workspaceId: string;
 
   /**
-   * Actor ID (optional; omit when not applicable).
+   * Actor ID (optional).
    * UUIDv7 from access.user. When set, identifies the authenticated user performing the operation.
-   * Used for audit trails and future RLS policies. Omit for system/background operations.
+   * Used for audit trails and future RLS policies.
+   * Omit only when the operation already has an authorized workspace and no user actor
+   * (for example a persisted job). Never omit workspaceId to reach pre-tenant data.
    */
   readonly actorId?: string;
 };

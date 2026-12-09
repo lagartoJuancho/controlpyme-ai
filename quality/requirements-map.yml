@@ -1475,8 +1475,15 @@ requirements:
       controlpyme_runtime and is executed by harness with assertions proving NOSUPERUSER,
       NOCREATEDB, NOCREATEROLE, NOBYPASSRLS, and non-ownership of tenant tables. Architecture
       boundary guard (no-direct-tenant-db-access) prevents direct pool/drizzle access outside
-      persistence/migration/test internals. RLS policies (#68), ActorContext (#66), WorkOS
-      sessions (#65), and Membership Commands (#86) remain continuation scope.
+      persistence/migration/test internals. The role is created with PASSWORD NULL. Outside
+      tests the pool user is controlpyme_runtime and the password is the SecretReference
+      POSTGRES_PASSWORD_SECRET_REF from @controlpyme/config (D-ARCH-264, D-ARCH-358). Resolving
+      that reference is production provisioning and is out of scope for #67; until then
+      password authentication for the role fails closed. Harness checks prove the password
+      hash stays null and TCP password login is rejected. RLS policies (#68), ActorContext
+      (#66), WorkOS sessions (#65), and Membership Commands (#86) remain continuation scope.
+      Reads before a workspace exists are a future system-scoped primitive inside
+      packages/persistence, not an INV-SEC-032 exception for packages/access.
 
   - id: INV-SEC-031
     source: CPY-BASE-13
@@ -1520,8 +1527,11 @@ requirements:
       All tenant-owned database access MUST use withTenantDbContext (documented in README and
       enforced by architecture boundary guard). Executable no-direct-tenant-db-access rule in
       dependency-cruiser.cjs prevents direct pg/drizzle imports outside approved
-      persistence/migration/test internals. Integration tests prove transaction lifecycle and
-      tenant context establishment.
+      persistence/migration/test internals. The same allowlist already includes
+      packages/persistence/src, so a future system-scoped primitive for access before a
+      workspace is known can import pg without exempting packages/access. That primitive is
+      not part of #67. Integration tests prove transaction lifecycle and tenant context
+      establishment.
 
   - id: INV-SEC-033
     source: CPY-BASE-13

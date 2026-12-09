@@ -15,6 +15,18 @@ describe("TenantDbContext validation (unit)", () => {
     return mockPool;
   };
 
+  const createExecutingClient = () => {
+    const client = {
+      query: vi.fn().mockResolvedValue({ rows: [{ transaction_isolation: "read committed" }] }),
+      release: vi.fn(),
+    };
+    const pool = createMockPool();
+    (pool.connect as ReturnType<typeof vi.fn>).mockResolvedValue(
+      client as unknown as pg.PoolClient,
+    );
+    return { pool, client };
+  };
+
   describe("workspace_id validation (INV-SEC-033)", () => {
     it("rejects empty workspace_id", async () => {
       const pool = createMockPool();
@@ -89,30 +101,25 @@ describe("TenantDbContext validation (unit)", () => {
       expect(pool.connect).not.toHaveBeenCalled();
     });
 
-    it("allows undefined actor_id (system operations)", async () => {
-      const pool = createMockPool();
-      const mockClient = {
-        query: vi.fn().mockResolvedValue({ rows: [] }),
-        release: vi.fn(),
-      };
-      (pool.connect as ReturnType<typeof vi.fn>).mockResolvedValue(
-        mockClient as unknown as pg.PoolClient,
-      );
-
+    it("allows omitted actor_id for a tenant operation that already has a workspace", async () => {
+      const { pool, client } = createExecutingClient();
       const context: TenantContext = {
         workspaceId: "workspace-ok",
-        actorId: undefined,
       };
 
-      // Should not throw during validation
-      // Will fail at query execution (mocked), but that's after validation
       await expect(
-        withTenantDbContext(pool, { tenantContext: context }, async () => {
-          return "ok";
-        }),
-      ).rejects.toThrow(); // Will fail at mocked query, not validation
+        withTenantDbContext(pool, { tenantContext: context }, async () => "ok"),
+      ).resolves.toBe("ok");
 
       expect(pool.connect).toHaveBeenCalled();
+      expect(client.query).toHaveBeenCalledWith("SELECT set_config('app.workspace_id', $1, true)", [
+        "workspace-ok",
+      ]);
+      expect(client.query).not.toHaveBeenCalledWith(
+        "SELECT set_config('app.actor_id', $1, true)",
+        expect.anything(),
+      );
+      expect(client.release).toHaveBeenCalled();
     });
   });
 
@@ -150,52 +157,34 @@ describe("TenantDbContext validation (unit)", () => {
 
   describe("context structure", () => {
     it("accepts valid workspace_id", async () => {
-      const pool = createMockPool();
-      const mockClient = {
-        query: vi.fn().mockResolvedValue({ rows: [] }),
-        release: vi.fn(),
-      };
-      (pool.connect as ReturnType<typeof vi.fn>).mockResolvedValue(
-        mockClient as unknown as pg.PoolClient,
-      );
-
+      const { pool, client } = createExecutingClient();
       const context: TenantContext = {
         workspaceId: "01234567-89ab-7cde-f012-3456789abcde",
       };
 
-      // Will fail at query execution (mocked queries don't return expected structure)
-      // but validation passes, so pool.connect is called
       await expect(
-        withTenantDbContext(pool, { tenantContext: context }, async () => {
-          return "ok";
-        }),
-      ).rejects.toThrow();
+        withTenantDbContext(pool, { tenantContext: context }, async () => "ok"),
+      ).resolves.toBe("ok");
 
       expect(pool.connect).toHaveBeenCalled();
+      expect(client.query).toHaveBeenCalledWith("COMMIT");
     });
 
     it("accepts valid workspace_id and actor_id", async () => {
-      const pool = createMockPool();
-      const mockClient = {
-        query: vi.fn().mockResolvedValue({ rows: [] }),
-        release: vi.fn(),
-      };
-      (pool.connect as ReturnType<typeof vi.fn>).mockResolvedValue(
-        mockClient as unknown as pg.PoolClient,
-      );
-
+      const { pool, client } = createExecutingClient();
       const context: TenantContext = {
         workspaceId: "01234567-89ab-7cde-f012-3456789abcde",
         actorId: "fedcba98-7654-7321-0fed-cba987654321",
       };
 
       await expect(
-        withTenantDbContext(pool, { tenantContext: context }, async () => {
-          return "ok";
-        }),
-      ).rejects.toThrow();
+        withTenantDbContext(pool, { tenantContext: context }, async () => "ok"),
+      ).resolves.toBe("ok");
 
-      expect(pool.connect).toHaveBeenCalled();
+      expect(client.query).toHaveBeenCalledWith("SELECT set_config('app.actor_id', $1, true)", [
+        "fedcba98-7654-7321-0fed-cba987654321",
+      ]);
+      expect(client.release).toHaveBeenCalled();
     });
   });
 
@@ -219,9 +208,10 @@ describe("TenantDbContext validation (unit)", () => {
       expect(pool.connect).toHaveBeenCalled();
       expect(mockClient.query).toHaveBeenCalledWith("BEGIN ISOLATION LEVEL READ COMMITTED");
       expect(mockClient.query).toHaveBeenCalledWith("SHOW transaction_isolation");
-      expect(mockClient.query).toHaveBeenCalledWith("SELECT set_config('app.workspace_id', $1, true)", [
-        "workspace-123",
-      ]);
+      expect(mockClient.query).toHaveBeenCalledWith(
+        "SELECT set_config('app.workspace_id', $1, true)",
+        ["workspace-123"],
+      );
       expect(mockClient.query).toHaveBeenCalledWith("COMMIT");
       expect(userFn).toHaveBeenCalledWith(mockClient);
       expect(mockClient.release).toHaveBeenCalled();
@@ -246,10 +236,13 @@ describe("TenantDbContext validation (unit)", () => {
       const result = await withTenantDbContext(pool, { tenantContext: context }, userFn);
 
       expect(result).toBe("user-result");
-      expect(mockClient.query).toHaveBeenCalledWith("SELECT set_config('app.workspace_id', $1, true)", [
-        "workspace-456",
+      expect(mockClient.query).toHaveBeenCalledWith(
+        "SELECT set_config('app.workspace_id', $1, true)",
+        ["workspace-456"],
+      );
+      expect(mockClient.query).toHaveBeenCalledWith("SELECT set_config('app.actor_id', $1, true)", [
+        "user-789",
       ]);
-      expect(mockClient.query).toHaveBeenCalledWith("SELECT set_config('app.actor_id', $1, true)", ["user-789"]);
       expect(mockClient.query).toHaveBeenCalledWith("COMMIT");
       expect(mockClient.release).toHaveBeenCalled();
     });

@@ -198,17 +198,28 @@ $$;
 -- 1. This script should be executed ONCE during initial database setup,
 --    AFTER migrations have created the schemas and tables.
 --
--- 2. Password management:
---    ALTER ROLE controlpyme_runtime WITH PASSWORD '<strong-password>';
---    Store password in AWS Secrets Manager / similar secure storage.
+-- 2. Credentials (D-ARCH-264, D-ARCH-358, @controlpyme/config):
+--    PASSWORD NULL is intentional. This script must not embed a password.
+--    @controlpyme/config rejects POSTGRES_PASSWORD and DATABASE_URL. Outside tests the
+--    application pool user is controlpyme_runtime and the password is only the
+--    SecretReference POSTGRES_PASSWORD_SECRET_REF (PostgresRuntimeConfig.password).
+--    Resolving that reference and applying it to the role is production provisioning
+--    (RDS/IAM/Secrets Manager) and is out of scope for #67. Until that adapter exists,
+--    password authentication for controlpyme_runtime fails closed.
+--    Harness and integration tests connect as the elevated owner via
+--    resolveHarnessConnectionString. That path is test-only.
 --
--- 3. Connection strings:
---    - Migration runner: uses elevated role (e.g., controlpyme owner or postgres)
---    - Application pool (apps/api, apps/worker): uses controlpyme_runtime
+-- 3. Connection roles:
+--    - Migration runner: elevated role (e.g. controlpyme owner or postgres)
+--    - Application pool (apps/api, apps/worker, apps/scheduler): controlpyme_runtime
 --
 -- 4. RLS policies (#68) will be added in future migrations. Once active, RLS will
 --    enforce workspace_id boundaries at the database level, providing defense-in-depth
 --    beyond TenantDbContext application logic.
 --
--- 5. Re-running this script is safe (idempotent DO blocks), but password should
---    only be set once or via secure rotation procedures.
+-- 5. Re-running this script is safe (idempotent DO blocks) and does not set a password.
+--
+-- 6. Pre-tenant seam: reads that happen before a workspace is known (session lookup,
+--    identity resolution) must not use TenantDbContext and must not import pg/drizzle
+--    outside packages/persistence. A future system-scoped primitive belongs in this
+--    package. This script does not create it.

@@ -61,7 +61,9 @@ await withTenantDbContext(pool, { tenantContext: context, readOnly: false }, asy
 
 **Context authority (INV-SEC-033):** `TenantContext` MUST come from authenticated ActorContext (#66, future), persisted authorized job state, or explicit service-level trusted context. NEVER from unvalidated HTTP params.
 
-**Runtime role:** Application pool MUST use `controlpyme_runtime` role (not owner/superuser/BYPASSRLS). See `runtime-role-setup.sql` for provisioning script. Local harness uses elevated `controlpyme` user for migration/test convenience; production distinguishes migration runner (elevated) from runtime pool (restricted).
+**Runtime role:** Application pool MUST use `controlpyme_runtime` (not owner, not superuser, not BYPASSRLS). `runtime-role-setup.sql` creates that role with `PASSWORD NULL` on purpose. Outside tests the password is the `SecretReference` `POSTGRES_PASSWORD_SECRET_REF` from `@controlpyme/config` (`PostgresRuntimeConfig.password`). That package rejects raw `POSTGRES_PASSWORD` and `DATABASE_URL` (D-ARCH-264, D-ARCH-358). Resolving the reference and setting the role password is production provisioning and is out of scope for #67, so password authentication for `controlpyme_runtime` fails closed until that adapter exists. The harness and integration tests connect as the elevated owner through `resolveHarnessConnectionString`; that helper is test-only.
+
+**Pre-tenant seam:** `withTenantDbContext` requires a workspace. Session lookup and identity resolution that run before a workspace is known must not invent a `workspaceId` and must not import `pg` or `drizzle-orm` from `packages/access`. The dependency-cruiser allowlist already covers `packages/persistence/src`, so that future system-scoped primitive can live in this package without weakening INV-SEC-032. It is not implemented in #67.
 
 ## Money / rate persistence primitives (D-ARCH-041 / 042 / 334 / 335)
 

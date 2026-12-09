@@ -190,7 +190,7 @@ module.exports = {
     {
       name: "no-direct-tenant-db-access",
       comment:
-        "INV-SEC-032: Ordinary tenant-scoped DB access must use TenantDbContext. Direct pool/client access is restricted to persistence package internals, migrations, and integration tests.",
+        "INV-SEC-032: Ordinary tenant-scoped DB access must use TenantDbContext. Direct pool/client access is restricted to persistence package internals, migrations, and integration tests. A future system-scoped (pre-tenant) primitive stays inside packages/persistence; do not widen this allowlist to packages/access.",
       severity: "error",
       from: {
         pathNot:
