@@ -26,6 +26,7 @@ import { CapabilityGuard, RequestWorkspaceGuard } from "./authorization.guard.js
 import { createEmptyCatalog } from "./catalog-memory.js";
 import { CatalogSellerGateway } from "./catalog-seller.js";
 import { CATALOG, CatalogController } from "./catalog.controller.js";
+import { DocumentsController } from "./documents.controller.js";
 import { ExpensesController } from "./expenses.controller.js";
 import { TreasuryController } from "./treasury.controller.js";
 import { SalesController } from "./sales.controller.js";
@@ -183,6 +184,7 @@ export class AppModule {
         SalesController,
         ExpensesController,
         TreasuryController,
+        DocumentsController,
       ],
       providers: [
         { provide: RUNTIME_CONFIG, useValue: config },

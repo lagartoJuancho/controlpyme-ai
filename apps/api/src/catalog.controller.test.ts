@@ -389,6 +389,20 @@ function sampleCatalog(): CatalogRead {
     recordAccountTransfer: async () => {
       throw new Error("not used");
     },
+    listDocuments: async () => [],
+    readDocumentFile: async () => {
+      throw new Error("not used");
+    },
+    receiveDocument: async () => {
+      throw new Error("not used");
+    },
+    listPendingDocumentReviews: async () => [],
+    linkDocumentReview: async () => {
+      throw new Error("not used");
+    },
+    discardDocumentReview: async () => {
+      throw new Error("not used");
+    },
     close: async () => {},
   };
 }

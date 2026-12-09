@@ -56,6 +56,20 @@ export function createEmptyCatalog(): CatalogRead {
     recordAccountTransfer: async () => {
       throw new Error("catalog writes are unavailable");
     },
+    listDocuments: async () => [],
+    readDocumentFile: async () => {
+      throw new Error("catalog writes are unavailable");
+    },
+    receiveDocument: async () => {
+      throw new Error("catalog writes are unavailable");
+    },
+    listPendingDocumentReviews: async () => [],
+    linkDocumentReview: async () => {
+      throw new Error("catalog writes are unavailable");
+    },
+    discardDocumentReview: async () => {
+      throw new Error("catalog writes are unavailable");
+    },
     close: async () => {},
   };
 }

@@ -8,9 +8,12 @@ import { CommandInputError } from "./command-runtime.js";
 import {
   discardDocumentReview,
   DocumentIntakeError,
+  DocumentNotFoundError,
   linkDocumentReview,
+  listDocuments,
   listPendingDocumentReviews,
   MAX_DOCUMENT_BYTES,
+  readDocumentFile,
   receiveDocument,
 } from "./document-intake.js";
 import { LocalDiskBlobStore, storageKey } from "./storage.js";
@@ -75,6 +78,38 @@ describe("document commands", () => {
     harness.priorDocumentId = null;
     harness.client = {
       query: async (text: string) => {
+        if (text.includes("AS review_status")) {
+          return {
+            rowCount: 1,
+            rows: [
+              {
+                document_id: "00000000-0000-4000-8000-000000000080",
+                original_filename: "factura.pdf",
+                classification: "invoice",
+                detected_media_type: "application/pdf",
+                byte_size: "12",
+                link_status: "unlinked",
+                actor_user_id: actorId,
+                received_at: "2026-12-09 12:00:00+00",
+                duplicate_of_document_id: null,
+                review_item_id: "00000000-0000-4000-8000-000000000084",
+                review_status: "pending",
+              },
+            ],
+          };
+        }
+        if (text.includes("storage_key")) {
+          return {
+            rowCount: 1,
+            rows: [
+              {
+                storage_key: storageKey(workspaceId, "a".repeat(64)),
+                detected_media_type: "application/pdf",
+                original_filename: "factura.pdf",
+              },
+            ],
+          };
+        }
         if (text.includes("access.membership")) {
           return { rowCount: 1, rows: [{ role: harness.role }] };
         }
@@ -210,6 +245,35 @@ describe("document commands", () => {
     expect(discarded.result).toMatchObject({ status: "discarded", bytesRetained: true });
     const pending = await listPendingDocumentReviews({} as pg.Pool, workspaceId);
     expect(pending[0]).toMatchObject({ source: "ai_proposal", originalFilename: "factura.pdf" });
+    const listed = await listDocuments({} as pg.Pool, workspaceId, actorId);
+    expect(listed[0]).toMatchObject({
+      originalFilename: "factura.pdf",
+      actorUserId: actorId,
+      reviewStatus: "pending",
+    });
+    const root = await mkdtemp(join(tmpdir(), "cpy-doc-read-"));
+    try {
+      const storage = new LocalDiskBlobStore(root);
+      const key = storageKey(workspaceId, "a".repeat(64));
+      await storage.putImmutable(key, pdf);
+      const file = await readDocumentFile(
+        {} as pg.Pool,
+        storage,
+        workspaceId,
+        listed[0]!.documentId,
+        actorId,
+      );
+      expect(file.mediaType).toBe("application/pdf");
+      expect(Buffer.from(file.bytes).subarray(0, 5).toString()).toBe("%PDF-");
+      harness.client = {
+        query: async () => ({ rowCount: 0, rows: [] }),
+      };
+      await expect(
+        readDocumentFile({} as pg.Pool, storage, workspaceId, listed[0]!.documentId, actorId),
+      ).rejects.toBeInstanceOf(DocumentNotFoundError);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 });
 
@@ -234,6 +298,10 @@ describe("document bytes", () => {
       const key = storageKey(workspaceId, "a".repeat(64));
       await expect(storage.putImmutable(key, pdf)).resolves.toBe("created");
       await expect(storage.putImmutable(key, pdf)).resolves.toBe("present");
+      await expect(storage.read(key)).resolves.toEqual(pdf);
+      await expect(storage.read(storageKey(workspaceId, "b".repeat(64)))).rejects.toThrow(
+        /missing/,
+      );
       await expect(storage.putImmutable(key, new Uint8Array([1, 2, 3]))).rejects.toThrow(/match/);
       const stored = await readFile(join(root, workspaceId, "a".repeat(64)));
       expect(Buffer.from(stored).subarray(0, 5).toString()).toBe("%PDF-");

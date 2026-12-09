@@ -1,6 +1,7 @@
 import "reflect-metadata";
 import { NestFactory } from "@nestjs/core";
 import { FastifyAdapter, type NestFastifyApplication } from "@nestjs/platform-fastify";
+import { MAX_DOCUMENT_BYTES } from "@controlpyme/persistence";
 import { parseRuntimeConfig, type EnvSource, type RuntimeConfig } from "@controlpyme/config";
 import {
   startObservability,
@@ -47,6 +48,16 @@ export async function createApiApp(
       new FastifyAdapter({ logger: false }),
       { abortOnError: false, logger: false },
     );
+    await app.register(import("@fastify/multipart"), {
+      limits: {
+        fileSize: MAX_DOCUMENT_BYTES,
+        files: 1,
+        fields: 8,
+        fieldSize: 1024,
+        fieldNameSize: 100,
+      },
+      throwFileSizeLimit: true,
+    });
     await app.register(import("@fastify/cookie"));
     app
       .getHttpAdapter()

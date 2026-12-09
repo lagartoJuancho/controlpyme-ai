@@ -9,6 +9,7 @@ import { dirname, join, resolve } from "node:path";
  */
 export interface BlobStore {
   putImmutable(key: string, bytes: Uint8Array): Promise<"created" | "present">;
+  read(key: string): Promise<Uint8Array>;
 }
 
 const KEY_PATTERN = /^[0-9a-f-]{36}\/[0-9a-f]{64}$/;
@@ -17,13 +18,7 @@ export class LocalDiskBlobStore implements BlobStore {
   constructor(private readonly root: string) {}
 
   async putImmutable(key: string, bytes: Uint8Array): Promise<"created" | "present"> {
-    if (!KEY_PATTERN.test(key)) {
-      throw new Error("storage key is not a workspace hash path");
-    }
-    const path = resolve(this.root, ...key.split("/"));
-    if (!path.startsWith(resolve(this.root))) {
-      throw new Error("storage key escapes the root");
-    }
+    const path = storedPath(this.root, key);
     await mkdir(dirname(path), { recursive: true });
     try {
       const handle = await open(path, "wx");
@@ -46,6 +41,28 @@ export class LocalDiskBlobStore implements BlobStore {
       return "present";
     }
   }
+
+  async read(key: string): Promise<Uint8Array> {
+    try {
+      return new Uint8Array(await readFile(storedPath(this.root, key)));
+    } catch (error) {
+      if (isMissing(error)) {
+        throw new Error("stored bytes are missing");
+      }
+      throw error;
+    }
+  }
+}
+
+function storedPath(root: string, key: string): string {
+  if (!KEY_PATTERN.test(key)) {
+    throw new Error("storage key is not a workspace hash path");
+  }
+  const path = resolve(root, ...key.split("/"));
+  if (!path.startsWith(resolve(root))) {
+    throw new Error("storage key escapes the root");
+  }
+  return path;
 }
 
 export function storageKey(workspaceId: string, sha256: string): string {
@@ -54,6 +71,10 @@ export function storageKey(workspaceId: string, sha256: string): string {
 
 function isAlreadyThere(error: unknown): boolean {
   return error !== null && typeof error === "object" && "code" in error && error.code === "EEXIST";
+}
+
+function isMissing(error: unknown): boolean {
+  return error !== null && typeof error === "object" && "code" in error && error.code === "ENOENT";
 }
 
 export function joinForTest(root: string, key: string): string {

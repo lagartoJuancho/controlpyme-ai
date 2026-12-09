@@ -7,6 +7,7 @@
  * ActorContext (INV-SEC-033). Each read runs in a read-only TenantDbContext.
  * Balances are the same confirmed-movement sum as the cash commands.
  */
+import { join } from "node:path";
 import pg from "pg";
 import type { CommandSuccess } from "./command-runtime.js";
 import {
@@ -54,6 +55,24 @@ import {
   type PaymentRecording,
   type RecordedPayment,
 } from "./payment.js";
+import {
+  discardDocumentReview as discardDocumentReviewCommand,
+  linkDocumentReview as linkDocumentReviewCommand,
+  listDocuments as listDocumentsQuery,
+  listPendingDocumentReviews as listPendingDocumentReviewsQuery,
+  readDocumentFile as readDocumentFileQuery,
+  receiveDocument as receiveDocumentCommand,
+  type DiscardedDocumentReview,
+  type DocumentDiscard,
+  type DocumentLinking,
+  type DocumentReception,
+  type LinkedDocumentReview,
+  type ListedDocument,
+  type PendingDocumentReview,
+  type ReceivedDocument,
+  type StoredDocumentFile,
+} from "./document-intake.js";
+import { LocalDiskBlobStore, type BlobStore } from "./storage.js";
 import {
   listAccountTransfers as listAccountTransfersQuery,
   listOpeningBalances as listOpeningBalancesQuery,
@@ -144,6 +163,18 @@ export type CatalogRead = {
   recordAccountTransfer(
     input: AccountTransferRecording,
   ): Promise<CommandSuccess<RecordedAccountTransfer>>;
+  listDocuments(workspaceId: string, actorUserId: string | null): Promise<ListedDocument[]>;
+  readDocumentFile(
+    workspaceId: string,
+    documentId: string,
+    actorUserId: string | null,
+  ): Promise<StoredDocumentFile>;
+  receiveDocument(
+    input: Omit<DocumentReception, "storage">,
+  ): Promise<CommandSuccess<ReceivedDocument>>;
+  listPendingDocumentReviews(workspaceId: string): Promise<PendingDocumentReview[]>;
+  linkDocumentReview(input: DocumentLinking): Promise<CommandSuccess<LinkedDocumentReview>>;
+  discardDocumentReview(input: DocumentDiscard): Promise<CommandSuccess<DiscardedDocumentReview>>;
   close(): Promise<void>;
 };
 
@@ -294,8 +325,9 @@ export async function resolveSeller(
   );
 }
 
-export function openCatalogRead(connectionString: string): CatalogRead {
+export function openCatalogRead(connectionString: string, storage?: BlobStore): CatalogRead {
   const pool = new pg.Pool({ connectionString });
+  const blobs = storage ?? new LocalDiskBlobStore(join(process.cwd(), "data", "document-blobs"));
   return {
     listCustomers: (workspaceId) => listCustomers(pool, workspaceId),
     listSellers: (workspaceId) => listSellers(pool, workspaceId),
@@ -327,6 +359,13 @@ export function openCatalogRead(connectionString: string): CatalogRead {
     recordOpeningBalance: (input) => recordOpeningBalanceCommand(pool, input),
     recordPartnerWithdrawal: (input) => recordPartnerWithdrawalCommand(pool, input),
     recordAccountTransfer: (input) => recordAccountTransferCommand(pool, input),
+    listDocuments: (workspaceId, actorUserId) => listDocumentsQuery(pool, workspaceId, actorUserId),
+    readDocumentFile: (workspaceId, documentId, actorUserId) =>
+      readDocumentFileQuery(pool, blobs, workspaceId, documentId, actorUserId),
+    receiveDocument: (input) => receiveDocumentCommand(pool, { ...input, storage: blobs }),
+    listPendingDocumentReviews: (workspaceId) => listPendingDocumentReviewsQuery(pool, workspaceId),
+    linkDocumentReview: (input) => linkDocumentReviewCommand(pool, input),
+    discardDocumentReview: (input) => discardDocumentReviewCommand(pool, input),
     close: () => pool.end(),
   };
 }
