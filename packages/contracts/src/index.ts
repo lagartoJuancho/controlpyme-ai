@@ -7,3 +7,5 @@ export const contractsPackage = {
   name: "@controlpyme/contracts",
   ownership: "platform",
 } as const;
+
+export * from "./audit/index.js";

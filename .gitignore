@@ -76,8 +76,10 @@ logs/
 Thumbs.db
 
 # Local data and generated files
+.delivery-v2/
 tmp/
 temp/
+scripts/delivery-v2/tmp-format-*.mjs
 uploads/
 /storage/
 artifacts/out/
