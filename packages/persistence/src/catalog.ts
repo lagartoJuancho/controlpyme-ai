@@ -11,6 +11,11 @@ import { join } from "node:path";
 import pg from "pg";
 import type { CommandSuccess } from "./command-runtime.js";
 import {
+  readOperationalDashboard,
+  type OperationalDashboard,
+  type OperationalDashboardQuery,
+} from "./dashboard.js";
+import {
   readConsolidatedCash,
   recordCollection as recordCollectionCommand,
   type CollectionRecording,
@@ -132,6 +137,7 @@ export type CatalogRead = {
   listAccounts(workspaceId: string): Promise<CatalogAccount[]>;
   listBalances(workspaceId: string): Promise<CatalogBalance[]>;
   readConsolidatedCash(workspaceId: string): Promise<string>;
+  readOperationalDashboard(query: OperationalDashboardQuery): Promise<OperationalDashboard>;
   resolveSeller(workspaceId: string, userId: string): Promise<SellerAssociation>;
   registerParty(input: PartyRegistration): Promise<CommandSuccess<PartyRecord>>;
   openFinancialAccount(
@@ -336,6 +342,7 @@ export function openCatalogRead(connectionString: string, storage?: BlobStore): 
     listAccounts: (workspaceId) => listAccounts(pool, workspaceId),
     listBalances: (workspaceId) => listBalances(pool, workspaceId),
     readConsolidatedCash: (workspaceId) => readConsolidatedCash(pool, workspaceId),
+    readOperationalDashboard: (query) => readOperationalDashboard(pool, query),
     resolveSeller: (workspaceId, userId) => resolveSeller(pool, workspaceId, userId),
     registerParty: (input) => registerPartyCommand(pool, input),
     openFinancialAccount: (input) => openFinancialAccountCommand(pool, input),

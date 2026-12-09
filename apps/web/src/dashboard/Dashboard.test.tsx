@@ -1,0 +1,129 @@
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { Dashboard } from "./Dashboard.js";
+import type { OperationalDashboard } from "./load.js";
+
+const today = "2026-12-09";
+
+describe("Dashboard", () => {
+  beforeEach(() => {
+    cleanup();
+  });
+
+  it("opens on the current month and can switch to today", async () => {
+    const ranges: string[] = [];
+    render(
+      <Dashboard
+        today={today}
+        load={(from, to) => {
+          ranges.push(`${from}:${to}`);
+          return Promise.resolve({ status: "ok", data: workspace(from, to) });
+        }}
+      />,
+    );
+    expect(await screen.findByText("$ 3.000,00")).toBeInTheDocument();
+    expect(screen.getByText("IVA estimado")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "No es una obligación fiscal confirmada. El débito es el IVA de ventas todavía sin facturar.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Abrir la cola" })).toHaveAttribute(
+      "href",
+      "/revision",
+    );
+    expect(screen.getByText("Banco")).toBeInTheDocument();
+    expect(screen.getByText("No")).toBeInTheDocument();
+    expect(ranges).toEqual(["2026-12-01:2026-12-09"]);
+
+    fireEvent.click(screen.getByRole("button", { name: "Hoy" }));
+    expect(await screen.findByText(/del 09\/12\/2026 al 09\/12\/2026/)).toBeInTheDocument();
+    expect(ranges).toEqual(["2026-12-01:2026-12-09", "2026-12-09:2026-12-09"]);
+
+    fireEvent.change(screen.getByLabelText("Desde"), { target: { value: "2026-12-05" } });
+    expect(await screen.findByText(/del 05\/12\/2026 al 09\/12\/2026/)).toBeInTheDocument();
+    expect(ranges.at(-1)).toBe("2026-12-05:2026-12-09");
+  });
+
+  it("shows a failed read", async () => {
+    render(<Dashboard today={today} load={() => Promise.resolve({ status: "error" })} />);
+    expect(await screen.findByText("No pudimos cargar los datos.")).toBeInTheDocument();
+  });
+
+  it("hides company figures from a seller", async () => {
+    render(
+      <Dashboard today={today} load={() => Promise.resolve({ status: "ok", data: seller() })} />,
+    );
+    expect(
+      await screen.findByText("Ves tus ventas y los cobros imputados a esas ventas."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Gastos")).not.toBeInTheDocument();
+    expect(screen.queryByText("IVA estimado")).not.toBeInTheDocument();
+    expect(screen.queryByRole("table")).not.toBeInTheDocument();
+  });
+});
+
+function workspace(from: string, to: string): OperationalDashboard {
+  const empty = from === to;
+  return {
+    currency: "ARS",
+    from,
+    to,
+    scope: "workspace",
+    sales: {
+      netAmountMinor: empty ? "0" : "300000",
+      vatAmountMinor: empty ? "0" : "63000",
+      totalAmountMinor: empty ? "0" : "363000",
+      invoiced: false,
+    },
+    collectedAmountMinor: empty ? "0" : "90000",
+    receivableOpenAmountMinor: "363500",
+    economicExpenseAmountMinor: empty ? "0" : "18000",
+    paidAmountMinor: empty ? "0" : "5000",
+    payableOpenAmountMinor: "15100",
+    cashAccounts: [
+      {
+        accountId: "77777777-7777-4777-8777-777777777777",
+        name: "Banco reservado",
+        kind: "bank",
+        includedInCash: false,
+        balanceMinor: "55000",
+      },
+      {
+        accountId: "66666666-6666-4666-8666-666666666666",
+        name: "Efectivo local",
+        kind: "cash",
+        includedInCash: true,
+        balanceMinor: "150000",
+      },
+    ],
+    cashIncludedAmountMinor: "150000",
+    estimatedVat: {
+      basis: "uninvoiced_sales",
+      debitAmountMinor: empty ? "0" : "63000",
+      creditAmountMinor: empty ? "0" : "2100",
+      netAmountMinor: empty ? "0" : "60900",
+    },
+    partnerWithdrawalsAmountMinor: empty ? "0" : "20000",
+    pendingReviewCount: 1,
+    pendingProposalCount: 2,
+  };
+}
+
+function seller(): OperationalDashboard {
+  return {
+    currency: "ARS",
+    from: "2026-12-01",
+    to: "2026-12-09",
+    scope: "seller",
+    sales: {
+      netAmountMinor: "100000",
+      vatAmountMinor: "21000",
+      totalAmountMinor: "121000",
+      invoiced: false,
+    },
+    collectedAmountMinor: "60000",
+    receivableOpenAmountMinor: "121500",
+  };
+}

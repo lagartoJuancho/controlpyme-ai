@@ -421,6 +421,9 @@ function catalog(overrides: Partial<CatalogRead> = {}): CatalogRead {
     discardDocumentReview: async () => {
       throw new Error("not used");
     },
+    readOperationalDashboard: async () => {
+      throw new Error("not used");
+    },
     close: async () => {},
     ...overrides,
   };
