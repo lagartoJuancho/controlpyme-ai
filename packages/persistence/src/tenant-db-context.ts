@@ -140,7 +140,7 @@ export async function withTenantDbContext<T>(
  *
  * Uses SET LOCAL to ensure settings are transaction-scoped and never leak to pooled connections.
  * These variables are available to:
- * - RLS policies (current_setting('app.workspace_id')) — #68, future
+ * - RLS policies (current_setting('app.workspace_id'))
  * - Application queries (for logging, audit, debugging)
  * - PostgreSQL triggers/functions (future)
  *
