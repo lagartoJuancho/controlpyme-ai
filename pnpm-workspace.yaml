@@ -13,22 +13,22 @@ catalog:
   secretlint: 13.0.5
   "@secretlint/secretlint-rule-preset-recommend": 13.0.5
   "@secretlint/secretlint-rule-pattern": 13.0.5
-  zod: 4.1.12
+  zod: 4.6.7
   tsx: 4.22.4
   "@types/node": 24.13.3
   react: 19.2.7
   react-dom: 19.2.7
   "@types/react": 19.2.17
   "@types/react-dom": 19.2.3
-  vite: 7.3.6
+  vite: 7.3.8
   "@vitejs/plugin-react": 5.1.4
-  happy-dom: 20.14.0
+  happy-dom: 21.0.4
   "@tanstack/react-router": 1.170.39
   "@tanstack/router-devtools": 1.167.2
-  "@nestjs/common": 12.0.1
-  "@nestjs/core": 12.0.1
-  "@nestjs/platform-fastify": 12.0.1
-  fastify: 5.12.1
+  "@nestjs/common": 12.6.3
+  "@nestjs/core": 12.6.3
+  "@nestjs/platform-fastify": 12.6.3
+  fastify: 5.12.8
   reflect-metadata: 0.2.2
   rxjs: 7.8.2
   "@opentelemetry/api": 1.9.0
@@ -39,7 +39,18 @@ engineStrict: true
 packageManagerStrict: true
 
 overrides:
+  # dependency-cruiser still resolves a vulnerable picomatch; 4.0.7 patches GHSA-c2c7-rcm5-vvqj.
   picomatch: 4.0.7
+  # postcss@8.5.28 and magicast@0.5.4 allow ^1.2.1, which includes vulnerable 1.2.1.
+  # 1.2.4 is the newest 1.2.x that satisfies both ranges and patches GHSA-68fv-2mgg-jv7q.
+  source-map-js: 1.2.4
+  # @tanstack/router-core allows seroval ^1.6.2/^1.6.7, which still admits 1.6.7.
+  # 1.6.12 is the newest 1.6 patch (>=1.6.8) for GHSA-97r2-qh9m-474h, GHSA-wp97-x4hv-qvhp
+  # and GHSA-7rv5-mrxv-xcr9. 1.9.1 was published the same day as this change, so it is not taken.
+  seroval: 1.6.12
+  # happy-dom@21.0.4 still allows ws ^8.21.0, which includes vulnerable 8.21.3.
+  # 8.23.1 patches GHSA-37g9-w4hg-h9qr and stays inside that range.
+  ws: 8.23.1
 
 allowBuilds:
   esbuild: true
