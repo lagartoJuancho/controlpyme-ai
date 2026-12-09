@@ -614,6 +614,64 @@ requirements:
       movement. A transfer cannot use one account for both sides. Bank fees are
       not folded into the amount. HTTP rejects the same account before the command.
 
+  - id: D-DOC-010
+    source: CPY-BASE-04
+    criticality: CRITICAL
+    milestone: M3
+    epics: [EP-14-014]
+    vertical_slices: [VS-06]
+    implementation:
+      modules: [persistence]
+      issue: "EP-14-014"
+    verification:
+      - type: unit-test
+        ref: packages/persistence/src/document-intake.test.ts
+      - type: postgresql-integration
+        ref: packages/persistence/src/document-intake.integration.test.ts
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      A receipt stores the original file name, declared and detected media type,
+      size, SHA-256 and a storage key. The bytes stay outside PostgreSQL.
+      HTTP and the review screen are not in this slice. Independent security
+      review is still open.
+
+  - id: D-DOC-011
+    source: CPY-BASE-04
+    criticality: CRITICAL
+    milestone: M3
+    epics: [EP-14-014]
+    vertical_slices: [VS-06]
+    implementation:
+      modules: [persistence]
+      issue: "EP-14-014"
+    verification:
+      - type: postgresql-integration
+        ref: packages/persistence/src/document-intake.integration.test.ts
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      The same bytes in one workspace reuse the blob and open another receipt
+      that points at the first. The hash does not make the content true and
+      does not create a sale, expense, collection or payment.
+
+  - id: D-ARCH-092
+    source: CPY-BASE-13
+    criticality: CRITICAL
+    milestone: M3
+    epics: [EP-14-014]
+    vertical_slices: [VS-06]
+    implementation:
+      modules: [persistence]
+      issue: "EP-14-014"
+    verification:
+      - type: postgresql-integration
+        ref: packages/persistence/src/document-intake.integration.test.ts
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      StoredBlob is the bytes and Document is the receipt. An unlinked receipt
+      opens a review item. An admin or operator links it to an existing
+      operation or discards the review. The file remains. The source column
+      accepts an AI proposal, and this command only writes a human upload.
+
   - id: D-ARCH-300
     source: CPY-BASE-13
     criticality: MATERIAL

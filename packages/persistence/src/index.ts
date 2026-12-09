@@ -161,6 +161,26 @@ export {
   type RecordedPayment,
 } from "./payment.js";
 export {
+  discardDocumentReview,
+  DocumentIntakeError,
+  linkDocumentReview,
+  listPendingDocumentReviews,
+  MAX_DOCUMENT_BYTES,
+  receiveDocument,
+  type DiscardedDocumentReview,
+  type DocumentClassification,
+  type DocumentDiscard,
+  type DocumentLinking,
+  type DocumentMediaType,
+  type DocumentReception,
+  type DocumentSubject,
+  type DocumentSubjectType,
+  type LinkedDocumentReview,
+  type PendingDocumentReview,
+  type ReceivedDocument,
+} from "./document-intake.js";
+export { LocalDiskBlobStore, storageKey, type BlobStore } from "./storage.js";
+export {
   listAccountTransfers,
   listOpeningBalances,
   listPartnerWithdrawals,
