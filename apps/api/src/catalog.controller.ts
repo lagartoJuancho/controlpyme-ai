@@ -6,17 +6,30 @@
  * A seller does not receive the cash position.
  */
 
+import { randomUUID } from "node:crypto";
 import {
+  BadRequestException,
+  ConflictException,
   Controller,
   Get,
+  HttpCode,
   HttpException,
   Inject,
   InternalServerErrorException,
+  Post,
+  Req,
+  UnprocessableEntityException,
   UseGuards,
 } from "@nestjs/common";
 import type { ActorContext, MembershipRole } from "@controlpyme/access";
-import type { CatalogRead } from "@controlpyme/persistence";
-import type { ZodType } from "zod";
+import {
+  CommandInputError,
+  IdempotencyConflictError,
+  MasterDataError,
+  type CatalogRead,
+} from "@controlpyme/persistence";
+import type { FastifyRequest } from "fastify";
+import { ZodError, type ZodType } from "zod";
 import { Actor } from "./actor.decorator.js";
 import {
   catalogAccountsSchema,
@@ -24,8 +37,13 @@ import {
   catalogPartiesSchema,
   catalogSellersSchema,
   consolidatedCashSchema,
+  openAccountBodySchema,
+  openAccountResponseSchema,
+  registerPartyBodySchema,
+  registerPartyResponseSchema,
 } from "./catalog.schema.js";
 import { CapabilityGuard, RequireCapability } from "./authorization.guard.js";
+import { CsrfGuard } from "./csrf.guard.js";
 import { RequireRole, RoleGuard } from "./role.guard.js";
 import { SessionGuard } from "./session.guard.js";
 
@@ -39,7 +57,12 @@ const OPERATING_ROLES = [
   "SELLER",
 ] as const satisfies readonly MembershipRole[];
 const TREASURY_ROLES = ["ADMIN", "OPERATOR", "OWNER"] as const satisfies readonly MembershipRole[];
+const WRITE_GUARDS = [SessionGuard, CapabilityGuard, RoleGuard, CsrfGuard] as const;
 const UNREADABLE = { error: "No pudimos leer el catálogo." };
+const INVALID = { error: "Revisá los datos." };
+const CONFLICT = { error: "Esa clave ya se usó con otros datos." };
+const DUPLICATE = { error: "Ya hay un registro con esos datos." };
+const UNPROCESSABLE = { error: "No se pudo guardar." };
 
 @Controller("catalog")
 @UseGuards(...CATALOG_GUARDS)
@@ -91,6 +114,66 @@ export class CatalogController {
     }, consolidatedCashSchema);
   }
 
+  @Post("parties")
+  @HttpCode(200)
+  @UseGuards(...WRITE_GUARDS)
+  @RequireCapability("session.use")
+  @RequireRole(...TREASURY_ROLES)
+  async createParty(@Actor() actor: ActorContext, @Req() request: FastifyRequest) {
+    const body = registerPartyBodySchema.safeParse(request.body);
+    if (!body.success) {
+      throw new BadRequestException(INVALID);
+    }
+    const input = body.data;
+    return this.command(async () => {
+      const saved = await this.catalog.registerParty({
+        workspaceId: actor.workspaceId,
+        actorId: actor.userId,
+        idempotencyKey: idempotencyKey(request),
+        commandId: randomUUID(),
+        correlationId: randomUUID(),
+        partyId: input.partyId,
+        displayName: input.displayName,
+        ...(input.taxId === undefined ? {} : { taxId: input.taxId }),
+        customer: input.customer,
+        seller: input.seller,
+        supplier: input.supplier === true,
+        partner: false,
+        ...(input.sellerUserId === undefined ? {} : { sellerUserId: input.sellerUserId }),
+      });
+      return { replayed: saved.replayed, commandId: saved.commandId, party: saved.result };
+    }, registerPartyResponseSchema);
+  }
+
+  @Post("accounts")
+  @HttpCode(200)
+  @UseGuards(...WRITE_GUARDS)
+  @RequireCapability("session.use")
+  @RequireRole(...TREASURY_ROLES)
+  async createAccount(@Actor() actor: ActorContext, @Req() request: FastifyRequest) {
+    const body = openAccountBodySchema.safeParse(request.body);
+    if (!body.success) {
+      throw new BadRequestException(INVALID);
+    }
+    const input = body.data;
+    return this.command(async () => {
+      const saved = await this.catalog.openFinancialAccount({
+        workspaceId: actor.workspaceId,
+        actorId: actor.userId,
+        idempotencyKey: idempotencyKey(request),
+        commandId: randomUUID(),
+        correlationId: randomUUID(),
+        accountId: input.accountId,
+        name: input.name,
+        kind: input.kind,
+        currency: input.currency,
+        includedInCash: input.includedInCash,
+        movesCash: input.kind !== "canje",
+      });
+      return { replayed: saved.replayed, commandId: saved.commandId, account: saved.result };
+    }, openAccountResponseSchema);
+  }
+
   private async read<T>(load: () => Promise<T>, schema: ZodType<T>): Promise<T> {
     try {
       return schema.parse(await load());
@@ -101,4 +184,44 @@ export class CatalogController {
       throw new InternalServerErrorException(UNREADABLE);
     }
   }
+
+  private async command<T>(load: () => Promise<T>, schema: ZodType<T>): Promise<T> {
+    try {
+      return schema.parse(await load());
+    } catch (error) {
+      if (error instanceof HttpException) {
+        throw error;
+      }
+      if (error instanceof CommandInputError || error instanceof ZodError) {
+        throw new BadRequestException(INVALID);
+      }
+      if (error instanceof IdempotencyConflictError) {
+        throw new ConflictException(CONFLICT);
+      }
+      if (error instanceof MasterDataError) {
+        throw new UnprocessableEntityException(UNPROCESSABLE);
+      }
+      if (postgresCode(error) === "23505") {
+        throw new ConflictException(DUPLICATE);
+      }
+      throw new InternalServerErrorException(UNREADABLE);
+    }
+  }
+}
+
+function idempotencyKey(request: FastifyRequest): string {
+  const value = request.headers["idempotency-key"];
+  const key = Array.isArray(value) ? value[0] : value;
+  if (typeof key !== "string" || key.trim() === "" || key.length > 256) {
+    throw new BadRequestException({ error: "La clave de idempotencia no es válida." });
+  }
+  return key.trim();
+}
+
+function postgresCode(error: unknown): string | undefined {
+  if (error !== null && typeof error === "object" && "code" in error) {
+    const code = error.code;
+    return typeof code === "string" ? code : undefined;
+  }
+  return undefined;
 }

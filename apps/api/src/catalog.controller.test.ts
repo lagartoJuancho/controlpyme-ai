@@ -8,9 +8,20 @@ import {
 } from "@controlpyme/persistence";
 import { startObservability, type ObservabilityRuntime } from "@controlpyme/observability";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
+import {
+  CommandInputError,
+  IdempotencyConflictError,
+  type PartyRegistration,
+} from "@controlpyme/persistence";
 import { createApiApp } from "./server.js";
+import {
+  CSRF_COOKIE_NAME,
+  CSRF_HEADER,
+  OAUTH_STATE_COOKIE,
+  PKCE_COOKIE,
+} from "./auth.controller.js";
+import { CSRF_FORBIDDEN } from "./csrf.guard.js";
 import { CATALOG_FORBIDDEN } from "./role.guard.js";
-import { OAUTH_STATE_COOKIE, PKCE_COOKIE } from "./auth.controller.js";
 import { SESSION_COOKIE_NAME } from "./session.guard.js";
 
 const USER = "11111111-1111-4111-8111-111111111111";
@@ -162,6 +173,165 @@ describe("catalog HTTP", () => {
     expect(cash.statusCode).toBe(500);
     expect(JSON.stringify(cash.json())).not.toMatch(/secret|cash_movement|archived/);
   });
+
+  it("creates a customer once for the same idempotency key and rejects a seller", async () => {
+    const seen: PartyRegistration[] = [];
+    const catalog = sampleCatalog();
+    catalog.registerParty = async (input) => {
+      const previous = seen.find((item) => item.idempotencyKey === input.idempotencyKey);
+      if (previous !== undefined && previous.displayName !== input.displayName) {
+        throw new IdempotencyConflictError();
+      }
+      if (previous !== undefined) {
+        return {
+          replayed: true,
+          commandId: previous.commandId,
+          result: {
+            partyId: previous.partyId,
+            displayName: previous.displayName,
+            taxId: previous.taxId ?? null,
+            customer: previous.customer,
+            seller: previous.seller,
+            supplier: previous.supplier === true,
+            partner: false,
+            sellerUserId: previous.sellerUserId ?? null,
+          },
+        };
+      }
+      seen.push(input);
+      return {
+        replayed: false,
+        commandId: input.commandId,
+        result: {
+          partyId: input.partyId,
+          displayName: input.displayName,
+          taxId: input.taxId ?? null,
+          customer: input.customer,
+          seller: input.seller,
+          supplier: input.supplier === true,
+          partner: false,
+          sellerUserId: input.sellerUserId ?? null,
+        },
+      };
+    };
+    const admin = await boot("ADMIN", catalog);
+    const body = {
+      partyId: "77777777-7777-4777-8777-777777777777",
+      displayName: "Ana",
+      customer: true,
+      seller: false,
+    };
+    const missingKey = await admin.http.inject({
+      method: "POST",
+      url: "/catalog/parties",
+      headers: {
+        cookie: `${SESSION_COOKIE_NAME}=${admin.session}; ${CSRF_COOKIE_NAME}=${admin.csrf}`,
+        [CSRF_HEADER]: admin.csrf,
+      },
+      payload: body,
+    });
+    expect(missingKey.statusCode).toBe(400);
+
+    const missingCsrf = await admin.http.inject({
+      method: "POST",
+      url: "/catalog/parties",
+      headers: {
+        cookie: `${SESSION_COOKIE_NAME}=${admin.session}`,
+        "idempotency-key": "party-1",
+      },
+      payload: body,
+    });
+    expect(missingCsrf.statusCode).toBe(403);
+    expect(missingCsrf.json()).toEqual(CSRF_FORBIDDEN);
+
+    const created = await admin.http.inject({
+      method: "POST",
+      url: "/catalog/parties",
+      headers: {
+        cookie: `${SESSION_COOKIE_NAME}=${admin.session}; ${CSRF_COOKIE_NAME}=${admin.csrf}`,
+        [CSRF_HEADER]: admin.csrf,
+        "idempotency-key": "party-1",
+      },
+      payload: body,
+    });
+    expect(created.statusCode).toBe(200);
+    expect(created.json()).toMatchObject({
+      replayed: false,
+      party: { displayName: "Ana", customer: true, partner: false },
+    });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]?.workspaceId).toBe(WORKSPACE);
+    expect(seen[0]?.actorId).toBe(USER);
+
+    const replayed = await admin.http.inject({
+      method: "POST",
+      url: "/catalog/parties",
+      headers: {
+        cookie: `${SESSION_COOKIE_NAME}=${admin.session}; ${CSRF_COOKIE_NAME}=${admin.csrf}`,
+        [CSRF_HEADER]: admin.csrf,
+        "idempotency-key": "party-1",
+      },
+      payload: body,
+    });
+    expect(replayed.statusCode).toBe(200);
+    expect(replayed.json()).toMatchObject({ replayed: true, commandId: seen[0]?.commandId });
+    expect(seen).toHaveLength(1);
+
+    const conflict = await admin.http.inject({
+      method: "POST",
+      url: "/catalog/parties",
+      headers: {
+        cookie: `${SESSION_COOKIE_NAME}=${admin.session}; ${CSRF_COOKIE_NAME}=${admin.csrf}`,
+        [CSRF_HEADER]: admin.csrf,
+        "idempotency-key": "party-1",
+      },
+      payload: { ...body, displayName: "Otra" },
+    });
+    expect(conflict.statusCode).toBe(409);
+    expect(JSON.stringify(conflict.json())).not.toMatch(/fingerprint|idempotency key was/);
+    await app?.close();
+    app = undefined;
+
+    const seller = await boot("SELLER", sellerCatalog());
+    const denied = await seller.http.inject({
+      method: "POST",
+      url: "/catalog/parties",
+      headers: {
+        cookie: `${SESSION_COOKIE_NAME}=${seller.session}; ${CSRF_COOKIE_NAME}=${seller.csrf}`,
+        [CSRF_HEADER]: seller.csrf,
+        "idempotency-key": "party-2",
+      },
+      payload: body,
+    });
+    expect(denied.statusCode).toBe(403);
+    expect(denied.json()).toEqual(CATALOG_FORBIDDEN);
+  });
+
+  it("does not echo the command error when canje is asked to move cash", async () => {
+    const catalog = sampleCatalog();
+    catalog.openFinancialAccount = async () => {
+      throw new CommandInputError("canje cancels a receivable without cash");
+    };
+    const admin = await boot("ADMIN", catalog);
+    const response = await admin.http.inject({
+      method: "POST",
+      url: "/catalog/accounts",
+      headers: {
+        cookie: `${SESSION_COOKIE_NAME}=${admin.session}; ${CSRF_COOKIE_NAME}=${admin.csrf}`,
+        [CSRF_HEADER]: admin.csrf,
+        "idempotency-key": "account-1",
+      },
+      payload: {
+        accountId: "99999999-9999-4999-8999-999999999999",
+        name: "Canje",
+        kind: "canje",
+        currency: "ARS",
+        includedInCash: true,
+      },
+    });
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({ error: "Revisá los datos." });
+  });
 });
 
 function sampleCatalog(): CatalogRead {
@@ -173,6 +343,12 @@ function sampleCatalog(): CatalogRead {
     listBalances: async () => [{ accountId: ACCOUNT, balanceMinor: "100000" }],
     readConsolidatedCash: async () => "100000",
     resolveSeller: async () => ({ outcome: "absent" }),
+    registerParty: async () => {
+      throw new Error("not used");
+    },
+    openFinancialAccount: async () => {
+      throw new Error("not used");
+    },
     close: async () => {},
   };
 }
@@ -238,7 +414,11 @@ async function boot(
     headers: { cookie: `${OAUTH_STATE_COOKIE}=${state}; ${PKCE_COOKIE}=${verifier}` },
   });
   expect(callback.statusCode).toBe(200);
-  return { http, session: cookieValue(callback.headers, SESSION_COOKIE_NAME) };
+  return {
+    http,
+    session: cookieValue(callback.headers, SESSION_COOKIE_NAME),
+    csrf: cookieValue(callback.headers, CSRF_COOKIE_NAME),
+  };
 }
 
 async function seed(

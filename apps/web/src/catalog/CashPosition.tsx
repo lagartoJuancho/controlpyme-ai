@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { formatArsMinor } from "../money/format-ars.js";
 import "./catalog.css";
-import { loadCashPosition } from "./load.js";
+import { AccountCreateForm } from "./CreateForms.js";
+import { createAccount, loadCashPosition, loadWriteSession, type WriteSession } from "./load.js";
 import { loadMessage } from "./messages.js";
 import type { CashView, CatalogAccount, CatalogBalance } from "./types.js";
 
@@ -13,10 +14,18 @@ const KIND_LABEL = {
 
 interface CashPositionProps {
   load?: () => Promise<CashView>;
+  session?: () => Promise<WriteSession>;
+  createAccount?: typeof createAccount;
 }
 
-export function CashPosition({ load = loadCashPosition }: CashPositionProps) {
+export function CashPosition({
+  load = loadCashPosition,
+  session = loadWriteSession,
+  createAccount: saveAccount = createAccount,
+}: CashPositionProps) {
   const [view, setView] = useState<CashView | undefined>();
+  const [write, setWrite] = useState<WriteSession>({ status: "hidden" });
+  const [version, setVersion] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -28,7 +37,19 @@ export function CashPosition({ load = loadCashPosition }: CashPositionProps) {
     return () => {
       active = false;
     };
-  }, [load]);
+  }, [load, version]);
+
+  useEffect(() => {
+    let active = true;
+    void session().then((next) => {
+      if (active) {
+        setWrite(next);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [session]);
 
   return (
     <div className="catalog-page">
@@ -36,6 +57,12 @@ export function CashPosition({ load = loadCashPosition }: CashPositionProps) {
       <p className="catalog-lead">Dinero en las cuentas de la empresa.</p>
       {view === undefined ? <p className="catalog-message">Cargando caja…</p> : null}
       {view !== undefined ? <CashTotal cash={view.cash} /> : null}
+      {write.status === "ready" ? (
+        <AccountCreateForm
+          submit={(input) => saveAccount(write.csrfToken, input)}
+          onSaved={() => setVersion((current) => current + 1)}
+        />
+      ) : null}
       {view !== undefined ? (
         <section className="catalog-section" aria-label="Cuentas">
           <h2>Cuentas</h2>

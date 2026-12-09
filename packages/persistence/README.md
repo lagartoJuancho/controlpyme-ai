@@ -104,7 +104,7 @@ Technical fixture `persistence.concurrency_probe` proves the primitives against 
 - Collection (EP-14-010): an admin, or a seller on that seller's sales, records a collection. Bank and cash write one incoming movement for the full amount. Only an allocation reduces the receivable. Canje is fully allocated and writes no movement. Unallocated cash is customer credit and does not generate commission. Opening balances are not stored.
 - Expense and payment (EP-14-012, EP-14-013): an admin or operator confirms a supplier expense and can pay it from bank or cash. Invoice A keeps entered net as the economic expense and net plus entered VAT as the payable. Invoice C uses the entered total for both, with no computable VAT. One outgoing movement covers the full payment. Only an allocation reduces the payable. Unallocated cash out is supplier credit. Canje is not a payment.
 - Partner treasury (EP-14-013): an admin records one opening balance per bank or cash account, with an explicit date and provenance. An admin records a partner withdrawal as cash out, not as an expense. An admin or operator transfers between two own accounts with one outgoing and one incoming movement. Consolidated cash changes only when one side is excluded. Capital contributions are outside the MVP.
-- Catalog reads: customers, sellers, suppliers, accounts, per-account balances and consolidated cash. Each read is a read-only TenantDbContext. Seller association for a user is the same `parties.seller` lookup.
+- Catalog reads: customers, sellers, suppliers, accounts, per-account balances and consolidated cash. Each read is a read-only TenantDbContext. Seller association for a user is the same `parties.seller` lookup. Party and account creates use the existing commands.
 
 ## Boundaries
 

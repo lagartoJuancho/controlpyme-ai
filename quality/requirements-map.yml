@@ -1006,8 +1006,9 @@ requirements:
     notes: >
       system.idempotency_record stores workspace, scope, key, fingerprint, command id and
       result. The same key and payload replays that result. The same key and a different
-      payload raises a conflict and does not run the handler. HTTP Idempotency-Key wiring
-      remains EP-14-007. Independent security review is still open.
+      payload raises a conflict and does not run the handler. HTTP Idempotency-Key is
+      wired for party and account creates. Sale, collection, expense and treasury
+      commands still need that header. Independent security review is still open.
 
   - id: D-ARCH-058
     source: CPY-BASE-13
@@ -1018,9 +1019,16 @@ requirements:
     implementation:
       modules: [command-runtime, api, web]
     verification:
-      - type: contract-test
-        ref: planned/web-idempotency-key
-    status: PLANNED
+      - type: unit-test
+        ref: apps/api/src/catalog.controller.test.ts
+      - type: unit-test
+        ref: apps/web/src/catalog/CreateForms.test.tsx
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      A catalog create sends Idempotency-Key. The same key and the same payload replay
+      the stored party or account. The same key and a different payload respond 409.
+      The other material commands are not on HTTP yet. Independent security review is
+      still open.
 
   - id: D-ARCH-065
     source: CPY-BASE-13

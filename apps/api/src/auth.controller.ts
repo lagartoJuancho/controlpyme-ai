@@ -164,8 +164,12 @@ export class AuthController {
   @Get("me")
   @UseGuards(SessionGuard, CapabilityGuard)
   @RequireCapability("session.use")
-  async me(@Actor() actor: ActorContext) {
-    return toActorView(actor);
+  async me(@Actor() actor: ActorContext, @Req() request: FastifyRequest) {
+    const csrfCookie = request.cookies?.[CSRF_COOKIE_NAME];
+    return {
+      ...toActorView(actor),
+      csrfToken: typeof csrfCookie === "string" && csrfCookie.length > 0 ? csrfCookie : null,
+    };
   }
 
   private oauthCookieOptions() {

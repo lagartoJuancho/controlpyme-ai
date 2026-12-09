@@ -1,15 +1,24 @@
 import { useEffect, useState } from "react";
 import "./catalog.css";
-import { loadPartyCatalog } from "./load.js";
+import { PartyCreateForm } from "./CreateForms.js";
+import { createParty, loadPartyCatalog, loadWriteSession, type WriteSession } from "./load.js";
 import { loadMessage } from "./messages.js";
 import type { CatalogParty, CatalogSeller, LoadResult, PartyView } from "./types.js";
 
 interface PartyListsProps {
   load?: () => Promise<PartyView>;
+  session?: () => Promise<WriteSession>;
+  createParty?: typeof createParty;
 }
 
-export function PartyLists({ load = loadPartyCatalog }: PartyListsProps) {
+export function PartyLists({
+  load = loadPartyCatalog,
+  session = loadWriteSession,
+  createParty: saveParty = createParty,
+}: PartyListsProps) {
   const [view, setView] = useState<PartyView | undefined>();
+  const [write, setWrite] = useState<WriteSession>({ status: "hidden" });
+  const [version, setVersion] = useState(0);
 
   useEffect(() => {
     let active = true;
@@ -21,13 +30,50 @@ export function PartyLists({ load = loadPartyCatalog }: PartyListsProps) {
     return () => {
       active = false;
     };
-  }, [load]);
+  }, [load, version]);
+
+  useEffect(() => {
+    let active = true;
+    void session().then((next) => {
+      if (active) {
+        setWrite(next);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [session]);
 
   return (
     <div className="catalog-page">
       <h1>Configuración</h1>
       <p className="catalog-lead">Clientes, vendedores y proveedores de la empresa.</p>
       {view === undefined ? <p className="catalog-message">Cargando catálogos…</p> : null}
+      {write.status === "ready" ? (
+        <>
+          <PartyCreateForm
+            legend="Nuevo cliente"
+            submitLabel="Guardar cliente"
+            role="customer"
+            submit={(input) => saveParty(write.csrfToken, input)}
+            onSaved={() => setVersion((current) => current + 1)}
+          />
+          <PartyCreateForm
+            legend="Nuevo vendedor"
+            submitLabel="Guardar vendedor"
+            role="seller"
+            submit={(input) => saveParty(write.csrfToken, input)}
+            onSaved={() => setVersion((current) => current + 1)}
+          />
+          <PartyCreateForm
+            legend="Nuevo proveedor"
+            submitLabel="Guardar proveedor"
+            role="supplier"
+            submit={(input) => saveParty(write.csrfToken, input)}
+            onSaved={() => setVersion((current) => current + 1)}
+          />
+        </>
+      ) : null}
       {view === undefined ? null : (
         <>
           <PartySection title="Clientes" result={view.customers} empty="Todavía no hay clientes." />

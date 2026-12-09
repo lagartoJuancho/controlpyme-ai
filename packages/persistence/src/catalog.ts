@@ -7,8 +7,18 @@
  * Balances are the same confirmed-movement sum as the cash commands.
  */
 import pg from "pg";
+import type { CommandSuccess } from "./command-runtime.js";
 import { readConsolidatedCash } from "./collection.js";
-import { readSellerAssociation, type SellerAssociation } from "./master-data.js";
+import {
+  openFinancialAccount as openFinancialAccountCommand,
+  readSellerAssociation,
+  registerParty as registerPartyCommand,
+  type FinancialAccountOpening,
+  type FinancialAccountRecord,
+  type PartyRecord,
+  type PartyRegistration,
+  type SellerAssociation,
+} from "./master-data.js";
 import { withTenantDbContext } from "./tenant-db-context.js";
 
 export class CatalogReadError extends Error {
@@ -52,6 +62,10 @@ export type CatalogRead = {
   listBalances(workspaceId: string): Promise<CatalogBalance[]>;
   readConsolidatedCash(workspaceId: string): Promise<string>;
   resolveSeller(workspaceId: string, userId: string): Promise<SellerAssociation>;
+  registerParty(input: PartyRegistration): Promise<CommandSuccess<PartyRecord>>;
+  openFinancialAccount(
+    input: FinancialAccountOpening,
+  ): Promise<CommandSuccess<FinancialAccountRecord>>;
   close(): Promise<void>;
 };
 
@@ -199,6 +213,8 @@ export function openCatalogRead(connectionString: string): CatalogRead {
     listBalances: (workspaceId) => listBalances(pool, workspaceId),
     readConsolidatedCash: (workspaceId) => readConsolidatedCash(pool, workspaceId),
     resolveSeller: (workspaceId, userId) => resolveSeller(pool, workspaceId, userId),
+    registerParty: (input) => registerPartyCommand(pool, input),
+    openFinancialAccount: (input) => openFinancialAccountCommand(pool, input),
     close: () => pool.end(),
   };
 }
