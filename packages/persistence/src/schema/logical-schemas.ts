@@ -3,7 +3,8 @@
  * Product module schemas are declared here for ownership conventions.
  * Technical fixtures in this package live under `persistence` until product tables land.
  *
- * TenantDbContext / RLS (D-ARCH-411, EP-14-004) are intentionally not implemented here.
+ * RLS on foundation tables is D-ARCH-248 (#68). TenantDbContext remains the
+ * application wrapper (D-ARCH-411); this map does not open a database connection.
  */
 
 /** Final product logical schemas — ownership by module; empty until vertical slices. */
@@ -57,5 +58,5 @@ export const TENANT_OWNED_OWNERSHIP = {
   primaryKey: ["workspace_id", "id"],
   idIsNotAuthorization: true,
   tenantDbContext: "deferred-to-EP-14-004",
-  rls: "deferred-to-EP-14-004",
+  rls: "forced-workspace-policy",
 } as const;

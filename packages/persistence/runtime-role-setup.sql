@@ -10,7 +10,7 @@
 -- 3. NOT granted BYPASSRLS (Row-Level Security bypass) privilege
 -- 4. CAN connect to database
 -- 5. CAN use schemas
--- 6. CAN read/write tables within tenant context (future RLS will enforce boundaries)
+-- 6. CAN read/write tables; RLS (#68) hides other workspaces and a missing setting
 --
 -- Baseline: D-ARCH-411, C-ARCH-003, C-ARCH-008
 -- Related: #68 (RLS policies), #65 (WorkOS sessions), #66 (ActorContext)
@@ -144,6 +144,23 @@ END
 $$;
 
 -- ============================================================================
+-- Pre-tenant functions (#68). Fixed predicates; not a general RLS bypass.
+-- The definer role is NOLOGIN and is not granted to this runtime role.
+-- ============================================================================
+
+GRANT EXECUTE ON FUNCTION
+  access.lookup_session_by_token_hash(text),
+  access.insert_session(uuid, text, uuid, uuid, text, timestamptz, integer, timestamptz, timestamptz, timestamptz, timestamptz),
+  access.touch_session(uuid, timestamptz),
+  access.revoke_session(uuid, timestamptz),
+  access.revoke_sessions_for_user(uuid, timestamptz),
+  access.delete_expired_sessions(timestamptz),
+  access.lookup_user_by_workos_user_id(text),
+  access.lookup_workspace_by_workos_organization_id(text),
+  access.lookup_membership(uuid, uuid)
+TO controlpyme_runtime;
+
+-- ============================================================================
 -- Verification queries (for manual inspection)
 -- ============================================================================
 
@@ -213,13 +230,11 @@ $$;
 --    - Migration runner: elevated role (e.g. controlpyme owner or postgres)
 --    - Application pool (apps/api, apps/worker, apps/scheduler): controlpyme_runtime
 --
--- 4. RLS policies (#68) will be added in future migrations. Once active, RLS will
---    enforce workspace_id boundaries at the database level, providing defense-in-depth
---    beyond TenantDbContext application logic.
+-- 4. RLS (#68) is in migration 0006. This role is subject to it. The pre-tenant
+--    functions above are the only EXECUTE grants, and each one names a single key.
 --
 -- 5. Re-running this script is safe (idempotent DO blocks) and does not set a password.
 --
--- 6. Pre-tenant seam: reads that happen before a workspace is known (session lookup,
---    identity resolution) must not use TenantDbContext and must not import pg/drizzle
---    outside packages/persistence. A future system-scoped primitive belongs in this
---    package. This script does not create it.
+-- 6. Pre-tenant seam: session lookup and identity resolution must not use
+--    TenantDbContext. They call the functions granted above. This script does not
+--    grant the definer role and does not grant BYPASSRLS to controlpyme_runtime.

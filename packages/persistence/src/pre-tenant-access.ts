@@ -5,6 +5,9 @@
  * Session lookup by token hash and WorkOS identity resolution cannot use
  * withTenantDbContext: there is no workspace to set yet. Those queries live
  * here, inside packages/persistence, and never set a workspace session variable.
+ * Under RLS (#68) they call fixed SECURITY DEFINER functions. The functions
+ * name one token, one external id, or one membership. They are not a way to
+ * read another workspace's rows, and this module never sets app.workspace_id.
  * packages/access consumes this port and does not import pg or drizzle-orm.
  *
  * The password passed to createPreTenantAccess is already resolved by the caller.
@@ -215,8 +218,7 @@ export function createSqlPreTenantAccess(db: SqlQueryable): PreTenantHandle {
     async findMembership(userId, workspaceId) {
       const result = await query(
         `SELECT workspace_id, user_id, role, status, authorization_version
-         FROM access.membership
-         WHERE user_id = $1 AND workspace_id = $2`,
+         FROM access.lookup_membership($1, $2)`,
         [userId, workspaceId],
       );
       const first = result.rows[0];
@@ -224,33 +226,26 @@ export function createSqlPreTenantAccess(db: SqlQueryable): PreTenantHandle {
     },
 
     async insertSession(session) {
-      await query(
-        `INSERT INTO access.session (
-           id, token_hash, user_id, workspace_id, external_session_id,
-           auth_time, authorization_version, created_at, last_activity_at, expires_at, revoked_at
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-        [
-          session.id,
-          session.tokenHash,
-          session.userId,
-          session.workspaceId,
-          session.externalSessionId,
-          session.authTime,
-          session.authorizationVersion,
-          session.createdAt,
-          session.lastActivityAt,
-          session.expiresAt,
-          session.revokedAt,
-        ],
-      );
+      await query(`SELECT access.insert_session($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`, [
+        session.id,
+        session.tokenHash,
+        session.userId,
+        session.workspaceId,
+        session.externalSessionId,
+        session.authTime,
+        session.authorizationVersion,
+        session.createdAt,
+        session.lastActivityAt,
+        session.expiresAt,
+        session.revokedAt,
+      ]);
     },
 
     async findSessionByTokenHash(tokenHash) {
       const result = await query(
         `SELECT id, token_hash, user_id, workspace_id, external_session_id,
                 auth_time, authorization_version, created_at, last_activity_at, expires_at, revoked_at
-         FROM access.session
-         WHERE token_hash = $1`,
+         FROM access.lookup_session_by_token_hash($1)`,
         [tokenHash],
       );
       const first = result.rows[0];
@@ -258,37 +253,27 @@ export function createSqlPreTenantAccess(db: SqlQueryable): PreTenantHandle {
     },
 
     async touchSession(sessionId, lastActivityAt) {
-      await query(`UPDATE access.session SET last_activity_at = $2 WHERE id = $1`, [
-        sessionId,
-        lastActivityAt,
-      ]);
+      await query(`SELECT access.touch_session($1, $2)`, [sessionId, lastActivityAt]);
     },
 
     async revokeSession(sessionId, revokedAt) {
-      await query(
-        `UPDATE access.session SET revoked_at = $2 WHERE id = $1 AND revoked_at IS NULL`,
-        [sessionId, revokedAt],
-      );
+      await query(`SELECT access.revoke_session($1, $2)`, [sessionId, revokedAt]);
     },
 
     async revokeSessionsForUser(userId, revokedAt) {
-      await query(
-        `UPDATE access.session SET revoked_at = $2 WHERE user_id = $1 AND revoked_at IS NULL`,
-        [userId, revokedAt],
-      );
+      await query(`SELECT access.revoke_sessions_for_user($1, $2)`, [userId, revokedAt]);
     },
 
     async deleteExpiredSessions(now) {
-      const result = await query(`DELETE FROM access.session WHERE expires_at <= $1`, [now]);
-      return result.rowCount ?? 0;
+      const result = await query(`SELECT access.delete_expired_sessions($1) AS deleted`, [now]);
+      const first = result.rows[0];
+      return first === undefined ? 0 : asInteger(row(first).deleted);
     },
 
     async findUsersByWorkosUserId(workosUserId) {
       const result = await query(
         `SELECT id, workos_user_id, email, name
-         FROM ${USER_TABLE}
-         WHERE workos_user_id = $1
-         LIMIT 2`,
+         FROM access.lookup_user_by_workos_user_id($1)`,
         [workosUserId],
       );
       return result.rows.map((item) => userFromRow(row(item)));
@@ -297,9 +282,7 @@ export function createSqlPreTenantAccess(db: SqlQueryable): PreTenantHandle {
     async findWorkspacesByWorkosOrganizationId(workosOrganizationId) {
       const result = await query(
         `SELECT id, name, workos_organization_id
-         FROM access.workspace
-         WHERE workos_organization_id = $1
-         LIMIT 2`,
+         FROM access.lookup_workspace_by_workos_organization_id($1)`,
         [workosOrganizationId],
       );
       return result.rows.map((item) => workspaceFromRow(row(item)));
