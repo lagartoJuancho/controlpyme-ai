@@ -336,6 +336,7 @@ try {
       "src/confirmed-sale.integration.test.ts",
       "src/sale-proposal.integration.test.ts",
       "src/collection.integration.test.ts",
+      "src/received-check.integration.test.ts",
       "src/commission.integration.test.ts",
       "src/expense-payment.integration.test.ts",
       "src/treasury-position.integration.test.ts",

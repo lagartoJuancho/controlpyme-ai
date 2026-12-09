@@ -34,7 +34,7 @@ describe("Shell", () => {
     expect(screen.getByText("Respaldo y administración")).toBeInTheDocument();
   });
 
-  it("renders all 12 navigation links", async () => {
+  it("renders all 13 navigation links", async () => {
     const history = createMemoryHistory({ initialEntries: ["/"] });
     const router = createRouter({ routeTree, history });
 
@@ -47,6 +47,7 @@ describe("Shell", () => {
     expect(screen.getByRole("link", { name: "Ventas" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Gastos" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Caja" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Cheques" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Forecast" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Comisiones" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Impuestos" })).toBeInTheDocument();

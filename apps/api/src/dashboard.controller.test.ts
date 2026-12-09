@@ -168,6 +168,8 @@ function workspace(from: string, to: string): OperationalDashboard {
     collectedAmountMinor: "90000",
     receivableOpenAmountMinor: "363500",
     commissions: { accruedAmountMinor: "0", paidAmountMinor: "0", pendingAmountMinor: "0" },
+    checksInPortfolioAmountMinor: "0",
+    withholdingsAmountMinor: "0",
     economicExpenseAmountMinor: "18000",
     paidAmountMinor: "5000",
     payableOpenAmountMinor: "15100",
@@ -210,6 +212,8 @@ function seller(from: string, to: string): OperationalDashboard {
     collectedAmountMinor: "60000",
     receivableOpenAmountMinor: "121500",
     commissions: { accruedAmountMinor: "10000", paidAmountMinor: "0", pendingAmountMinor: "10000" },
+    checksInPortfolioAmountMinor: "0",
+    withholdingsAmountMinor: "0",
   };
 }
 

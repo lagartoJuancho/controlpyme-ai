@@ -29,6 +29,7 @@ import { CATALOG, CatalogController } from "./catalog.controller.js";
 import { DashboardController } from "./dashboard.controller.js";
 import { DocumentsController } from "./documents.controller.js";
 import { ExpensesController } from "./expenses.controller.js";
+import { ChecksController } from "./checks.controller.js";
 import { CommissionsController } from "./commissions.controller.js";
 import { TreasuryController } from "./treasury.controller.js";
 import { SalesController } from "./sales.controller.js";
@@ -188,6 +189,7 @@ export class AppModule {
         ExpensesController,
         TreasuryController,
         CommissionsController,
+        ChecksController,
         DocumentsController,
       ],
       providers: [

@@ -294,13 +294,25 @@ requirements:
         ref: apps/api/src/sales.controller.test.ts
       - type: unit-test
         ref: apps/web/src/sales/SalesBoard.test.tsx
+      - type: unit-test
+        ref: packages/persistence/src/received-check.test.ts
+      - type: postgresql-integration
+        ref: packages/persistence/src/received-check.integration.test.ts
+      - type: unit-test
+        ref: apps/api/src/checks.controller.test.ts
+      - type: unit-test
+        ref: apps/web/src/checks/ChecksPanel.test.tsx
     status: IMPLEMENTED_UNVERIFIED
     notes: >
       A confirmed collection on a bank or cash account writes one incoming cash
-      movement for the full amount. Canje writes none. No commission row is
-      generated because no rate is configured. HTTP collection is admin or the
-      seller of that sale, with Idempotency-Key. Independent security review is
-      still open.
+      movement for the received amount. A withholding reduces the receivable and
+      does not enter cash. A received check reduces the receivable and stays out
+      of cash until an admin or operator clears it into a bank account. Bounce
+      before clear restores the receivable; a cleared check cannot bounce. Canje
+      writes none. No commission row is generated because no rate is configured.
+      HTTP collection is admin, operator, or the seller of that sale, with
+      Idempotency-Key. Juan confirmed withholdings and the check portfolio for
+      this cut. Independent security review is still open.
 
   - id: R-COL-002
     source: CPY-BASE-03
@@ -334,9 +346,10 @@ requirements:
         ref: packages/persistence/src/collection.integration.test.ts
     status: IMPLEMENTED_UNVERIFIED
     notes: >
-      The live receivable is the sale total minus collection allocations. The
-      confirmation snapshot on sales.receivable stays unchanged. An unallocated
-      collection does not change that balance.
+      The live receivable is the sale total minus collection allocations, plus
+      reversals of a bounced check. The confirmation snapshot on sales.receivable
+      stays unchanged. An unallocated collection does not change that balance.
+      A withholding is allocated, so it does reduce the balance, and it is not cash.
 
   - id: R-CASH-001
     source: CPY-BASE-03

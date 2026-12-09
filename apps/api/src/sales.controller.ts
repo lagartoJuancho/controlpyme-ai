@@ -1,7 +1,7 @@
 /**
  * Confirmed sale and collection. The workspace and the actor come from ActorContext.
- * An active admin confirms a sale. An admin, or a seller on that seller's own
- * sales, records a collection. The seller list is limited to that seller.
+ * An active admin confirms a sale. An admin, an operator, or a seller on that
+ * seller's own sales, records a collection. The seller list is limited to that seller.
  * A seller or an admin can also submit a sale proposal. That proposal is not a
  * sale: VAT and the receivable appear only when an admin confirms the current
  * version. An admin can correct that version or reject it.
@@ -63,7 +63,7 @@ const READ_ROLES = [
   "OWNER",
   "SELLER",
 ] as const satisfies readonly MembershipRole[];
-const COLLECT_ROLES = ["ADMIN", "SELLER"] as const satisfies readonly MembershipRole[];
+const COLLECT_ROLES = ["ADMIN", "OPERATOR", "SELLER"] as const satisfies readonly MembershipRole[];
 const PROPOSE_ROLES = ["ADMIN", "SELLER"] as const satisfies readonly MembershipRole[];
 const UNREADABLE = { error: "No pudimos leer las ventas." };
 const INVALID = { error: "Revisá los datos." };
@@ -146,8 +146,15 @@ export class SalesController {
         correlationId: randomUUID(),
         collectionId: input.collectionId,
         customerPartyId: input.customerPartyId,
-        financialAccountId: input.financialAccountId,
+        ...(input.financialAccountId === undefined
+          ? {}
+          : { financialAccountId: input.financialAccountId }),
         amountMinor: input.amountMinor,
+        ...(input.withholdingAmountMinor === undefined
+          ? {}
+          : { withholdingAmountMinor: input.withholdingAmountMinor }),
+        ...(input.withholdingKind === undefined ? {} : { withholdingKind: input.withholdingKind }),
+        ...(input.check === undefined ? {} : { check: input.check }),
         collectionDate: input.collectionDate,
         currency: input.currency,
         ...(input.note === undefined ? {} : { note: input.note }),

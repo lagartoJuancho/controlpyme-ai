@@ -74,6 +74,8 @@ describe("operational dashboard", () => {
         paidAmountMinor: "4000",
         pendingAmountMinor: "6000",
       },
+      checksInPortfolioAmountMinor: "25000",
+      withholdingsAmountMinor: "3000",
       economicExpenseAmountMinor: "18000",
       paidAmountMinor: "5000",
       payableOpenAmountMinor: "15100",
@@ -112,6 +114,8 @@ describe("operational dashboard", () => {
     expect(sql).toContain("cash_position_movement");
     expect(sql).toContain("commission_cash_movement");
     expect(sql).toContain("commissions.sale_commission");
+    expect(sql).toContain("treasury.received_check");
+    expect(sql).toContain("collection_allocation_reversal");
     expect(sql).not.toContain("open_amount_minor");
   });
 
@@ -142,6 +146,8 @@ describe("operational dashboard", () => {
         paidAmountMinor: "0",
         pendingAmountMinor: "10000",
       },
+      checksInPortfolioAmountMinor: "8000",
+      withholdingsAmountMinor: "500",
     });
   });
 
@@ -243,6 +249,8 @@ function workspaceRow(): Record<string, string | null> {
     commissions_accrued: "10000",
     commissions_paid: "4000",
     commissions_pending: "6000",
+    checks_in_portfolio: "25000",
+    withholdings: "3000",
     collected: "90000",
     receivable_open: "363500",
     expense_economic: "18000",
@@ -265,6 +273,8 @@ function sellerRow(): Record<string, string | null> {
     commissions_accrued: "10000",
     commissions_paid: "0",
     commissions_pending: "10000",
+    checks_in_portfolio: "8000",
+    withholdings: "500",
     collected: "60000",
     receivable_open: "121500",
     expense_economic: null,

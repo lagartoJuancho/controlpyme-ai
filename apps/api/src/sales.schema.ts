@@ -21,12 +21,26 @@ export const confirmSaleBodySchema = z
   })
   .strict();
 
+const withholdingKind = z.enum(["iibb", "ganancias", "suss", "iva", "otra"]);
+const nonNegativeMinor = z.string().regex(/^(?:0|[1-9]\d{0,18})$/);
+
 export const recordCollectionBodySchema = z
   .object({
     collectionId: z.uuid(),
     customerPartyId: z.uuid(),
-    financialAccountId: z.uuid(),
+    financialAccountId: z.uuid().optional(),
     amountMinor: minor,
+    withholdingAmountMinor: nonNegativeMinor.optional(),
+    withholdingKind: withholdingKind.optional(),
+    check: z
+      .object({
+        checkNumber: z.string().trim().min(1).max(40),
+        issuerBank: z.string().trim().min(1).max(120),
+        issueDate: day.optional(),
+        dueDate: day,
+      })
+      .strict()
+      .optional(),
     collectionDate: day,
     currency,
     note: z.string().trim().min(1).max(200).optional(),
@@ -41,7 +55,22 @@ export const recordCollectionBodySchema = z
       )
       .max(20),
   })
-  .strict();
+  .strict()
+  .superRefine((value, context) => {
+    const withholding = value.withholdingAmountMinor ?? "0";
+    if (withholding === "0" && value.withholdingKind !== undefined) {
+      context.addIssue({ code: "custom", path: ["withholdingKind"], message: "empty" });
+    }
+    if (withholding !== "0" && value.withholdingKind === undefined) {
+      context.addIssue({ code: "custom", path: ["withholdingKind"], message: "required" });
+    }
+    if (value.check === undefined && value.financialAccountId === undefined) {
+      context.addIssue({ code: "custom", path: ["financialAccountId"], message: "required" });
+    }
+    if (value.check !== undefined && value.financialAccountId !== undefined) {
+      context.addIssue({ code: "custom", path: ["financialAccountId"], message: "absent" });
+    }
+  });
 
 const confirmedSaleSchema = z.object({
   saleId: z.uuid(),
@@ -77,16 +106,20 @@ export const confirmSaleResponseSchema = z.object({
 const recordedCollectionSchema = z.object({
   collectionId: z.uuid(),
   customerPartyId: z.uuid(),
-  financialAccountId: z.uuid(),
-  accountKind: z.enum(["bank", "cash", "canje"]),
+  financialAccountId: z.uuid().nullable(),
+  accountKind: z.enum(["bank", "cash", "canje", "check"]),
+  instrument: z.enum(["account", "check"]),
   currency: z.string(),
   amountMinor: z.string(),
+  withholdingAmountMinor: z.string().regex(/^\d+$/),
+  withholdingKind: withholdingKind.nullable(),
   allocatedAmountMinor: z.string(),
   unallocatedAmountMinor: z.string(),
   collectionDate: z.string(),
   note: z.string().nullable(),
   cashMoved: z.boolean(),
   cashMovementId: z.uuid().nullable(),
+  checkId: z.uuid().nullable(),
   commissionGenerated: z.literal(false),
   allocations: z.array(
     z.object({

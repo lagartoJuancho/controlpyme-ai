@@ -21,7 +21,9 @@ export {
 export {
   cashMovement,
   collection,
+  collectionAllocationReversal,
   collectionSaleAllocation,
+  receivedCheck,
   reconciliationSchema,
 } from "./collection.js";
 export {

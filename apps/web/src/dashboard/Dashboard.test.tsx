@@ -92,6 +92,8 @@ function workspace(from: string, to: string): OperationalDashboard {
       paidAmountMinor: empty ? "0" : "4000",
       pendingAmountMinor: empty ? "0" : "6000",
     },
+    checksInPortfolioAmountMinor: empty ? "0" : "25000",
+    withholdingsAmountMinor: empty ? "0" : "3000",
     economicExpenseAmountMinor: empty ? "0" : "18000",
     paidAmountMinor: empty ? "0" : "5000",
     payableOpenAmountMinor: "15100",
@@ -145,5 +147,7 @@ function seller(): OperationalDashboard {
       paidAmountMinor: "0",
       pendingAmountMinor: "10000",
     },
+    checksInPortfolioAmountMinor: "8000",
+    withholdingsAmountMinor: "500",
   };
 }

@@ -123,6 +123,26 @@ function Figures({ dashboard }: { dashboard: OperationalDashboard }) {
           <Line label="Pendientes" amount={dashboard.commissions.pendingAmountMinor} />
           <a href="/comisiones">Ver comisiones</a>
         </Card>
+        <Card
+          title="Cheques en cartera"
+          note={
+            seller
+              ? "Los tuyos, todavía sin acreditar."
+              : "Todavía sin acreditar. No entran en la caja."
+          }
+          amount={dashboard.checksInPortfolioAmountMinor}
+        >
+          <a href="/cheques">Ver cheques</a>
+        </Card>
+        <Card
+          title="Retenciones"
+          note={
+            seller
+              ? "Las de tus cobros que siguen vigentes. No entran en la caja."
+              : "Acumuladas y vigentes. No entran en la caja."
+          }
+          amount={dashboard.withholdingsAmountMinor}
+        />
         {dashboard.economicExpenseAmountMinor !== undefined ? (
           <Card
             title="Gastos"

@@ -43,6 +43,8 @@ const shared = {
       pendingAmountMinor: minor,
     })
     .strict(),
+  checksInPortfolioAmountMinor: minor,
+  withholdingsAmountMinor: minor,
 };
 
 export const dashboardQuerySchema = z

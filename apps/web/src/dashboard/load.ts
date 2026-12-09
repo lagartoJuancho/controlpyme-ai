@@ -26,6 +26,8 @@ export type OperationalDashboard = {
     paidAmountMinor: string;
     pendingAmountMinor: string;
   };
+  checksInPortfolioAmountMinor: string;
+  withholdingsAmountMinor: string;
   economicExpenseAmountMinor?: string;
   paidAmountMinor?: string;
   payableOpenAmountMinor?: string;

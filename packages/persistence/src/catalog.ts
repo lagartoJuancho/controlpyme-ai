@@ -22,6 +22,20 @@ import {
   type RecordedCollection,
 } from "./collection.js";
 import {
+  bounceReceivedCheck as bounceReceivedCheckCommand,
+  clearReceivedCheck as clearReceivedCheckCommand,
+  depositReceivedCheck as depositReceivedCheckCommand,
+  listReceivedChecks as listReceivedChecksQuery,
+  type BouncedCheck,
+  type CheckBounce,
+  type CheckClearance,
+  type CheckDeposit,
+  type CheckStatus,
+  type ClearedCheck,
+  type DepositedCheck,
+  type ListedReceivedCheck,
+} from "./received-check.js";
+import {
   confirmSale as confirmSaleCommand,
   listConfirmedSales as listConfirmedSalesQuery,
   type ConfirmedSale,
@@ -157,6 +171,14 @@ export type CatalogRead = {
   listConfirmedSales(workspaceId: string, actorId: string): Promise<readonly ConfirmedSale[]>;
   confirmSale(input: SaleConfirmation): Promise<CommandSuccess<ConfirmedSale>>;
   recordCollection(input: CollectionRecording): Promise<CommandSuccess<RecordedCollection>>;
+  listReceivedChecks(
+    workspaceId: string,
+    sellerPartyId: string | null,
+    status: CheckStatus | null,
+  ): Promise<readonly ListedReceivedCheck[]>;
+  depositReceivedCheck(input: CheckDeposit): Promise<CommandSuccess<DepositedCheck>>;
+  clearReceivedCheck(input: CheckClearance): Promise<CommandSuccess<ClearedCheck>>;
+  bounceReceivedCheck(input: CheckBounce): Promise<CommandSuccess<BouncedCheck>>;
   listPendingSaleProposals(workspaceId: string, actorId: string): Promise<readonly SaleProposal[]>;
   submitSaleProposal(input: SaleProposalSubmission): Promise<CommandSuccess<SaleProposal>>;
   correctSaleProposal(input: SaleProposalCorrection): Promise<CommandSuccess<SaleProposal>>;
@@ -378,6 +400,11 @@ export function openCatalogRead(connectionString: string, storage?: BlobStore): 
       listConfirmedSalesQuery(pool, workspaceId, actorId),
     confirmSale: (input) => confirmSaleCommand(pool, input),
     recordCollection: (input) => recordCollectionCommand(pool, input),
+    listReceivedChecks: (workspaceId, sellerPartyId, status) =>
+      listReceivedChecksQuery(pool, workspaceId, sellerPartyId, status),
+    depositReceivedCheck: (input) => depositReceivedCheckCommand(pool, input),
+    clearReceivedCheck: (input) => clearReceivedCheckCommand(pool, input),
+    bounceReceivedCheck: (input) => bounceReceivedCheckCommand(pool, input),
     listPendingSaleProposals: (workspaceId, actorId) =>
       listPendingSaleProposalsQuery(pool, workspaceId, actorId),
     submitSaleProposal: (input) => submitSaleProposalCommand(pool, input),
