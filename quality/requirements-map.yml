@@ -1373,23 +1373,25 @@ requirements:
     vertical_slices: []
     implementation:
       modules: [access, api]
-      issue: "#65"
+      issue: "#65, #66"
     verification:
       - type: unit-test
-        ref: packages/access/src/types.ts
+        ref: packages/access/src/authorization.test.ts
       - type: unit-test
         ref: packages/access/src/session-service.test.ts
       - type: unit-test
-        ref: packages/access/src/seller-association-validator.test.ts
+        ref: apps/api/src/authorization.guard.test.ts
       - type: unit-test
-        ref: apps/api/src/actor.decorator.ts
+        ref: apps/api/src/auth.controller.test.ts
+      - type: postgresql-integration
+        ref: packages/access/src/session-service.integration.test.ts
     status: IMPLEMENTED_UNVERIFIED
     notes: >
-      ActorContext type with user, workspace, membership, role, capabilities, scopes, auth assurance
-      and session. Minimal implementation for #65; full capabilities/scopes matrix deferred to #66.
-      SessionGuard attaches ActorContext to request; @Actor() decorator injects it into controllers.
-      ACTIVE SELLER fail-closed via ISellerAssociationValidator port (security review finding 3);
-      FailClosedSellerValidator always returns false until EP-14-008 Seller persistence.
+      ActorContext carries user, workspace, membership, role, the closed M0 capability set, scope,
+      session auth assurance and session. Session validation rebuilds it from the current Membership.
+      CapabilityGuard and RequestWorkspaceGuard separate unauthenticated (401), unauthorized (403)
+      and domain-invalid (422). A caller-supplied workspace id must match the actor. authAssurance
+      is session only; MFA/step-up remain #69. Independent security review is still open.
 
   - id: D-ARCH-240
     source: CPY-BASE-13
@@ -1490,7 +1492,49 @@ requirements:
       explicit lifecycle Commands added per review. membership-mutations.integration.test.ts
       executes in the PostgreSQL 18 persistence harness and membership-mutations.unit.test.ts
       provides deterministic unit coverage.
-      Capabilities/scopes runtime resolution and ActorContext remain EP-14-004 continuation (#66).
+      #66 maps those roles onto a closed M0 capability set. The role name is not the
+      authorization decision.
+
+  - id: D-ARCH-245
+    source: CPY-BASE-13
+    criticality: CRITICAL
+    milestone: M0
+    epics: [EP-14-004]
+    vertical_slices: []
+    implementation:
+      modules: [access]
+      issue: "#66"
+    verification:
+      - type: unit-test
+        ref: packages/access/src/authorization.test.ts
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      M0 capabilities are a closed code constant: session.use, access.membership.read,
+      access.membership.mutate. There is no grant table, no wildcard, and no permission builder.
+      Financial module capabilities are not invented. Independent security review is still open.
+
+  - id: D-ARCH-246
+    source: CPY-BASE-13
+    criticality: CRITICAL
+    milestone: M0
+    epics: [EP-14-004]
+    vertical_slices: []
+    implementation:
+      modules: [access]
+      issue: "#66"
+    verification:
+      - type: unit-test
+        ref: packages/access/src/authorization.test.ts
+      - type: unit-test
+        ref: packages/access/src/seller-scope.test.ts
+      - type: postgresql-integration
+        ref: packages/access/src/session-service.integration.test.ts
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      SELLER scope is granted only for an ACTIVE membership when the resolver returns exactly
+      one seller id. Absent, ambiguous, or invalid associations produce no capabilities.
+      FailClosedSellerScopeResolver stays absent until EP-14-008 stores the Seller association.
+      Independent security review is still open.
 
   - id: D-ARCH-252
     source: CPY-BASE-13
@@ -1500,12 +1544,16 @@ requirements:
     vertical_slices: []
     implementation:
       modules: [persistence]
-      issue: "#64, #86"
+      issue: "#64, #86, #66"
     verification:
       - type: postgresql-integration
         ref: packages/persistence/src/access-identity.integration.test.ts
       - type: postgresql-integration
         ref: packages/persistence/src/membership-mutations.integration.test.ts
+      - type: unit-test
+        ref: packages/access/src/authorization.test.ts
+      - type: unit-test
+        ref: packages/access/src/session-service.test.ts
     status: IMPLEMENTED_UNVERIFIED
     notes: >
       Transaction-bound monotonic authorization_version advance primitive implemented (G3-7).
@@ -1513,9 +1561,10 @@ requirements:
       participation with role/status mutation. #86 implements mutation Commands that increment
       authorization_version exactly once per material change in same transaction; no-op preserves
       version. membership-mutations.integration.test.ts executes in the PostgreSQL 18 persistence
-      harness and membership-mutations.unit.test.ts provides deterministic unit coverage. Session
-      runtime, ActorContext invalidation workflow, and WorkOS session synchronization remain EP-14-004
-      continuation scope.
+      harness and membership-mutations.unit.test.ts provides deterministic unit coverage. #65
+      compares the session authorization_version with the current Membership on every validation.
+      #66 revalidateActor rejects a held ActorContext when that version or the ACTIVE status no
+      longer matches. WorkOS session revocation sync remains later scope.
 
   - id: D-ARCH-272
     source: CPY-BASE-13
@@ -1681,7 +1730,7 @@ requirements:
     vertical_slices: []
     implementation:
       modules: [persistence]
-      issue: "#67"
+      issue: "#67, #66"
     verification:
       - type: unit-test
         ref: packages/persistence/src/tenant-db-context.test.ts
@@ -1689,16 +1738,19 @@ requirements:
         ref: packages/persistence/src/tenant-db-context.integration.test.ts
       - type: architecture-test
         ref: packages/persistence/src/tenant-db-context.ts
+      - type: unit-test
+        ref: apps/api/src/auth.controller.test.ts
+      - type: unit-test
+        ref: packages/access/src/authorization.test.ts
     status: IMPLEMENTED_UNVERIFIED
     notes: >
       TenantContext workspace_id must be non-empty and come from validated/authorized source.
       #67 validates TenantContext shape (non-empty workspace_id/actor_id) and documents the
       trusted-source contract. Unit/integration tests verify fail-closed behavior before pool
       connection acquisition. Direct HTTP parameter mapping is explicitly forbidden in type
-      documentation. However, the full authority chain (workspace_id comes from ActorContext/job
-      authority, not unvalidated HTTP params) cannot be proven until #66 integrates ActorContext
-      and capabilities runtime. Conservative status: IMPLEMENTED_UNVERIFIED until #66 closes the
-      authority-source gap.
+      documentation. #66 rejects a caller-supplied workspace id unless it equals the ActorContext
+      workspace, and financial commands still have to pass that context into TenantDbContext.
+      Jobs are not implemented. RLS remains #68. Status stays IMPLEMENTED_UNVERIFIED.
 
   - id: D-ARCH-341
     source: CPY-BASE-13

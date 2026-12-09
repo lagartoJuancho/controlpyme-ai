@@ -21,6 +21,7 @@ import {
   IDENTITY_RESOLVER,
   WORKOS_CLIENT,
 } from "./auth.controller.js";
+import { CapabilityGuard, RequestWorkspaceGuard } from "./authorization.guard.js";
 import { HealthController } from "./health.controller.js";
 import { SessionGuard } from "./session.guard.js";
 import { OBSERVABILITY_RUNTIME, RUNTIME_CONFIG } from "./tokens.js";
@@ -153,6 +154,8 @@ export class AppModule {
           },
         },
         SessionGuard,
+        RequestWorkspaceGuard,
+        CapabilityGuard,
       ],
     };
   }

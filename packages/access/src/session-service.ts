@@ -7,14 +7,10 @@
 
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { PreTenantAccess } from "@controlpyme/persistence";
+import { buildActorContext } from "./authorization.js";
 import type { ISellerAssociationValidator } from "./seller-association-validator.js";
-import type {
-  ActorContext,
-  CreateSessionParams,
-  MembershipRole,
-  MembershipStatus,
-  SessionValidationResult,
-} from "./types.js";
+import { FailClosedSellerScopeResolver, type ISellerScopeResolver } from "./seller-scope.js";
+import type { CreateSessionParams, SessionValidationResult } from "./types.js";
 
 const IDLE_TIMEOUT_MS = 30 * 60 * 1000;
 const ABSOLUTE_LIFETIME_MS = 12 * 60 * 60 * 1000;
@@ -42,6 +38,7 @@ export class SessionService {
     private readonly access: PreTenantAccess,
     private readonly sellerValidator?: ISellerAssociationValidator,
     private readonly clock: () => Date = () => new Date(),
+    private readonly sellerScope: ISellerScopeResolver = new FailClosedSellerScopeResolver(),
   ) {}
 
   async createSession(params: CreateSessionParams): Promise<{ token: string; sessionId: string }> {
@@ -115,15 +112,20 @@ export class SessionService {
     }
 
     await this.access.touchSession(session.id, now);
-    const context: ActorContext = {
+    const sellerScope =
+      membership.role === "SELLER"
+        ? await this.sellerScope.resolveSellerScope(session.userId, session.workspaceId)
+        : null;
+    const context = buildActorContext({
       userId: session.userId,
       workspaceId: session.workspaceId,
-      role: membership.role as MembershipRole,
-      membershipStatus: membership.status as MembershipStatus,
+      role: membership.role,
+      membershipStatus: membership.status,
       authorizationVersion: membership.authorizationVersion,
       sessionId: session.id,
       authTime: session.authTime,
-    };
+      sellerScope,
+    });
     return { valid: true, context };
   }
 
