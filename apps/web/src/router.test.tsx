@@ -31,7 +31,9 @@ describe("Router", () => {
     await waitFor(() => {
       expect(screen.getByRole("heading", { name: /Revisión/i })).toBeInTheDocument();
     });
-    expect(screen.getByText(/Cola de trabajo transversal/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Comprobantes pendientes de vincular, descartar o convertir/i),
+    ).toBeInTheDocument();
   });
 
   it("renders the Ventas page", async () => {
@@ -131,7 +133,7 @@ describe("Router", () => {
     await waitFor(() => {
       expect(screen.getByRole("heading", { name: /^Documentos$/i })).toBeInTheDocument();
     });
-    expect(screen.getByText(/Archivo documental transversal/i)).toBeInTheDocument();
+    expect(screen.getByText(/Un vendedor ve solo los que subió/i)).toBeInTheDocument();
   });
 
   it("renders the Auditoría page", async () => {

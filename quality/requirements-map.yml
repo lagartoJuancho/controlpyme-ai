@@ -621,19 +621,23 @@ requirements:
     epics: [EP-14-014]
     vertical_slices: [VS-06]
     implementation:
-      modules: [persistence]
+      modules: [persistence, api, web]
       issue: "EP-14-014"
     verification:
       - type: unit-test
         ref: packages/persistence/src/document-intake.test.ts
       - type: postgresql-integration
         ref: packages/persistence/src/document-intake.integration.test.ts
+      - type: unit-test
+        ref: apps/api/src/documents.controller.test.ts
+      - type: unit-test
+        ref: apps/web/src/documents/DocumentBoard.test.tsx
     status: IMPLEMENTED_UNVERIFIED
     notes: >
       A receipt stores the original file name, declared and detected media type,
       size, SHA-256 and a storage key. The bytes stay outside PostgreSQL.
-      HTTP and the review screen are not in this slice. Independent security
-      review is still open.
+      HTTP uploads, lists and downloads the file. A seller only sees receipts
+      that seller uploaded. Independent security review is still open.
 
   - id: D-DOC-011
     source: CPY-BASE-04
@@ -642,7 +646,7 @@ requirements:
     epics: [EP-14-014]
     vertical_slices: [VS-06]
     implementation:
-      modules: [persistence]
+      modules: [persistence, api, web]
       issue: "EP-14-014"
     verification:
       - type: postgresql-integration
@@ -651,7 +655,9 @@ requirements:
     notes: >
       The same bytes in one workspace reuse the blob and open another receipt
       that points at the first. The hash does not make the content true and
-      does not create a sale, expense, collection or payment.
+      does not create a sale, expense, collection or payment. Creating one of
+      those operations from the review queue calls the existing command and
+      then links the receipt. A draft sale stays pending.
 
   - id: D-ARCH-092
     source: CPY-BASE-13
@@ -660,17 +666,22 @@ requirements:
     epics: [EP-14-014]
     vertical_slices: [VS-06]
     implementation:
-      modules: [persistence]
+      modules: [persistence, api, web]
       issue: "EP-14-014"
     verification:
       - type: postgresql-integration
         ref: packages/persistence/src/document-intake.integration.test.ts
+      - type: unit-test
+        ref: apps/api/src/documents.controller.test.ts
+      - type: unit-test
+        ref: apps/web/src/documents/ReviewQueue.test.tsx
     status: IMPLEMENTED_UNVERIFIED
     notes: >
       StoredBlob is the bytes and Document is the receipt. An unlinked receipt
       opens a review item. An admin or operator links it to an existing
-      operation or discards the review. The file remains. The source column
-      accepts an AI proposal, and this command only writes a human upload.
+      operation, discards the review, or creates a movement and links it.
+      The file remains. The source column accepts an AI proposal, and this
+      command only writes a human upload. The review screen shows that source.
 
   - id: D-ARCH-300
     source: CPY-BASE-13

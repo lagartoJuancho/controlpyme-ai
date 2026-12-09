@@ -163,9 +163,12 @@ export {
 export {
   discardDocumentReview,
   DocumentIntakeError,
+  DocumentNotFoundError,
   linkDocumentReview,
+  listDocuments,
   listPendingDocumentReviews,
   MAX_DOCUMENT_BYTES,
+  readDocumentFile,
   receiveDocument,
   type DiscardedDocumentReview,
   type DocumentClassification,
@@ -176,8 +179,10 @@ export {
   type DocumentSubject,
   type DocumentSubjectType,
   type LinkedDocumentReview,
+  type ListedDocument,
   type PendingDocumentReview,
   type ReceivedDocument,
+  type StoredDocumentFile,
 } from "./document-intake.js";
 export { LocalDiskBlobStore, storageKey, type BlobStore } from "./storage.js";
 export {

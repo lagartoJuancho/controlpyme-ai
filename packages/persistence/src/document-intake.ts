@@ -33,6 +33,13 @@ export class DocumentIntakeError extends Error {
   }
 }
 
+export class DocumentNotFoundError extends DocumentIntakeError {
+  constructor() {
+    super("document is not visible");
+    this.name = "DocumentNotFoundError";
+  }
+}
+
 type CommandIdentity = {
   readonly workspaceId: string;
   readonly actorId?: string;
@@ -106,6 +113,27 @@ export type PendingDocumentReview = {
   readonly sha256: string;
   readonly byteSize: string;
   readonly duplicateOfDocumentId: string | null;
+};
+
+export type ListedDocument = {
+  readonly documentId: string;
+  readonly originalFilename: string;
+  readonly classification: DocumentClassification;
+  readonly detectedMediaType: DocumentMediaType;
+  readonly byteSize: string;
+  readonly linkStatus: "unlinked" | "linked";
+  readonly actorUserId: string;
+  readonly receivedAt: string;
+  readonly duplicateOfDocumentId: string | null;
+  readonly reviewItemId: string | null;
+  readonly reviewStatus: "pending" | "linked" | "discarded" | null;
+};
+
+export type StoredDocumentFile = {
+  readonly documentId: string;
+  readonly originalFilename: string;
+  readonly mediaType: DocumentMediaType;
+  readonly bytes: Uint8Array;
 };
 
 export async function receiveDocument(
@@ -346,6 +374,119 @@ export async function listPendingDocumentReviews(
       }));
     },
   );
+}
+
+export async function listDocuments(
+  pool: pg.Pool,
+  workspaceId: string,
+  actorUserId: string | null,
+): Promise<ListedDocument[]> {
+  return withTenantDbContext(
+    pool,
+    { tenantContext: { workspaceId }, readOnly: true },
+    async (client) => {
+      const result = await client.query<{
+        document_id: string;
+        original_filename: string;
+        classification: string;
+        detected_media_type: string;
+        byte_size: string;
+        link_status: string;
+        actor_user_id: string;
+        received_at: string;
+        duplicate_of_document_id: string | null;
+        review_item_id: string | null;
+        review_status: string | null;
+      }>(
+        `SELECT document.id::text AS document_id,
+                document.original_filename,
+                document.classification,
+                blob.detected_media_type,
+                blob.byte_size::text AS byte_size,
+                document.link_status,
+                document.actor_user_id::text AS actor_user_id,
+                document.received_at::text AS received_at,
+                document.duplicate_of_document_id::text AS duplicate_of_document_id,
+                review.id::text AS review_item_id,
+                review.status AS review_status
+         FROM documents.document AS document
+         JOIN documents.stored_blob AS blob
+           ON blob.workspace_id = document.workspace_id AND blob.id = document.stored_blob_id
+         LEFT JOIN documents.review_item AS review
+           ON review.workspace_id = document.workspace_id AND review.document_id = document.id
+         WHERE document.workspace_id = $1
+           AND ($2::uuid IS NULL OR document.actor_user_id = $2::uuid)
+         ORDER BY document.received_at, document.id`,
+        [workspaceId, actorUserId],
+      );
+      return result.rows.map((row) => ({
+        documentId: row.document_id,
+        originalFilename: row.original_filename,
+        classification: requireClassification(row.classification),
+        detectedMediaType: requireMediaType(row.detected_media_type, "detectedMediaType"),
+        byteSize: row.byte_size,
+        linkStatus: requireLinkStatus(row.link_status),
+        actorUserId: row.actor_user_id,
+        receivedAt: row.received_at,
+        duplicateOfDocumentId: row.duplicate_of_document_id,
+        reviewItemId: row.review_item_id,
+        reviewStatus: row.review_status === null ? null : requireReviewStatus(row.review_status),
+      }));
+    },
+  );
+}
+
+export async function readDocumentFile(
+  pool: pg.Pool,
+  storage: BlobStore,
+  workspaceId: string,
+  documentId: string,
+  actorUserId: string | null,
+): Promise<StoredDocumentFile> {
+  const id = requireToken(documentId, "documentId");
+  const located = await withTenantDbContext(
+    pool,
+    { tenantContext: { workspaceId }, readOnly: true },
+    async (client) => {
+      const result = await client.query<{
+        storage_key: string;
+        detected_media_type: string;
+        original_filename: string;
+      }>(
+        `SELECT blob.storage_key, blob.detected_media_type, document.original_filename
+         FROM documents.document AS document
+         JOIN documents.stored_blob AS blob
+           ON blob.workspace_id = document.workspace_id AND blob.id = document.stored_blob_id
+         WHERE document.workspace_id = $1 AND document.id = $2
+           AND ($3::uuid IS NULL OR document.actor_user_id = $3::uuid)`,
+        [workspaceId, id, actorUserId],
+      );
+      return result.rows[0];
+    },
+  );
+  if (located === undefined) {
+    throw new DocumentNotFoundError();
+  }
+  return {
+    documentId: id,
+    originalFilename: located.original_filename,
+    mediaType: requireMediaType(located.detected_media_type, "detectedMediaType"),
+    bytes: await storage.read(located.storage_key),
+  };
+}
+
+function requireLinkStatus(value: string): "unlinked" | "linked" {
+  if (value === "unlinked" || value === "linked") {
+    return value;
+  }
+  throw new DocumentIntakeError("document link status is not readable");
+}
+
+function requireReviewStatus(value: string): "pending" | "linked" | "discarded" {
+  if (value === "pending" || value === "linked" || value === "discarded") {
+    return value;
+  }
+  throw new DocumentIntakeError("review status is not readable");
 }
 
 function command(
