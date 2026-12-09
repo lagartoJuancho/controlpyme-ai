@@ -208,6 +208,81 @@ requirements:
       Confirming a sale does not insert a cash movement and does not change
       financial accounts. Canje cancellation of the receivable is a later collection.
 
+  - id: R-COL-001
+    source: CPY-BASE-03
+    criticality: CRITICAL
+    milestone: M1
+    epics: [EP-14-010]
+    vertical_slices: [VS-02]
+    implementation:
+      modules: [persistence]
+      issue: "EP-14-010"
+    verification:
+      - type: unit-test
+        ref: packages/persistence/src/collection.test.ts
+      - type: postgresql-integration
+        ref: packages/persistence/src/collection.integration.test.ts
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      A confirmed collection on a bank or cash account writes one incoming cash
+      movement for the full amount. Canje writes none. No commission row is
+      generated because no rate is configured. Independent security review is
+      still open.
+
+  - id: R-COL-002
+    source: CPY-BASE-03
+    criticality: CRITICAL
+    milestone: M1
+    epics: [EP-14-010]
+    vertical_slices: [VS-02]
+    implementation:
+      modules: [persistence]
+      issue: "EP-14-010"
+    verification:
+      - type: postgresql-integration
+        ref: packages/persistence/src/collection.integration.test.ts
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      The unallocated remainder of a cash collection stays in cash and does not
+      reduce a receivable. It is the customer credit until a later allocation.
+      A seller collection and a canje collection must be fully allocated.
+
+  - id: R-REC-003
+    source: CPY-BASE-03
+    criticality: CRITICAL
+    milestone: M1
+    epics: [EP-14-010]
+    vertical_slices: [VS-02]
+    implementation:
+      modules: [persistence]
+      issue: "EP-14-010"
+    verification:
+      - type: postgresql-integration
+        ref: packages/persistence/src/collection.integration.test.ts
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      The live receivable is the sale total minus collection allocations. The
+      confirmation snapshot on sales.receivable stays unchanged. An unallocated
+      collection does not change that balance.
+
+  - id: R-CASH-001
+    source: CPY-BASE-03
+    criticality: CRITICAL
+    milestone: M1
+    epics: [EP-14-010]
+    vertical_slices: [VS-02]
+    implementation:
+      modules: [persistence]
+      issue: "EP-14-010"
+    verification:
+      - type: postgresql-integration
+        ref: packages/persistence/src/collection.integration.test.ts
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      Account balance is the sum of confirmed cash movements. There is no opening
+      balance in this slice. Consolidated cash sums only accounts with
+      included_in_cash. Canje is excluded and has no movement.
+
   - id: D-ARCH-300
     source: CPY-BASE-13
     criticality: MATERIAL
