@@ -1,12 +1,8 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import {
-  applyLocalDevPilot,
-  assertLocalSeedEnvironment,
-  prepareRuntimeRoleSql,
-} from "./local-dev-pilot.js";
-import { applyMigrations, assertPostgreSqlMajor18, createPersistenceClient } from "./client.js";
+import { assertPostgreSqlMajor18, createPersistenceClient } from "./client.js";
+import { assertLocalSeedEnvironment, seedLocalDatabase } from "./local-dev-pilot.js";
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "../../..");
 
@@ -74,24 +70,7 @@ const roleSql = readFileSync(join(repoRoot, "packages/persistence/runtime-role-s
 
 try {
   const version = await assertPostgreSqlMajor18(client);
-  await applyMigrations(client);
-  const database = await client.pool.query<{ name: string }>("SELECT current_database() AS name");
-  const name = database.rows[0]?.name;
-  if (!name) {
-    throw new Error("could not read the current database name");
-  }
-  await client.pool.query(prepareRuntimeRoleSql(roleSql, name));
-  const connection = await client.pool.connect();
-  try {
-    await connection.query("BEGIN");
-    await applyLocalDevPilot(connection, runtimePassword);
-    await connection.query("COMMIT");
-  } catch (error) {
-    await connection.query("ROLLBACK");
-    throw error;
-  } finally {
-    connection.release();
-  }
+  await seedLocalDatabase(client, runtimePassword, roleSql);
   console.log(`local_seed_ok postgres=${version} workspace=Trazzo`);
 } finally {
   await client.close();

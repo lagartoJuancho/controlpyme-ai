@@ -10,6 +10,7 @@ import {
   type CanActivate,
   type ExecutionContext,
   ForbiddenException,
+  Inject,
   Injectable,
   SetMetadata,
   UnauthorizedException,
@@ -93,7 +94,7 @@ export class RequestWorkspaceGuard implements CanActivate {
 
 @Injectable()
 export class CapabilityGuard implements CanActivate {
-  constructor(private readonly reflector: Reflector) {}
+  constructor(@Inject(Reflector) private readonly reflector: Reflector) {}
 
   canActivate(context: ExecutionContext): boolean {
     const actor = actorFrom(context);

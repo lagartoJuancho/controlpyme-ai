@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   applyLocalDevPilot,
   assertLocalSeedEnvironment,
+  LOCAL_DEV_RUNTIME_PASSWORD_APPLY_SQL,
+  LOCAL_DEV_RUNTIME_PASSWORD_CLEAR_SQL,
   LOCAL_DEV_RUNTIME_PASSWORD_SQL,
   localDevPilot,
   localDevPilotSteps,
@@ -34,7 +36,7 @@ describe("local dev pilot seed", () => {
     expect(steps.some((step) => step.values.includes(localDevPilot.sellerWorkosUserId))).toBe(true);
   });
 
-  it("binds the runtime password as a parameter", async () => {
+  it("passes the runtime password only as a bind parameter", async () => {
     const seen: Array<{ text: string; values?: readonly unknown[] }> = [];
     await applyLocalDevPilot(
       {
@@ -42,13 +44,37 @@ describe("local dev pilot seed", () => {
           seen.push({ text, values });
         },
       },
-      "replace-me",
+      "local'pilot",
     );
-    const passwordStep = seen.at(-1);
+    const passwordStep = seen.at(-3);
+    const applyStep = seen.at(-2);
+    const clearStep = seen.at(-1);
     expect(passwordStep?.text).toBe(LOCAL_DEV_RUNTIME_PASSWORD_SQL);
-    expect(passwordStep?.values).toEqual(["replace-me"]);
-    expect(passwordStep?.text).not.toContain("replace-me");
-    expect(seen.length).toBe(localDevPilotSteps().length + 1);
+    expect(passwordStep?.values).toEqual(["local'pilot"]);
+    expect(applyStep?.text).toBe(LOCAL_DEV_RUNTIME_PASSWORD_APPLY_SQL);
+    expect(applyStep?.text).toContain("%L");
+    expect(applyStep?.text).not.toContain("local'pilot");
+    expect(applyStep?.text).not.toContain("$1");
+    expect(clearStep?.text).toBe(LOCAL_DEV_RUNTIME_PASSWORD_CLEAR_SQL);
+    expect(seen.length).toBe(localDevPilotSteps().length + 3);
+  });
+
+  it("clears the session password setting when ALTER ROLE fails", async () => {
+    const seen: string[] = [];
+    await expect(
+      applyLocalDevPilot(
+        {
+          query: async (text) => {
+            seen.push(text);
+            if (text === LOCAL_DEV_RUNTIME_PASSWORD_APPLY_SQL) {
+              throw new Error("alter failed");
+            }
+          },
+        },
+        "local'pilot",
+      ),
+    ).rejects.toThrow(/alter failed/);
+    expect(seen.at(-1)).toBe(LOCAL_DEV_RUNTIME_PASSWORD_CLEAR_SQL);
   });
 
   it("refuses an empty runtime password and a strange database name", async () => {

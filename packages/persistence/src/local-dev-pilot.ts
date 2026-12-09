@@ -1,3 +1,5 @@
+import { applyMigrations, type PersistenceClient } from "./client.js";
+
 /**
  * Idempotent local pilot for APP_ENV=local.
  * Fixed ids let the local login resolve the same users the seed inserts.
@@ -24,8 +26,25 @@ export const localDevPilot = {
   cashAccountId: "10000000-0000-4000-8000-000000000011",
 } as const;
 
+/**
+ * PostgreSQL rejects bind parameters in ALTER ROLE. The password is passed to
+ * set_config, and the role change uses format(%L) so the value is quoted inside
+ * the server. The statement text never contains the password.
+ */
 export const LOCAL_DEV_RUNTIME_PASSWORD_SQL =
-  "ALTER ROLE controlpyme_runtime WITH LOGIN PASSWORD $1";
+  "SELECT set_config('cpy.local_runtime_password', $1, false)";
+
+export const LOCAL_DEV_RUNTIME_PASSWORD_APPLY_SQL = `DO $body$
+BEGIN
+  EXECUTE format(
+    'ALTER ROLE controlpyme_runtime WITH LOGIN PASSWORD %L',
+    current_setting('cpy.local_runtime_password')
+  );
+END
+$body$`;
+
+export const LOCAL_DEV_RUNTIME_PASSWORD_CLEAR_SQL =
+  "SELECT set_config('cpy.local_runtime_password', '', false)";
 
 type SqlStep = { readonly text: string; readonly values: readonly unknown[] };
 
@@ -173,4 +192,60 @@ export async function applyLocalDevPilot(
     await client.query(step.text, step.values);
   }
   await client.query(LOCAL_DEV_RUNTIME_PASSWORD_SQL, [runtimePassword]);
+  try {
+    await client.query(LOCAL_DEV_RUNTIME_PASSWORD_APPLY_SQL);
+  } finally {
+    await client.query(LOCAL_DEV_RUNTIME_PASSWORD_CLEAR_SQL);
+  }
+}
+
+export async function seedLocalDatabase(
+  client: PersistenceClient,
+  runtimePassword: string,
+  roleSql: string,
+): Promise<void> {
+  await applyMigrations(client);
+  const database = await client.pool.query<{ name: string }>("SELECT current_database() AS name");
+  const name = database.rows[0]?.name;
+  if (!name) {
+    throw new Error("could not read the current database name");
+  }
+  await client.pool.query(prepareRuntimeRoleSql(roleSql, name));
+  const connection = await client.pool.connect();
+  try {
+    await connection.query("BEGIN");
+    await applyLocalDevPilot(connection, runtimePassword);
+    await connection.query("COMMIT");
+  } catch (error) {
+    await connection.query("ROLLBACK");
+    throw error;
+  } finally {
+    connection.release();
+  }
+}
+
+export async function clearLocalRuntimePassword(client: PersistenceClient): Promise<void> {
+  await client.pool.query("ALTER ROLE controlpyme_runtime WITH PASSWORD NULL");
+}
+
+export async function deleteLocalDevPilot(client: PersistenceClient): Promise<void> {
+  const workspaceId = localDevPilot.workspaceId;
+  await client.pool.query("DELETE FROM access.session WHERE workspace_id = $1", [workspaceId]);
+  await client.pool.query("DELETE FROM treasury.financial_account WHERE workspace_id = $1", [
+    workspaceId,
+  ]);
+  await client.pool.query("DELETE FROM parties.seller WHERE workspace_id = $1", [workspaceId]);
+  await client.pool.query("DELETE FROM parties.customer WHERE workspace_id = $1", [workspaceId]);
+  await client.pool.query("DELETE FROM parties.supplier WHERE workspace_id = $1", [workspaceId]);
+  await client.pool.query("DELETE FROM parties.partner WHERE workspace_id = $1", [workspaceId]);
+  await client.pool.query("DELETE FROM parties.party WHERE workspace_id = $1", [workspaceId]);
+  await client.pool.query("DELETE FROM organization.company WHERE workspace_id = $1", [
+    workspaceId,
+  ]);
+  await client.pool.query("DELETE FROM access.membership WHERE workspace_id = $1", [workspaceId]);
+  await client.pool.query('DELETE FROM access."user" WHERE id IN ($1, $2)', [
+    localDevPilot.adminUserId,
+    localDevPilot.sellerUserId,
+  ]);
+  await client.pool.query("DELETE FROM access.workspace WHERE id = $1", [workspaceId]);
 }
