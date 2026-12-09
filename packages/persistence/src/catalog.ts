@@ -1,6 +1,7 @@
 /**
  * Read models for the operating catalogs (customers, sellers, suppliers,
- * accounts, balances and consolidated cash).
+ * accounts, balances, consolidated cash, confirmed sales and expenses)
+ * and the commands those screens already use.
  *
  * Workspace id comes from the caller, which must already be the authorized
  * ActorContext (INV-SEC-033). Each read runs in a read-only TenantDbContext.
@@ -42,6 +43,17 @@ import {
   type PartyRegistration,
   type SellerAssociation,
 } from "./master-data.js";
+import {
+  confirmExpense as confirmExpenseCommand,
+  listConfirmedExpenses as listConfirmedExpensesQuery,
+  type ConfirmedExpense,
+  type ExpenseConfirmation,
+} from "./expense.js";
+import {
+  recordPayment as recordPaymentCommand,
+  type PaymentRecording,
+  type RecordedPayment,
+} from "./payment.js";
 import { withTenantDbContext } from "./tenant-db-context.js";
 
 export class CatalogReadError extends Error {
@@ -99,6 +111,9 @@ export type CatalogRead = {
     input: SaleProposalResolution,
   ): Promise<CommandSuccess<ConfirmedSaleProposal>>;
   rejectSaleProposal(input: SaleProposalResolution): Promise<CommandSuccess<SaleProposal>>;
+  listConfirmedExpenses(workspaceId: string, actorId: string): Promise<readonly ConfirmedExpense[]>;
+  confirmExpense(input: ExpenseConfirmation): Promise<CommandSuccess<ConfirmedExpense>>;
+  recordPayment(input: PaymentRecording): Promise<CommandSuccess<RecordedPayment>>;
   close(): Promise<void>;
 };
 
@@ -258,6 +273,10 @@ export function openCatalogRead(connectionString: string): CatalogRead {
     correctSaleProposal: (input) => correctSaleProposalCommand(pool, input),
     confirmSaleProposal: (input) => confirmSaleProposalCommand(pool, input),
     rejectSaleProposal: (input) => rejectSaleProposalCommand(pool, input),
+    listConfirmedExpenses: (workspaceId, actorId) =>
+      listConfirmedExpensesQuery(pool, workspaceId, actorId),
+    confirmExpense: (input) => confirmExpenseCommand(pool, input),
+    recordPayment: (input) => recordPaymentCommand(pool, input),
     close: () => pool.end(),
   };
 }
