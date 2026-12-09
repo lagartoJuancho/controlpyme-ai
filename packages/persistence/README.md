@@ -101,6 +101,7 @@ Technical fixture `persistence.concurrency_probe` proves the primitives against 
 - Command runtime (EP-14-005): one TenantDbContext transaction claims idempotency, runs the handler, and writes audit plus outbox in that commit.
 - Master data (EP-14-008): company fiscal profile, customer, seller, and financial accounts (bank, cash, canje).
 - Confirmed sale (EP-14-009): an active admin confirms a net sale. VAT is the company rate 0.21, rounded half up to the minor unit. The same commit stores net, VAT, total and a derived receivable for the total. Cash and generated commission stay unchanged. No invoice.
+- Collection (EP-14-010): an admin, or a seller on that seller's sales, records a collection. Bank and cash write one incoming movement for the full amount. Only an allocation reduces the receivable. Canje is fully allocated and writes no movement. Unallocated cash is customer credit and does not generate commission. Opening balances are not stored.
 
 ## Boundaries
 

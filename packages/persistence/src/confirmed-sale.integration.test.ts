@@ -221,11 +221,14 @@ describe.runIf(runIntegration)("confirmed sale (PostgreSQL 18)", () => {
     expect(await countFinancial(pool, workspaceA)).toBe(1);
     expect(await count(pool, "sale", [workspaceA])).toBe(2);
     expect(await count(pool, "receivable", [workspaceA])).toBe(2);
-    const cashMovement = await pool.query(`SELECT to_regclass('treasury.cash_movement') AS name`);
+    const cashMovement = await pool.query<{ count: string }>(
+      `SELECT count(*)::text AS count FROM treasury.cash_movement WHERE workspace_id = ANY($1::uuid[])`,
+      [[workspaceA, workspaceB]],
+    );
     const commission = await pool.query(
       `SELECT to_regclass('commissions.sales_commission') AS name`,
     );
-    expect(cashMovement.rows[0]?.name).toBeNull();
+    expect(cashMovement.rows[0]?.count).toBe("0");
     expect(commission.rows[0]?.name).toBeNull();
 
     const audit = await pool.query(

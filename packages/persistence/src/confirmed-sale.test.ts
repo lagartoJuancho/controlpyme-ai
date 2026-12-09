@@ -221,6 +221,7 @@ describe("confirmed sale reads", () => {
     collection_state: "pending",
     receivable_id: "00000000-0000-4000-8000-000000000040",
     open_amount_minor: "399300",
+    allocated_amount_minor: "0",
   };
 
   beforeEach(() => {
@@ -246,6 +247,12 @@ describe("confirmed sale reads", () => {
     scripted([{ match: "sale.id = $2", rows: [row] }]);
     const read = await readConfirmedSale(pool, confirmation().workspaceId, saleId);
     expect(read.saleId).toBe(saleId);
+    expect(read.collectionState).toBe("pending");
+
+    scripted([{ match: "sale.id = $2", rows: [{ ...row, allocated_amount_minor: "100000" }] }]);
+    const partial = await readConfirmedSale(pool, confirmation().workspaceId, saleId);
+    expect(partial.receivableOpenAmountMinor).toBe("299300");
+    expect(partial.collectionState).toBe("partial");
 
     scripted([{ match: "sale.id = $2", rows: [] }]);
     await expect(

@@ -71,6 +71,13 @@
       "when": 1796816734074,
       "tag": "0009_confirmed_sale",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1796817537832,
+      "tag": "0010_collection_cash",
+      "breakpoints": true
     }
   ]
 }

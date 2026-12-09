@@ -60,7 +60,7 @@ export type ConfirmedSale = {
   readonly salesVatRate: typeof DOCUMENTED_SALES_VAT_RATE;
   readonly commissionRateSnapshot: null;
   readonly invoicingState: "not_invoiced";
-  readonly collectionState: "pending";
+  readonly collectionState: "pending" | "partial" | "collected";
   readonly receivableId: string;
   readonly receivableOpenAmountMinor: string;
   readonly cashMoved: false;
@@ -85,6 +85,7 @@ type SaleRow = {
   collection_state: string;
   receivable_id: string;
   open_amount_minor: string;
+  allocated_amount_minor: string;
 };
 
 export async function confirmSale(
@@ -322,7 +323,13 @@ const SALE_SELECT = `SELECT
          sale.invoicing_state,
          sale.collection_state,
          receivable.id::text AS receivable_id,
-         receivable.open_amount_minor::text AS open_amount_minor
+         receivable.open_amount_minor::text AS open_amount_minor,
+         COALESCE((
+           SELECT SUM(allocation.amount_minor)
+           FROM reconciliation.collection_sale_allocation AS allocation
+           WHERE allocation.workspace_id = sale.workspace_id
+             AND allocation.sale_id = sale.id
+         ), 0)::text AS allocated_amount_minor
        FROM sales.sale AS sale
        JOIN sales.receivable AS receivable
          ON receivable.workspace_id = sale.workspace_id
@@ -366,14 +373,20 @@ function confirmedSale(input: {
 }
 
 function toConfirmedSale(row: SaleRow): ConfirmedSale {
+  const originalOpen = BigInt(row.open_amount_minor);
+  const allocated = BigInt(row.allocated_amount_minor);
   if (
     !isDocumentedVatRate(row.sales_vat_rate) ||
     row.commission_rate_snapshot !== null ||
     row.invoicing_state !== "not_invoiced" ||
-    row.collection_state !== "pending"
+    row.collection_state !== "pending" ||
+    allocated < 0n ||
+    allocated > originalOpen
   ) {
     throw new SaleError("stored sale does not match the confirmed-sale rules");
   }
+  const open = originalOpen - allocated;
+  const collectionState = open === originalOpen ? "pending" : open === 0n ? "collected" : "partial";
   return {
     saleId: row.sale_id,
     customerPartyId: row.customer_party_id,
@@ -389,9 +402,9 @@ function toConfirmedSale(row: SaleRow): ConfirmedSale {
     salesVatRate: DOCUMENTED_SALES_VAT_RATE,
     commissionRateSnapshot: null,
     invoicingState: "not_invoiced",
-    collectionState: "pending",
+    collectionState,
     receivableId: row.receivable_id,
-    receivableOpenAmountMinor: row.open_amount_minor,
+    receivableOpenAmountMinor: open.toString(),
     cashMoved: false,
     commissionGenerated: false,
   };

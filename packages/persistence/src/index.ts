@@ -81,6 +81,9 @@ export {
   tenantOwnedPrimaryKey,
   // Access identity schema tables (#65)
   accessSchema,
+  cashMovement,
+  collection,
+  collectionSaleAllocation,
   company,
   customer,
   financialAccount,
@@ -88,6 +91,7 @@ export {
   partiesSchema,
   party,
   receivable,
+  reconciliationSchema,
   sale,
   salesSchema,
   seller,
@@ -107,6 +111,14 @@ export {
   type LogicalSchemaName,
   type PlatformSchemaName,
 } from "./schema/index.js";
+export {
+  CollectionError,
+  readAccountBalance,
+  readConsolidatedCash,
+  recordCollection,
+  type CollectionRecording,
+  type RecordedCollection,
+} from "./collection.js";
 export {
   confirmSale,
   listConfirmedSales,
