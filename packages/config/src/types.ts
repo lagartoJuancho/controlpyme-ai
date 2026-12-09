@@ -20,6 +20,12 @@ export type PostgresRuntimeConfig = {
   readonly password: import("./secret-reference.js").SecretReference;
 };
 
+export type WorkOSRuntimeConfig = {
+  readonly clientId: string;
+  readonly redirectUri: string;
+  readonly apiKey: import("./secret-reference.js").SecretReference;
+};
+
 export type HttpRuntimeConfig = {
   readonly host: string;
   readonly port: number;
@@ -38,6 +44,7 @@ export type RuntimeConfig = {
   };
   readonly http: HttpRuntimeConfig;
   readonly postgres?: PostgresRuntimeConfig;
+  readonly workos?: WorkOSRuntimeConfig;
   readonly financial: import("./financial-config.js").FinancialRuntimeConfig;
 };
 

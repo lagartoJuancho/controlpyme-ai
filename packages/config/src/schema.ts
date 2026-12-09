@@ -19,4 +19,7 @@ export const envInputSchema = z.object({
   POSTGRES_DB: z.string().min(1).optional(),
   POSTGRES_USER: z.string().min(1).optional(),
   POSTGRES_PASSWORD_SECRET_REF: z.string().min(1).optional(),
+  WORKOS_CLIENT_ID: z.string().optional(),
+  WORKOS_REDIRECT_URI: z.string().optional(),
+  WORKOS_API_KEY_SECRET_REF: z.string().optional(),
 });

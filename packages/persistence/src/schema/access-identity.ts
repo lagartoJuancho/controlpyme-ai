@@ -82,3 +82,41 @@ export const membership = accessSchema.table(
     index("membership_user_idx").on(table.userId),
   ],
 );
+
+/**
+ * Session — Opaque server-side ControlPyme sessions (D-ARCH-350, D-ARCH-251).
+ * Created after WorkOS authentication. HttpOnly cookie; no JWT in localStorage.
+ * Idle timeout: 30 min. Absolute lifetime: 12 h.
+ */
+export const session = accessSchema.table(
+  "session",
+  {
+    id: uuid("id").primaryKey().notNull(),
+    tokenHash: text("token_hash").notNull().unique(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    workspaceId: uuid("workspace_id")
+      .notNull()
+      .references(() => workspace.id, { onDelete: "cascade" }),
+    externalSessionId: text("external_session_id"),
+    authTime: timestamp("auth_time", { withTimezone: true, mode: "date" }).notNull(),
+    authorizationVersion: integer("authorization_version").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+    lastActivityAt: timestamp("last_activity_at", { withTimezone: true, mode: "date" })
+      .notNull()
+      .defaultNow(),
+    expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }).notNull(),
+    revokedAt: timestamp("revoked_at", { withTimezone: true, mode: "date" }),
+  },
+  (table) => [
+    // Lookup by token hash for authentication
+    index("session_token_hash_idx").on(table.tokenHash),
+    // User sessions for invalidation
+    index("session_user_idx").on(table.userId),
+    // Workspace sessions for tenant-scoped queries
+    index("session_workspace_idx").on(table.workspaceId),
+    // Expired sessions cleanup
+    index("session_expires_at_idx").on(table.expiresAt),
+  ],
+);

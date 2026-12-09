@@ -14,11 +14,14 @@
     "build": "tsc -p tsconfig.json --noEmit"
   },
   "dependencies": {
+    "@controlpyme/access": "workspace:*",
     "@controlpyme/config": "workspace:*",
     "@controlpyme/observability": "workspace:*",
+    "@controlpyme/persistence": "workspace:*",
     "@nestjs/common": "catalog:",
     "@nestjs/core": "catalog:",
     "@nestjs/platform-fastify": "catalog:",
+    "@fastify/cookie": "^11.1.2",
     "fastify": "catalog:",
     "reflect-metadata": "catalog:",
     "rxjs": "catalog:"

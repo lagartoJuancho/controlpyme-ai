@@ -45,6 +45,7 @@ describe("runtime config", () => {
     expect(config.errorTracking.mode).toBe("disabled");
     expect(config.financial.loaded).toBe(false);
     expect(config.postgres).toBeUndefined();
+    expect(config.workos).toBeUndefined();
     expect(config.http).toEqual({ host: "127.0.0.1", port: 3001 });
   });
 
@@ -61,8 +62,11 @@ describe("runtime config", () => {
     const second = loadRuntimeConfig(exampleEnv());
     expect(first).toEqual(second);
     expect(first.postgres?.password).toEqual(createSecretReference("local/dev-postgres-password"));
+    expect(first.workos?.apiKey).toEqual(createSecretReference("local/dev-workos-api-key"));
+    expect(first.workos?.clientId).toBe("client_local_example");
     expect(isSecretReference(first.postgres?.password)).toBe(true);
-    expect(JSON.stringify(first)).not.toMatch(/controlpyme:controlpyme/);
+    expect(isSecretReference(first.workos?.apiKey)).toBe(true);
+    expect(JSON.stringify(first)).not.toMatch(/controlpyme:controlpyme|sk_live|sk_test/);
     expect(exampleEnv().POSTGRES_PASSWORD).toBeUndefined();
   });
 
@@ -127,6 +131,41 @@ describe("runtime config", () => {
         POSTGRES_PASSWORD: "super-secret",
       }),
     ).toThrow(/POSTGRES_PASSWORD is not accepted/);
+  });
+
+  it("accepts WorkOS coordinates only as a secret reference", () => {
+    const config = parseRuntimeConfig({
+      ...validLocal,
+      WORKOS_CLIENT_ID: "client_local",
+      WORKOS_REDIRECT_URI: "https://app.example/auth/callback",
+      WORKOS_API_KEY_SECRET_REF: "local/dev-workos-api-key",
+    });
+    expect(config.workos?.apiKey.kind).toBe("secret-reference");
+    expect(config.workos?.apiKey.destination).toBe("aws-secrets-manager");
+    expect(JSON.stringify(config)).not.toContain("sk_live");
+  });
+
+  it("fails closed when WorkOS config is partial or the API key is a raw value", () => {
+    expect(() =>
+      parseRuntimeConfig({
+        ...validLocal,
+        WORKOS_CLIENT_ID: "client_local",
+      }),
+    ).toThrow(/WORKOS_CLIENT_ID, WORKOS_REDIRECT_URI and WORKOS_API_KEY_SECRET_REF/);
+    expect(() =>
+      parseRuntimeConfig({
+        ...validLocal,
+        WORKOS_CLIENT_ID: "client_local",
+        WORKOS_REDIRECT_URI: "not-a-url",
+        WORKOS_API_KEY_SECRET_REF: "local/dev-workos-api-key",
+      }),
+    ).toThrow(/WORKOS_REDIRECT_URI/);
+    expect(() =>
+      parseRuntimeConfig({
+        ...validLocal,
+        WORKOS_API_KEY: "sk_test_secret",
+      }),
+    ).toThrow(/WORKOS_API_KEY is not accepted/);
   });
 
   it("fails closed when REDIS_URL is supplied", () => {

@@ -13,9 +13,9 @@
  *
  * Pre-tenant seam: work that runs before a workspace is known (session lookup by token
  * hash, identity resolution from an IdP id) must not invent a workspaceId and must not
- * import pg/drizzle outside this package (INV-SEC-032). That access is a future
- * system-scoped primitive inside packages/persistence, not an allowlist exception for
- * packages/access. It is not implemented here.
+ * import pg/drizzle outside this package (INV-SEC-032). That system-scoped primitive is
+ * packages/persistence/src/pre-tenant-access.ts. It does not set a workspace variable
+ * and it is not an allowlist exception for packages/access.
  */
 import type pg from "pg";
 import { assertSessionIsolationReadCommitted, beginReadCommitted } from "./locking/isolation.js";

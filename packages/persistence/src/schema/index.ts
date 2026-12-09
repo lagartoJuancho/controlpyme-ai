@@ -23,6 +23,7 @@ export {
   membership,
   membershipRoleEnum,
   membershipStatusEnum,
+  session,
   user,
   workspace,
 } from "./access-identity.js";

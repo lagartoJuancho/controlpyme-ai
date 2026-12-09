@@ -79,6 +79,14 @@ export {
   tenantLeadingIndex,
   tenantOwnedForeignKey,
   tenantOwnedPrimaryKey,
+  // Access identity schema tables (#65)
+  accessSchema,
+  membership,
+  membershipRoleEnum,
+  membershipStatusEnum,
+  session,
+  user,
+  workspace,
   type LogicalSchemaName,
   type PlatformSchemaName,
 } from "./schema/index.js";
@@ -105,6 +113,24 @@ export {
   type JournalEntry,
   type MigrationJournal,
 } from "./migration-journal.js";
+export {
+  createHarnessPreTenantAccess,
+  createInMemoryPreTenantAccess,
+  createPreTenantAccess,
+  createSqlPreTenantAccess,
+  InMemoryPreTenantAccess,
+  type PreTenantAccess,
+  type PreTenantConnection,
+  type PreTenantFixtures,
+  type PreTenantHandle,
+  type PreTenantMembership,
+  type PreTenantMembershipRole,
+  type PreTenantMembershipStatus,
+  type PreTenantSession,
+  type PreTenantUser,
+  type PreTenantWorkspace,
+  type SqlQueryable,
+} from "./pre-tenant-access.js";
 export {
   createStubSellerValidator,
   reactivateMembership,
