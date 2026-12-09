@@ -28,12 +28,22 @@ export type SaleInput = {
   netAmountMinor: string;
 };
 
+export type WithholdingKind = "iibb" | "ganancias" | "suss" | "iva" | "otra";
+
 export type CollectionInput = {
   collectionId: string;
   idempotencyKey: string;
   customerPartyId: string;
-  financialAccountId: string;
+  financialAccountId?: string;
   amountMinor: string;
+  withholdingAmountMinor?: string;
+  withholdingKind?: WithholdingKind;
+  check?: {
+    checkNumber: string;
+    issuerBank: string;
+    issueDate?: string;
+    dueDate: string;
+  };
   collectionDate: string;
   currency: string;
   note?: string;

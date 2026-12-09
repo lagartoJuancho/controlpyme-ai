@@ -12,6 +12,7 @@ import { Route as ForecastImport } from "./routes/forecast.js";
 import { Route as DocumentosImport } from "./routes/documentos.js";
 import { Route as ConfiguracionImport } from "./routes/configuracion.js";
 import { Route as ComisionesImport } from "./routes/comisiones.js";
+import { Route as ChequesImport } from "./routes/cheques.js";
 import { Route as CajaImport } from "./routes/caja.js";
 import { Route as AuditoriaImport } from "./routes/auditoria.js";
 
@@ -75,6 +76,12 @@ const ComisionesRoute = ComisionesImport.update({
   getParentRoute: () => rootRoute,
 } as any);
 
+const ChequesRoute = ChequesImport.update({
+  id: "/cheques",
+  path: "/cheques",
+  getParentRoute: () => rootRoute,
+} as any);
+
 const CajaRoute = CajaImport.update({
   id: "/caja",
   path: "/caja",
@@ -101,6 +108,13 @@ declare module "@tanstack/react-router" {
       path: "/auditoria";
       fullPath: "/auditoria";
       preLoaderRoute: typeof AuditoriaImport;
+      parentRoute: typeof rootRoute;
+    };
+    "/cheques": {
+      id: "/cheques";
+      path: "/cheques";
+      fullPath: "/cheques";
+      preLoaderRoute: typeof ChequesImport;
       parentRoute: typeof rootRoute;
     };
     "/caja": {
@@ -180,6 +194,7 @@ export const routeTree = rootRoute.addChildren({
   IndexRoute,
   AuditoriaRoute,
   CajaRoute,
+  ChequesRoute,
   ComisionesRoute,
   ConfiguracionRoute,
   DocumentosRoute,

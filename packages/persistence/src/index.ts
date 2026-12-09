@@ -151,8 +151,25 @@ export {
   readConsolidatedCash,
   recordCollection,
   type CollectionRecording,
+  type ReceivedCheckInput,
   type RecordedCollection,
+  type WithholdingKind,
 } from "./collection.js";
+export {
+  bounceReceivedCheck,
+  CheckError,
+  clearReceivedCheck,
+  depositReceivedCheck,
+  listReceivedChecks,
+  type BouncedCheck,
+  type CheckBounce,
+  type CheckClearance,
+  type CheckDeposit,
+  type CheckStatus,
+  type ClearedCheck,
+  type DepositedCheck,
+  type ListedReceivedCheck,
+} from "./received-check.js";
 export {
   confirmExpense,
   ExpenseError,

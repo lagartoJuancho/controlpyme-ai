@@ -26,6 +26,7 @@ const NAV_GROUPS = [
     title: "Obligaciones y socios",
     items: [
       { path: "/caja", label: "Caja" },
+      { path: "/cheques", label: "Cheques" },
       { path: "/forecast", label: "Forecast" },
       { path: "/comisiones", label: "Comisiones" },
       { path: "/impuestos", label: "Impuestos" },

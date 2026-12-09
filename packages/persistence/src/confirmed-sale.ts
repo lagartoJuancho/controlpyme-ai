@@ -387,12 +387,21 @@ const SALE_SELECT = `SELECT
          sale.collection_state,
          receivable.id::text AS receivable_id,
          receivable.open_amount_minor::text AS open_amount_minor,
-         COALESCE((
-           SELECT SUM(allocation.amount_minor)
-           FROM reconciliation.collection_sale_allocation AS allocation
-           WHERE allocation.workspace_id = sale.workspace_id
-             AND allocation.sale_id = sale.id
-         ), 0)::text AS allocated_amount_minor
+         (
+           COALESCE((
+             SELECT SUM(allocation.amount_minor)
+             FROM reconciliation.collection_sale_allocation AS allocation
+             WHERE allocation.workspace_id = sale.workspace_id
+               AND allocation.sale_id = sale.id
+           ), 0)
+           -
+           COALESCE((
+             SELECT SUM(reversal.amount_minor)
+             FROM reconciliation.collection_allocation_reversal AS reversal
+             WHERE reversal.workspace_id = sale.workspace_id
+               AND reversal.sale_id = sale.id
+           ), 0)
+         )::text AS allocated_amount_minor
        FROM sales.sale AS sale
        JOIN sales.receivable AS receivable
          ON receivable.workspace_id = sale.workspace_id

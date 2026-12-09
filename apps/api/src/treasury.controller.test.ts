@@ -391,6 +391,16 @@ function catalog(overrides: Partial<CatalogRead> = {}): CatalogRead {
     recordCollection: async () => {
       throw new Error("not used");
     },
+    listReceivedChecks: async () => [],
+    depositReceivedCheck: async () => {
+      throw new Error("not used");
+    },
+    clearReceivedCheck: async () => {
+      throw new Error("not used");
+    },
+    bounceReceivedCheck: async () => {
+      throw new Error("not used");
+    },
     listPendingSaleProposals: async () => [],
     submitSaleProposal: async () => {
       throw new Error("not used");

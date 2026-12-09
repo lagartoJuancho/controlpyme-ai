@@ -239,6 +239,117 @@ describe("collection command", () => {
     expect(created.result.unallocatedAmountMinor).toBe("0");
   });
 
+  it("keeps a withholding out of cash and applies it to the receivable", async () => {
+    scripted([
+      claimed,
+      membership,
+      customer,
+      account,
+      {
+        ...sale,
+        rows: [
+          {
+            customer_party_id: customerPartyId,
+            seller_party_id: sellerPartyId,
+            currency: "ARS",
+            original_amount_minor: "121000",
+            collected_amount_minor: "0",
+          },
+        ],
+      },
+      insertCollection,
+      insertMovement,
+      insertAllocation,
+      audit,
+      outbox,
+      complete,
+    ]);
+    const created = await recordCollection(
+      pool,
+      recording({
+        amountMinor: "100000",
+        withholdingAmountMinor: "21000",
+        withholdingKind: "iibb",
+        allocations: [{ saleId, amountMinor: "121000" }],
+      }),
+    );
+    expect(created.result).toMatchObject({
+      amountMinor: "100000",
+      withholdingAmountMinor: "21000",
+      withholdingKind: "iibb",
+      allocatedAmountMinor: "121000",
+      unallocatedAmountMinor: "0",
+      cashMoved: true,
+      instrument: "account",
+      checkId: null,
+      allocations: [{ receivableOpenAmountMinor: "0", collectionState: "collected" }],
+    });
+  });
+
+  it("puts a check in portfolio without a cash movement", async () => {
+    scripted([
+      claimed,
+      membership,
+      customer,
+      {
+        ...sale,
+        rows: [
+          {
+            customer_party_id: customerPartyId,
+            seller_party_id: sellerPartyId,
+            currency: "ARS",
+            original_amount_minor: "121000",
+            collected_amount_minor: "0",
+          },
+        ],
+      },
+      insertCollection,
+      insertAllocation,
+      { match: "INSERT INTO treasury.received_check" },
+      audit,
+      outbox,
+      complete,
+    ]);
+    const created = await recordCollection(
+      pool,
+      recording({
+        financialAccountId: undefined,
+        amountMinor: "100000",
+        withholdingAmountMinor: "21000",
+        withholdingKind: "iva",
+        check: { checkNumber: "5544", issuerBank: "Nación", dueDate: "2026-12-20" },
+        allocations: [{ saleId, amountMinor: "121000" }],
+      }),
+    );
+    expect(created.result.cashMoved).toBe(false);
+    expect(created.result.accountKind).toBe("check");
+    expect(created.result.financialAccountId).toBeNull();
+    expect(created.result.checkId).toEqual(expect.any(String));
+  });
+
+  it("rejects a check that is not fully applied before opening a transaction", async () => {
+    await expect(
+      recordCollection(
+        pool,
+        recording({
+          financialAccountId: undefined,
+          check: { checkNumber: "1", issuerBank: "Banco", dueDate: "2026-12-20" },
+          allocations: [{ saleId, amountMinor: "40000" }],
+        }),
+      ),
+    ).rejects.toBeInstanceOf(CommandInputError);
+    await expect(
+      recordCollection(
+        pool,
+        recording({
+          withholdingAmountMinor: "1",
+          allocations: [{ saleId, amountMinor: "100000" }],
+        }),
+      ),
+    ).rejects.toBeInstanceOf(CommandInputError);
+    expect(harness.client).toBeNull();
+  });
+
   it("fails closed when the actor, account, or allocation cannot collect", async () => {
     scripted([claimed, { ...membership, rowCount: 0, rows: [] }]);
     await expect(recordCollection(pool, recording())).rejects.toBeInstanceOf(CollectionError);

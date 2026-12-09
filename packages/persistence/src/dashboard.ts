@@ -18,6 +18,8 @@
  * stay out of a seller read. Commissions are included for both scopes: a seller
  * read keeps only that seller. Accrued and paid follow the range. Pending is
  * the open obligation of commissions on sales dated on or before the cutoff.
+ * Checks still in portfolio and withholdings that still stand are stocks at the
+ * cutoff. A seller sees only that seller. A bounced check restores the receivable.
  */
 import type pg from "pg";
 import { CommandInputError } from "./command-runtime.js";
@@ -66,6 +68,8 @@ export type OperationalDashboard = {
     readonly paidAmountMinor: string;
     readonly pendingAmountMinor: string;
   };
+  readonly checksInPortfolioAmountMinor: string;
+  readonly withholdingsAmountMinor: string;
   readonly economicExpenseAmountMinor?: string;
   readonly paidAmountMinor?: string;
   readonly payableOpenAmountMinor?: string;
@@ -93,6 +97,8 @@ type ScalarRow = {
   commissions_accrued: string;
   commissions_paid: string;
   commissions_pending: string;
+  checks_in_portfolio: string;
+  withholdings: string;
   expense_economic: string | null;
   paid: string | null;
   payable_open: string | null;
@@ -173,12 +179,92 @@ const SCALAR_SQL = `SELECT
       AND sale.sale_date <= $3::date
       AND ($4::uuid IS NULL OR sale.seller_party_id = $4::uuid)
   ) AS commissions_pending,
+  (
+    SELECT COALESCE(SUM(cheque.amount_minor), 0)::bigint::text
+    FROM treasury.received_check AS cheque
+    JOIN treasury.collection AS collection
+      ON collection.workspace_id = cheque.workspace_id
+     AND collection.id = cheque.collection_id
+    WHERE cheque.workspace_id = $1 AND cheque.currency = 'ARS'
+      AND cheque.status IN ('in_portfolio', 'deposited')
+      AND collection.collection_date <= $3::date
+      AND (
+        $4::uuid IS NULL
+        OR (
+          EXISTS (
+            SELECT 1
+            FROM reconciliation.collection_sale_allocation AS allocation
+            JOIN sales.sale AS sale
+              ON sale.workspace_id = allocation.workspace_id AND sale.id = allocation.sale_id
+            WHERE allocation.workspace_id = cheque.workspace_id
+              AND allocation.collection_id = cheque.collection_id
+              AND sale.seller_party_id = $4::uuid
+          )
+          AND NOT EXISTS (
+            SELECT 1
+            FROM reconciliation.collection_sale_allocation AS allocation
+            JOIN sales.sale AS sale
+              ON sale.workspace_id = allocation.workspace_id AND sale.id = allocation.sale_id
+            WHERE allocation.workspace_id = cheque.workspace_id
+              AND allocation.collection_id = cheque.collection_id
+              AND sale.seller_party_id <> $4::uuid
+          )
+        )
+      )
+  ) AS checks_in_portfolio,
+  (
+    SELECT COALESCE(SUM(collection.withholding_amount_minor), 0)::bigint::text
+    FROM treasury.collection AS collection
+    WHERE collection.workspace_id = $1 AND collection.currency = 'ARS'
+      AND collection.collection_date <= $3::date
+      AND collection.withholding_amount_minor > 0
+      AND NOT EXISTS (
+        SELECT 1
+        FROM treasury.received_check AS cheque
+        WHERE cheque.workspace_id = collection.workspace_id
+          AND cheque.collection_id = collection.id
+          AND cheque.status = 'bounced'
+          AND cheque.bounce_date <= $3::date
+      )
+      AND (
+        $4::uuid IS NULL
+        OR (
+          EXISTS (
+            SELECT 1
+            FROM reconciliation.collection_sale_allocation AS allocation
+            JOIN sales.sale AS sale
+              ON sale.workspace_id = allocation.workspace_id AND sale.id = allocation.sale_id
+            WHERE allocation.workspace_id = collection.workspace_id
+              AND allocation.collection_id = collection.id
+              AND sale.seller_party_id = $4::uuid
+          )
+          AND NOT EXISTS (
+            SELECT 1
+            FROM reconciliation.collection_sale_allocation AS allocation
+            JOIN sales.sale AS sale
+              ON sale.workspace_id = allocation.workspace_id AND sale.id = allocation.sale_id
+            WHERE allocation.workspace_id = collection.workspace_id
+              AND allocation.collection_id = collection.id
+              AND sale.seller_party_id <> $4::uuid
+          )
+        )
+      )
+  ) AS withholdings,
   CASE
     WHEN $4::uuid IS NULL THEN (
-      SELECT COALESCE(SUM(amount_minor), 0)::bigint::text
-      FROM treasury.collection
-      WHERE workspace_id = $1 AND currency = 'ARS'
-        AND collection_date >= $2::date AND collection_date <= $3::date
+      SELECT COALESCE(SUM(collection.amount_minor), 0)::bigint::text
+      FROM treasury.collection AS collection
+      WHERE collection.workspace_id = $1 AND collection.currency = 'ARS'
+        AND collection.collection_date >= $2::date AND collection.collection_date <= $3::date
+        AND NOT EXISTS (
+          SELECT 1
+          FROM treasury.received_check AS cheque
+          WHERE cheque.workspace_id = collection.workspace_id
+            AND cheque.collection_id = collection.id
+            AND cheque.status = 'bounced'
+            AND cheque.bounce_date >= $2::date
+            AND cheque.bounce_date <= $3::date
+        )
     )
     ELSE (
       SELECT COALESCE(SUM(allocation.amount_minor), 0)::bigint::text
@@ -193,21 +279,40 @@ const SCALAR_SQL = `SELECT
         AND collection.collection_date >= $2::date
         AND collection.collection_date <= $3::date
         AND sale.seller_party_id = $4::uuid
+        AND NOT EXISTS (
+          SELECT 1
+          FROM treasury.received_check AS cheque
+          WHERE cheque.workspace_id = collection.workspace_id
+            AND cheque.collection_id = collection.id
+            AND cheque.status = 'bounced'
+            AND cheque.bounce_date >= $2::date
+            AND cheque.bounce_date <= $3::date
+        )
     )
   END AS collected,
   (
     SELECT COALESCE(SUM(
-      receivable.original_amount_minor - COALESCE((
-        SELECT SUM(allocation.amount_minor)::bigint
-        FROM reconciliation.collection_sale_allocation AS allocation
-        JOIN treasury.collection AS collection
-          ON collection.workspace_id = allocation.workspace_id
-         AND collection.id = allocation.collection_id
-        WHERE allocation.workspace_id = receivable.workspace_id
-          AND allocation.sale_id = receivable.sale_id
-          AND collection.collection_date <= $3::date
-          AND collection.currency = 'ARS'
-      ), 0)
+      receivable.original_amount_minor - (
+        COALESCE((
+          SELECT SUM(allocation.amount_minor)::bigint
+          FROM reconciliation.collection_sale_allocation AS allocation
+          JOIN treasury.collection AS collection
+            ON collection.workspace_id = allocation.workspace_id
+           AND collection.id = allocation.collection_id
+          WHERE allocation.workspace_id = receivable.workspace_id
+            AND allocation.sale_id = receivable.sale_id
+            AND collection.collection_date <= $3::date
+            AND collection.currency = 'ARS'
+        ), 0)
+        - COALESCE((
+          SELECT SUM(reversal.amount_minor)::bigint
+          FROM reconciliation.collection_allocation_reversal AS reversal
+          WHERE reversal.workspace_id = receivable.workspace_id
+            AND reversal.sale_id = receivable.sale_id
+            AND reversal.reversal_date <= $3::date
+            AND reversal.currency = 'ARS'
+        ), 0)
+      )
     ), 0)::bigint::text
     FROM sales.receivable AS receivable
     JOIN sales.sale AS sale
@@ -375,6 +480,8 @@ function dashboardFrom(
       paidAmountMinor: nonNegative(row.commissions_paid, "commissions paid"),
       pendingAmountMinor: nonNegative(row.commissions_pending, "commissions pending"),
     },
+    checksInPortfolioAmountMinor: nonNegative(row.checks_in_portfolio, "checks in portfolio"),
+    withholdingsAmountMinor: nonNegative(row.withholdings, "withholdings"),
   };
   if (input.sellerPartyId !== null) {
     if (accounts.length > 0) {

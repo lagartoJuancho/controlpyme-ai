@@ -23,6 +23,7 @@ import { ProposalPanel } from "./ProposalPanel.js";
 import type {
   CollectionInput,
   ConfirmedSaleRow,
+  WithholdingKind,
   ProposalCorrectionInput,
   ProposalInput,
   ProposalResolutionInput,
@@ -332,9 +333,16 @@ function CollectForm({
   onSaved: () => void;
 }) {
   const [saleId, setSaleId] = useState("");
+  const [medium, setMedium] = useState<"account" | "check">("account");
   const [accountId, setAccountId] = useState("");
   const [amount, setAmount] = useState("");
   const [applied, setApplied] = useState("");
+  const [withholding, setWithholding] = useState("");
+  const [withholdingKind, setWithholdingKind] = useState<"" | WithholdingKind>("");
+  const [checkNumber, setCheckNumber] = useState("");
+  const [issuerBank, setIssuerBank] = useState("");
+  const [issueDate, setIssueDate] = useState("");
+  const [dueDate, setDueDate] = useState(today);
   const [collectionDate, setCollectionDate] = useState(today);
   const [currency, setCurrency] = useState("ARS");
   const [note, setNote] = useState("");
@@ -343,13 +351,23 @@ function CollectForm({
   const [message, setMessage] = useState<string | undefined>();
   const [pending, setPending] = useState(false);
   const account = accounts.find((item) => item.accountId === accountId);
-  const canje = account?.kind === "canje";
-  const canSplit = !sellerOnly && !canje;
+  const byCheck = medium === "check";
+  const canje = !byCheck && account?.kind === "canje";
+  const withholdingPreview = withholding.trim() === "" ? "0" : parseArsToMinor(withholding);
+  const withheld = withholdingPreview === undefined ? null : BigInt(withholdingPreview);
+  const canSplit = !sellerOnly && !canje && !byCheck && withheld === 0n;
   const currentSignature = [
     saleId,
+    medium,
     accountId,
     amount,
     applied,
+    withholding,
+    withholdingKind,
+    checkNumber,
+    issuerBank,
+    issueDate,
+    dueDate,
     collectionDate,
     currency,
     note,
@@ -370,16 +388,31 @@ function CollectForm({
       onSubmit={(event) => {
         event.preventDefault();
         const amountMinor = parseArsToMinor(amount);
-        const appliedMinor =
-          canSplit && applied.trim() !== "" ? parseArsToMinor(applied) : amountMinor;
+        const withholdingMinor = withholding.trim() === "" ? "0" : parseArsToMinor(withholding);
         if (
           pending ||
           sale === undefined ||
-          account === undefined ||
           amountMinor === undefined ||
+          withholdingMinor === undefined ||
+          (!byCheck && account === undefined) ||
+          (canje && withholdingMinor !== "0") ||
+          (withholdingMinor !== "0" && withholdingKind === "") ||
+          (byCheck &&
+            (checkNumber.trim() === "" ||
+              issuerBank.trim() === "" ||
+              dueDate === "" ||
+              (issueDate !== "" && issueDate > dueDate)))
+        ) {
+          setMessage("Revisá los datos.");
+          return;
+        }
+        const capacity = (BigInt(amountMinor) + BigInt(withholdingMinor)).toString();
+        const appliedMinor =
+          canSplit && applied.trim() !== "" ? parseArsToMinor(applied) : capacity;
+        if (
           appliedMinor === undefined ||
-          BigInt(appliedMinor) > BigInt(amountMinor) ||
-          (!canSplit && appliedMinor !== amountMinor)
+          BigInt(appliedMinor) > BigInt(capacity) ||
+          ((!canSplit || byCheck || withholdingMinor !== "0") && appliedMinor !== capacity)
         ) {
           setMessage("Revisá los datos.");
           return;
@@ -390,12 +423,26 @@ function CollectForm({
           collectionId: command.id,
           idempotencyKey: command.idempotencyKey,
           customerPartyId: sale.customerPartyId,
-          financialAccountId: account.accountId,
           amountMinor,
           collectionDate,
           currency: currency.trim().toUpperCase(),
           allocations: [{ saleId: sale.saleId, amountMinor: appliedMinor }],
         };
+        if (!byCheck && account !== undefined) {
+          input.financialAccountId = account.accountId;
+        }
+        if (withholdingMinor !== "0" && withholdingKind !== "") {
+          input.withholdingAmountMinor = withholdingMinor;
+          input.withholdingKind = withholdingKind;
+        }
+        if (byCheck) {
+          input.check = {
+            checkNumber: checkNumber.trim(),
+            issuerBank: issuerBank.trim(),
+            dueDate,
+            ...(issueDate === "" ? {} : { issueDate }),
+          };
+        }
         if (note.trim() !== "") {
           input.note = note.trim();
         }
@@ -435,17 +482,57 @@ function CollectForm({
           <p className="catalog-note">Cliente: {customerName ?? sale.customerPartyId}</p>
         )}
         <label>
-          Cuenta
-          <select value={accountId} onChange={(event) => setAccountId(event.target.value)}>
-            <option value="">Elegí una cuenta</option>
-            {accounts.map((item) => (
-              <option key={item.accountId} value={item.accountId}>
-                {item.name} ·{" "}
-                {item.kind === "bank" ? "Banco" : item.kind === "cash" ? "Efectivo" : "Canje"}
-              </option>
-            ))}
+          Medio
+          <select
+            value={medium}
+            onChange={(event) => setMedium(event.target.value === "check" ? "check" : "account")}
+          >
+            <option value="account">Efectivo o transferencia</option>
+            <option value="check">Cheque</option>
           </select>
         </label>
+        {byCheck ? null : (
+          <label>
+            Cuenta
+            <select value={accountId} onChange={(event) => setAccountId(event.target.value)}>
+              <option value="">Elegí una cuenta</option>
+              {accounts.map((item) => (
+                <option key={item.accountId} value={item.accountId}>
+                  {item.name} ·{" "}
+                  {item.kind === "bank" ? "Banco" : item.kind === "cash" ? "Efectivo" : "Canje"}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {byCheck ? (
+          <>
+            <label>
+              Número
+              <input value={checkNumber} onChange={(event) => setCheckNumber(event.target.value)} />
+            </label>
+            <label>
+              Banco
+              <input value={issuerBank} onChange={(event) => setIssuerBank(event.target.value)} />
+            </label>
+            <label>
+              Emisión
+              <input
+                type="date"
+                value={issueDate}
+                onChange={(event) => setIssueDate(event.target.value)}
+              />
+            </label>
+            <label>
+              Vencimiento
+              <input
+                type="date"
+                value={dueDate}
+                onChange={(event) => setDueDate(event.target.value)}
+              />
+            </label>
+          </>
+        ) : null}
         <label>
           Importe
           <input
@@ -484,13 +571,56 @@ function CollectForm({
           Nota
           <input value={note} onChange={(event) => setNote(event.target.value)} />
         </label>
+        {canje ? null : (
+          <>
+            <label>
+              Retención
+              <input
+                value={withholding}
+                inputMode="decimal"
+                onChange={(event) => setWithholding(event.target.value)}
+              />
+            </label>
+            <label>
+              Tipo de retención
+              <select
+                value={withholdingKind}
+                onChange={(event) => setWithholdingKind(event.target.value as "" | WithholdingKind)}
+              >
+                <option value="">Sin tipo</option>
+                <option value="iibb">IIBB</option>
+                <option value="ganancias">Ganancias</option>
+                <option value="suss">SUSS</option>
+                <option value="iva">IVA</option>
+                <option value="otra">Otra</option>
+              </select>
+            </label>
+          </>
+        )}
+        {(() => {
+          const receivedMinor = parseArsToMinor(amount);
+          if (receivedMinor === undefined || withheld === null) {
+            return null;
+          }
+          const cancels = (BigInt(receivedMinor) + withheld).toString();
+          return (
+            <p className="catalog-note">
+              Cancela {formatArsMinor(cancels)} de la cuenta por cobrar.{" "}
+              {byCheck
+                ? `Queda en cartera ${formatArsMinor(receivedMinor)}.`
+                : canje
+                  ? "El canje no entra en la caja."
+                  : `Entra en caja ${formatArsMinor(receivedMinor)}.`}
+            </p>
+          );
+        })()}
         {canje ? (
           <p className="catalog-note">El canje cancela la deuda y no entra en la caja.</p>
         ) : (
           <p className="catalog-note">
-            {sellerOnly
+            {sellerOnly || byCheck
               ? "El cobro se aplica entero a esa venta."
-              : "Si aplicás menos de lo cobrado, el resto queda como saldo a favor del cliente."}
+              : "Si aplicás menos de lo cobrado, el resto queda como saldo a favor del cliente. La retención no entra en la caja."}
           </p>
         )}
         <button type="submit" disabled={pending || sales.length === 0}>

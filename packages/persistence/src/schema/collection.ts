@@ -12,10 +12,11 @@ export { reconciliationSchema };
 
 /**
  * Collection, its cash movement, and the sale allocation (EP-14-010, VS-02).
- * A bank or cash collection writes one incoming movement for the full amount.
- * Only an allocation reduces the receivable. A canje account does not move cash:
- * the collection is fully allocated and no cash movement is written.
- * Opening balances are not stored. A balance is the sum of confirmed movements.
+ * A bank or cash collection writes one incoming movement for the received amount.
+ * A withholding reduces the receivable and does not enter cash. A received check
+ * reduces the receivable while it is in portfolio and enters a bank account only
+ * when it clears. A canje account does not move cash. Opening balances are not
+ * stored. A balance is the sum of confirmed movements.
  */
 
 export const collection = treasurySchema
@@ -25,9 +26,14 @@ export const collection = treasurySchema
       workspaceId: uuid("workspace_id").notNull(),
       id: uuid("id").notNull(),
       customerPartyId: uuid("customer_party_id").notNull(),
-      financialAccountId: uuid("financial_account_id").notNull(),
+      financialAccountId: uuid("financial_account_id"),
+      instrument: text("instrument").notNull().default("account"),
       currency: currencyColumn(),
       amountMinor: bigint("amount_minor", { mode: "bigint" }).notNull(),
+      withholdingAmountMinor: bigint("withholding_amount_minor", { mode: "bigint" })
+        .notNull()
+        .default(sql`0`),
+      withholdingKind: text("withholding_kind"),
       collectionDate: date("collection_date", { mode: "string" }).notNull(),
       note: text("note"),
       createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
@@ -51,6 +57,27 @@ export const collection = treasurySchema
         foreignId: financialAccount.id,
       }),
       check("collection_amount_positive", sql`${table.amountMinor} > 0`),
+      check("collection_instrument", sql`${table.instrument} IN ('account', 'check')`),
+      check(
+        "collection_account_by_instrument",
+        sql`(
+          (${table.instrument} = 'account' AND ${table.financialAccountId} IS NOT NULL)
+          OR
+          (${table.instrument} = 'check' AND ${table.financialAccountId} IS NULL)
+        )`,
+      ),
+      check("collection_withholding_non_negative", sql`${table.withholdingAmountMinor} >= 0`),
+      check(
+        "collection_withholding_kind",
+        sql`(
+          (${table.withholdingAmountMinor} = 0 AND ${table.withholdingKind} IS NULL)
+          OR
+          (
+            ${table.withholdingAmountMinor} > 0
+            AND ${table.withholdingKind} IN ('iibb', 'ganancias', 'suss', 'iva', 'otra')
+          )
+        )`,
+      ),
       tenantWorkspacePolicy("collection_workspace"),
     ],
   )
@@ -149,6 +176,138 @@ export const collectionSaleAllocation = reconciliationSchema
       ),
       check("allocation_amount_positive", sql`${table.amountMinor} > 0`),
       tenantWorkspacePolicy("allocation_workspace"),
+    ],
+  )
+  .enableRLS();
+
+export const collectionAllocationReversal = reconciliationSchema
+  .table(
+    "collection_allocation_reversal",
+    {
+      workspaceId: uuid("workspace_id").notNull(),
+      id: uuid("id").notNull(),
+      allocationId: uuid("allocation_id").notNull(),
+      collectionId: uuid("collection_id").notNull(),
+      saleId: uuid("sale_id").notNull(),
+      currency: currencyColumn(),
+      amountMinor: bigint("amount_minor", { mode: "bigint" }).notNull(),
+      reversalDate: date("reversal_date", { mode: "string" }).notNull(),
+      reason: text("reason").notNull(),
+      createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
+        .notNull()
+        .defaultNow(),
+    },
+    (table) => [
+      tenantOwnedPrimaryKey(table.workspaceId, table.id),
+      tenantOwnedForeignKey({
+        name: "reversal_allocation_fk",
+        workspaceId: table.workspaceId,
+        parentId: table.allocationId,
+        foreignWorkspaceId: collectionSaleAllocation.workspaceId,
+        foreignId: collectionSaleAllocation.id,
+      }),
+      tenantOwnedForeignKey({
+        name: "reversal_collection_fk",
+        workspaceId: table.workspaceId,
+        parentId: table.collectionId,
+        foreignWorkspaceId: collection.workspaceId,
+        foreignId: collection.id,
+      }),
+      tenantOwnedForeignKey({
+        name: "reversal_sale_fk",
+        workspaceId: table.workspaceId,
+        parentId: table.saleId,
+        foreignWorkspaceId: sale.workspaceId,
+        foreignId: sale.id,
+      }),
+      uniqueIndex("reversal_allocation_uq").on(table.workspaceId, table.allocationId),
+      check("reversal_amount_positive", sql`${table.amountMinor} > 0`),
+      check("reversal_reason", sql`${table.reason} = 'check_bounced'`),
+      tenantWorkspacePolicy("reversal_workspace"),
+    ],
+  )
+  .enableRLS();
+
+export const receivedCheck = treasurySchema
+  .table(
+    "received_check",
+    {
+      workspaceId: uuid("workspace_id").notNull(),
+      id: uuid("id").notNull(),
+      collectionId: uuid("collection_id").notNull(),
+      checkNumber: text("check_number").notNull(),
+      issuerBank: text("issuer_bank").notNull(),
+      issueDate: date("issue_date", { mode: "string" }),
+      dueDate: date("due_date", { mode: "string" }).notNull(),
+      currency: currencyColumn(),
+      amountMinor: bigint("amount_minor", { mode: "bigint" }).notNull(),
+      status: text("status").notNull(),
+      depositDate: date("deposit_date", { mode: "string" }),
+      clearDate: date("clear_date", { mode: "string" }),
+      clearedFinancialAccountId: uuid("cleared_financial_account_id"),
+      bounceDate: date("bounce_date", { mode: "string" }),
+      createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
+        .notNull()
+        .defaultNow(),
+    },
+    (table) => [
+      tenantOwnedPrimaryKey(table.workspaceId, table.id),
+      tenantOwnedForeignKey({
+        name: "received_check_collection_fk",
+        workspaceId: table.workspaceId,
+        parentId: table.collectionId,
+        foreignWorkspaceId: collection.workspaceId,
+        foreignId: collection.id,
+      }),
+      tenantOwnedForeignKey({
+        name: "received_check_account_fk",
+        workspaceId: table.workspaceId,
+        parentId: table.clearedFinancialAccountId,
+        foreignWorkspaceId: financialAccount.workspaceId,
+        foreignId: financialAccount.id,
+      }),
+      uniqueIndex("received_check_collection_uq").on(table.workspaceId, table.collectionId),
+      check("received_check_amount_positive", sql`${table.amountMinor} > 0`),
+      check(
+        "received_check_status",
+        sql`${table.status} IN ('in_portfolio', 'deposited', 'cleared', 'bounced')`,
+      ),
+      check(
+        "received_check_status_shape",
+        sql`(
+          (
+            ${table.status} = 'in_portfolio'
+            AND ${table.depositDate} IS NULL
+            AND ${table.clearDate} IS NULL
+            AND ${table.clearedFinancialAccountId} IS NULL
+            AND ${table.bounceDate} IS NULL
+          )
+          OR
+          (
+            ${table.status} = 'deposited'
+            AND ${table.depositDate} IS NOT NULL
+            AND ${table.clearDate} IS NULL
+            AND ${table.clearedFinancialAccountId} IS NULL
+            AND ${table.bounceDate} IS NULL
+          )
+          OR
+          (
+            ${table.status} = 'cleared'
+            AND ${table.depositDate} IS NOT NULL
+            AND ${table.clearDate} IS NOT NULL
+            AND ${table.clearedFinancialAccountId} IS NOT NULL
+            AND ${table.bounceDate} IS NULL
+          )
+          OR
+          (
+            ${table.status} = 'bounced'
+            AND ${table.clearDate} IS NULL
+            AND ${table.clearedFinancialAccountId} IS NULL
+            AND ${table.bounceDate} IS NOT NULL
+          )
+        )`,
+      ),
+      tenantWorkspacePolicy("received_check_workspace"),
     ],
   )
   .enableRLS();

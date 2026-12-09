@@ -1,11 +1,13 @@
 /**
  * Collection (EP-14-010).
  *
- * An active admin, or a seller on that seller's own sales, records money received
- * or a canje. Bank and cash write one incoming cash movement for the full amount.
- * Only the allocated part reduces the receivable. A canje writes no movement and
- * must be fully allocated. No commission is generated: no rate is configured.
- * The live receivable is the sale total minus allocations. Opening balances are absent.
+ * An active admin, operator, or a seller on that seller's own sales records money
+ * received, a canje, or a check. Bank and cash write one incoming movement for the
+ * received amount. A withholding reduces the receivable and never enters cash.
+ * A check reduces the receivable and stays out of cash until it clears. The
+ * allocated part is what reduces the receivable. A canje, a check and a withholding
+ * must be fully allocated. No commission is generated here. The live receivable is
+ * the sale total minus allocations plus reversals of a bounced check.
  */
 import { randomUUID } from "node:crypto";
 import { assertIso4217CurrencyCode } from "@controlpyme/shared-kernel";
@@ -32,16 +34,28 @@ type CommandIdentity = {
   readonly causationId?: string;
 };
 
+export type WithholdingKind = "iibb" | "ganancias" | "suss" | "iva" | "otra";
+
 export type CollectionAllocationInput = {
   readonly saleId: string;
   readonly amountMinor: string;
 };
 
+export type ReceivedCheckInput = {
+  readonly checkNumber: string;
+  readonly issuerBank: string;
+  readonly issueDate?: string;
+  readonly dueDate: string;
+};
+
 export type CollectionRecording = CommandIdentity & {
   readonly collectionId: string;
   readonly customerPartyId: string;
-  readonly financialAccountId: string;
+  readonly financialAccountId?: string;
   readonly amountMinor: string;
+  readonly withholdingAmountMinor?: string;
+  readonly withholdingKind?: WithholdingKind;
+  readonly check?: ReceivedCheckInput;
   readonly collectionDate: string;
   readonly currency: string;
   readonly note?: string;
@@ -58,19 +72,25 @@ export type RecordedAllocation = {
 export type RecordedCollection = {
   readonly collectionId: string;
   readonly customerPartyId: string;
-  readonly financialAccountId: string;
-  readonly accountKind: "bank" | "cash" | "canje";
+  readonly financialAccountId: string | null;
+  readonly accountKind: "bank" | "cash" | "canje" | "check";
+  readonly instrument: "account" | "check";
   readonly currency: string;
   readonly amountMinor: string;
+  readonly withholdingAmountMinor: string;
+  readonly withholdingKind: WithholdingKind | null;
   readonly allocatedAmountMinor: string;
   readonly unallocatedAmountMinor: string;
   readonly collectionDate: string;
   readonly note: string | null;
   readonly cashMoved: boolean;
   readonly cashMovementId: string | null;
+  readonly checkId: string | null;
   readonly commissionGenerated: false;
   readonly allocations: readonly RecordedAllocation[];
 };
+
+const WITHHOLDING_KINDS = new Set<WithholdingKind>(["iibb", "ganancias", "suss", "iva", "otra"]);
 
 type LockedSale = {
   readonly saleId: string;
@@ -92,8 +112,18 @@ export async function recordCollection(
   const actorId = requireToken(input.actorId, "actorId");
   const collectionId = requireToken(input.collectionId, "collectionId");
   const customerPartyId = requireToken(input.customerPartyId, "customerPartyId");
-  const financialAccountId = requireToken(input.financialAccountId, "financialAccountId");
   const amount = requireMinor(input.amountMinor, "amountMinor");
+  const withholding = optionalMinor(input.withholdingAmountMinor);
+  const withholdingKind = withholdingKindOf(withholding, input.withholdingKind);
+  const check = input.check === undefined ? null : normalizeCheck(input.check);
+  const instrument = check === null ? "account" : "check";
+  if (instrument === "check" && input.financialAccountId !== undefined) {
+    throw new CommandInputError("a check collection has no cash account until it clears");
+  }
+  const financialAccountId =
+    instrument === "account"
+      ? requireToken(input.financialAccountId ?? "", "financialAccountId")
+      : null;
   const collectionDate = requireDate(input.collectionDate, "collectionDate");
   const note = optionalNote(input.note);
   let currency: string;
@@ -104,16 +134,24 @@ export async function recordCollection(
   }
   const allocations = normalizeAllocations(input.allocations);
   const allocated = allocations.reduce((sum, allocation) => sum + allocation.amount, 0n);
-  if (allocated > amount) {
-    throw new CommandInputError("allocations cannot exceed the collection");
+  const applied = amount + withholding;
+  if (allocated > applied) {
+    throw new CommandInputError("allocations cannot exceed the received amount plus withholdings");
+  }
+  if ((check !== null || withholding > 0n) && allocated !== applied) {
+    throw new CommandInputError("a check or a withholding must be fully applied to the receivable");
   }
 
   const payload = {
     collectionId,
     customerPartyId,
     financialAccountId,
+    instrument,
     currency,
     amountMinor: amount.toString(),
+    withholdingAmountMinor: withholding.toString(),
+    withholdingKind,
+    check,
     collectionDate,
     note,
     allocations: allocations.map((allocation) => ({
@@ -142,13 +180,16 @@ export async function recordCollection(
       const actor = await client.query<{ role: string }>(
         `SELECT role
          FROM access.membership
-         WHERE workspace_id = $1 AND user_id = $2 AND status = 'ACTIVE' AND role IN ('ADMIN', 'SELLER')`,
+         WHERE workspace_id = $1 AND user_id = $2 AND status = 'ACTIVE' AND role IN ('ADMIN', 'OPERATOR', 'SELLER')`,
         [input.workspaceId, actorId],
       );
       const role = actor.rows[0]?.role;
-      if ((actor.rowCount ?? 0) !== 1 || (role !== "ADMIN" && role !== "SELLER")) {
+      if (
+        (actor.rowCount ?? 0) !== 1 ||
+        (role !== "ADMIN" && role !== "OPERATOR" && role !== "SELLER")
+      ) {
         throw new CollectionError(
-          "only an active admin, or a seller on that seller's sales, can record a collection",
+          "only an active admin, operator, or a seller on that seller's sales, can record a collection",
         );
       }
 
@@ -167,7 +208,7 @@ export async function recordCollection(
           );
         }
         sellerPartyId = partyId;
-        if (allocated !== amount) {
+        if (allocated !== applied) {
           throw new CollectionError(
             "a seller collection must be fully allocated to that seller's sales",
           );
@@ -186,41 +227,56 @@ export async function recordCollection(
         throw new CollectionError("customer must be an active customer in this workspace");
       }
 
-      const account = await client.query<{
-        kind: string;
-        currency: string;
-        moves_cash: boolean;
-        status: string;
-      }>(
-        `SELECT kind, currency, moves_cash, status
-         FROM treasury.financial_account
-         WHERE workspace_id = $1 AND id = $2`,
-        [input.workspaceId, financialAccountId],
-      );
-      const accountRow = account.rows[0];
-      if (
-        (account.rowCount ?? 0) !== 1 ||
-        accountRow === undefined ||
-        accountRow.status !== "active"
-      ) {
-        throw new CollectionError("financial account must be active in this workspace");
-      }
-      if (accountRow.currency.trim() !== currency) {
-        throw new CollectionError("collection currency must match the financial account");
-      }
-      const kind = accountRow.kind;
-      if (kind !== "bank" && kind !== "cash" && kind !== "canje") {
-        throw new CollectionError("financial account kind is not a collection account");
-      }
-      if (kind === "canje") {
-        if (accountRow.moves_cash) {
-          throw new CollectionError("canje cancels a receivable and does not move cash");
+      let kind: "bank" | "cash" | "canje" | "check";
+      let movesCash = false;
+      if (check !== null) {
+        kind = "check";
+      } else {
+        const account = await client.query<{
+          kind: string;
+          currency: string;
+          moves_cash: boolean;
+          status: string;
+        }>(
+          `SELECT kind, currency, moves_cash, status
+           FROM treasury.financial_account
+           WHERE workspace_id = $1 AND id = $2`,
+          [input.workspaceId, financialAccountId],
+        );
+        const accountRow = account.rows[0];
+        if (
+          (account.rowCount ?? 0) !== 1 ||
+          accountRow === undefined ||
+          accountRow.status !== "active"
+        ) {
+          throw new CollectionError("financial account must be active in this workspace");
         }
-        if (allocated !== amount) {
-          throw new CollectionError("a canje collection must be fully allocated");
+        if (accountRow.currency.trim() !== currency) {
+          throw new CollectionError("collection currency must match the financial account");
         }
-      } else if (!accountRow.moves_cash) {
-        throw new CollectionError("bank and cash accounts move cash");
+        if (
+          accountRow.kind !== "bank" &&
+          accountRow.kind !== "cash" &&
+          accountRow.kind !== "canje"
+        ) {
+          throw new CollectionError("financial account kind is not a collection account");
+        }
+        kind = accountRow.kind;
+        if (kind === "canje") {
+          if (accountRow.moves_cash) {
+            throw new CollectionError("canje cancels a receivable and does not move cash");
+          }
+          if (withholding > 0n) {
+            throw new CollectionError("canje does not carry a withholding");
+          }
+          if (allocated !== amount) {
+            throw new CollectionError("a canje collection must be fully allocated");
+          }
+        } else if (!accountRow.moves_cash) {
+          throw new CollectionError("bank and cash accounts move cash");
+        } else {
+          movesCash = true;
+        }
       }
 
       const locked: LockedSale[] = [];
@@ -236,12 +292,21 @@ export async function recordCollection(
                   sale.seller_party_id::text AS seller_party_id,
                   sale.currency,
                   receivable.original_amount_minor::text AS original_amount_minor,
-                  COALESCE((
-                    SELECT SUM(existing.amount_minor)
-                    FROM reconciliation.collection_sale_allocation AS existing
-                    WHERE existing.workspace_id = receivable.workspace_id
-                      AND existing.sale_id = receivable.sale_id
-                  ), 0)::text AS collected_amount_minor
+                  (
+                    COALESCE((
+                      SELECT SUM(existing.amount_minor)
+                      FROM reconciliation.collection_sale_allocation AS existing
+                      WHERE existing.workspace_id = receivable.workspace_id
+                        AND existing.sale_id = receivable.sale_id
+                    ), 0)
+                    -
+                    COALESCE((
+                      SELECT SUM(reversal.amount_minor)
+                      FROM reconciliation.collection_allocation_reversal AS reversal
+                      WHERE reversal.workspace_id = receivable.workspace_id
+                        AND reversal.sale_id = receivable.sale_id
+                    ), 0)
+                  )::text AS collected_amount_minor
            FROM sales.receivable AS receivable
            JOIN sales.sale AS sale
              ON sale.workspace_id = receivable.workspace_id AND sale.id = receivable.sale_id
@@ -281,23 +346,26 @@ export async function recordCollection(
 
       await client.query(
         `INSERT INTO treasury.collection (
-           workspace_id, id, customer_party_id, financial_account_id, currency,
-           amount_minor, collection_date, note
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+           workspace_id, id, customer_party_id, financial_account_id, instrument, currency,
+           amount_minor, withholding_amount_minor, withholding_kind, collection_date, note
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
         [
           input.workspaceId,
           collectionId,
           customerPartyId,
           financialAccountId,
+          instrument,
           currency,
           amount.toString(),
+          withholding.toString(),
+          withholdingKind,
           collectionDate,
           note,
         ],
       );
 
       let cashMovementId: string | null = null;
-      if (accountRow.moves_cash) {
+      if (movesCash && financialAccountId !== null) {
         cashMovementId = randomUUID();
         await client.query(
           `INSERT INTO treasury.cash_movement (
@@ -339,19 +407,46 @@ export async function recordCollection(
         });
       }
 
+      let checkId: string | null = null;
+      if (check !== null) {
+        checkId = randomUUID();
+        await client.query(
+          `INSERT INTO treasury.received_check (
+             workspace_id, id, collection_id, check_number, issuer_bank, issue_date, due_date,
+             currency, amount_minor, status
+           ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'in_portfolio')`,
+          [
+            input.workspaceId,
+            checkId,
+            collectionId,
+            check.checkNumber,
+            check.issuerBank,
+            check.issueDate,
+            check.dueDate,
+            currency,
+            amount.toString(),
+          ],
+        );
+      }
+
+      const unallocated = instrument === "account" && withholding === 0n ? amount - allocated : 0n;
       return {
         collectionId,
         customerPartyId,
         financialAccountId,
         accountKind: kind,
+        instrument,
         currency,
         amountMinor: amount.toString(),
+        withholdingAmountMinor: withholding.toString(),
+        withholdingKind,
         allocatedAmountMinor: allocated.toString(),
-        unallocatedAmountMinor: (amount - allocated).toString(),
+        unallocatedAmountMinor: unallocated.toString(),
         collectionDate,
         note,
         cashMoved: cashMovementId !== null,
         cashMovementId,
+        checkId,
         commissionGenerated: false,
         allocations: recordedAllocations,
       };
@@ -455,6 +550,54 @@ function normalizeAllocations(
     return { saleId, amount: requireMinor(allocation.amountMinor, "allocation amountMinor") };
   });
   return [...normalized].sort((left, right) => (left.saleId < right.saleId ? -1 : 1));
+}
+
+function optionalMinor(value: string | undefined): bigint {
+  if (value === undefined || value === "0") {
+    return 0n;
+  }
+  return requireMinor(value, "withholdingAmountMinor");
+}
+
+function withholdingKindOf(
+  amount: bigint,
+  kind: WithholdingKind | undefined,
+): WithholdingKind | null {
+  if (amount === 0n) {
+    if (kind !== undefined) {
+      throw new CommandInputError("a zero withholding has no kind");
+    }
+    return null;
+  }
+  if (kind === undefined || !WITHHOLDING_KINDS.has(kind)) {
+    throw new CommandInputError("withholding kind is required");
+  }
+  return kind;
+}
+
+function normalizeCheck(value: ReceivedCheckInput): {
+  checkNumber: string;
+  issuerBank: string;
+  issueDate: string | null;
+  dueDate: string;
+} {
+  const checkNumber = requireShort(value.checkNumber, "checkNumber", 40);
+  const issuerBank = requireShort(value.issuerBank, "issuerBank", 120);
+  const dueDate = requireDate(value.dueDate, "dueDate");
+  const issueDate =
+    value.issueDate === undefined ? null : requireDate(value.issueDate, "issueDate");
+  if (issueDate !== null && issueDate > dueDate) {
+    throw new CommandInputError("issueDate must be on or before dueDate");
+  }
+  return { checkNumber, issuerBank, issueDate, dueDate };
+}
+
+function requireShort(value: string, field: string, max: number): string {
+  const trimmed = value.trim();
+  if (trimmed === "" || trimmed.length > max) {
+    throw new CommandInputError(`${field} is required and must be at most ${max} characters`);
+  }
+  return trimmed;
 }
 
 function requireMinor(value: string, field: string): bigint {

@@ -17,6 +17,7 @@ import {
   type SaleProposalSubmission,
 } from "@controlpyme/persistence";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
+import { recordCollectionBodySchema } from "./sales.schema.js";
 import { createApiApp } from "./server.js";
 import {
   CSRF_COOKIE_NAME,
@@ -190,11 +191,11 @@ describe("sales HTTP", () => {
     expect(other.json()).toEqual({ error: "No se pudo guardar." });
     expect(JSON.stringify(other.json())).not.toMatch(/seller can collect/);
 
-    const operator = await boot("OPERATOR", catalog());
-    const blocked = await operator.http.inject({
+    const owner = await boot("OWNER", catalog());
+    const blocked = await owner.http.inject({
       method: "POST",
       url: "/sales/collections",
-      headers: { ...writeHeaders(operator), "idempotency-key": "collect-3" },
+      headers: { ...writeHeaders(owner), "idempotency-key": "collect-3" },
       payload: collectionBody(),
     });
     expect(blocked.statusCode).toBe(403);
@@ -399,16 +400,20 @@ function recordPayment(seen: CollectionRecording[]): CatalogRead["recordCollecti
       result: {
         collectionId: input.collectionId,
         customerPartyId: input.customerPartyId,
-        financialAccountId: input.financialAccountId,
-        accountKind: "cash",
+        financialAccountId: input.financialAccountId ?? null,
+        accountKind: "cash" as const,
+        instrument: "account" as const,
         currency: input.currency,
         amountMinor: input.amountMinor,
+        withholdingAmountMinor: input.withholdingAmountMinor ?? "0",
+        withholdingKind: input.withholdingKind ?? null,
         allocatedAmountMinor: allocated.toString(),
         unallocatedAmountMinor: (BigInt(input.amountMinor) - allocated).toString(),
         collectionDate: input.collectionDate,
         note: input.note ?? null,
         cashMoved: true,
         cashMovementId: COMMAND,
+        checkId: null,
         commissionGenerated: false,
         allocations: input.allocations.map((allocation) => ({
           saleId: allocation.saleId,
@@ -496,6 +501,38 @@ function proposalBody() {
   };
 }
 
+describe("collection body", () => {
+  it("requires a kind only when there is a withholding, and an account only without a check", () => {
+    const check = { checkNumber: "5544", issuerBank: "Nación", dueDate: "2026-12-20" };
+    expect(
+      recordCollectionBodySchema.safeParse({
+        ...collectionBody(),
+        withholdingAmountMinor: "0",
+        withholdingKind: "iibb",
+      }).success,
+    ).toBe(false);
+    expect(
+      recordCollectionBodySchema.safeParse({
+        ...collectionBody(),
+        withholdingAmountMinor: "21000",
+      }).success,
+    ).toBe(false);
+    const { financialAccountId: _account, ...withoutAccount } = collectionBody();
+    expect(recordCollectionBodySchema.safeParse(withoutAccount).success).toBe(false);
+    expect(recordCollectionBodySchema.safeParse({ ...collectionBody(), check }).success).toBe(
+      false,
+    );
+    expect(
+      recordCollectionBodySchema.safeParse({
+        ...withoutAccount,
+        check,
+        withholdingAmountMinor: "21000",
+        withholdingKind: "iva",
+      }).success,
+    ).toBe(true);
+  });
+});
+
 function collectionBody(saleId = SALE) {
   return {
     collectionId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
@@ -532,6 +569,16 @@ function catalog(overrides: Partial<CatalogRead> = {}): CatalogRead {
       throw new Error("not used");
     },
     recordCollection: async () => {
+      throw new Error("not used");
+    },
+    listReceivedChecks: async () => [],
+    depositReceivedCheck: async () => {
+      throw new Error("not used");
+    },
+    clearReceivedCheck: async () => {
+      throw new Error("not used");
+    },
+    bounceReceivedCheck: async () => {
       throw new Error("not used");
     },
     listPendingSaleProposals: async () => [],
