@@ -12,7 +12,7 @@ Provider access tokens are not stored. `external_session_id` is the WorkOS sessi
 
 `SessionService.validateSession` rebuilds `ActorContext` from the current Membership. A role selects a closed M0 capability set (`session.use`, `access.membership.read`, `access.membership.mutate`). Checks use that set and the scope, not the role name. `ADMIN` is not a wildcard. Unknown capabilities are denied.
 
-`OPERATOR` and `OWNER` can hold a session. They cannot read or change memberships. `SELLER` receives seller scope only when a resolver returns exactly one seller id. `FailClosedSellerScopeResolver` reports the association absent, so a seller session grants no seller-scoped access until EP-14-008 stores that association.
+`OPERATOR` and `OWNER` can hold a session. They cannot read or change memberships. `SELLER` receives seller scope only when a resolver returns exactly one seller id. `parties.seller` stores that association. `FailClosedSellerScopeResolver` does not read it, so a seller session still grants no seller-scoped access until a caller injects the lookup.
 
 A request workspace id is accepted only when it is the actor workspace. A different id is unauthorized. A malformed or contradictory id is domain-invalid. `authorization_version` is compared on every validation; a stale context is rejected and is not repaired by this package. Membership mutations remain in the persistence commands.
 

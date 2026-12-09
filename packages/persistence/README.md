@@ -98,7 +98,8 @@ Technical fixture `persistence.concurrency_probe` proves the primitives against 
 - Connection client, migration apply, explicit SQL helper, harness probe, tenant-safe key fixtures, Money/rate column helpers + probe, concurrency locking primitives + probe.
 - **No** product tables, Auth commands, tax/commission business rules, or RDS.
 - Foundation RLS (#68) covers the access identity tables, the tenancy fixtures, and the command-runtime tables.
-- Command runtime (EP-14-005): one TenantDbContext transaction claims idempotency, runs the handler, and writes audit plus outbox in that commit. No product commands.
+- Command runtime (EP-14-005): one TenantDbContext transaction claims idempotency, runs the handler, and writes audit plus outbox in that commit.
+- Master data (EP-14-008): company fiscal profile, customer, seller, and financial accounts (bank, cash, canje). No sales, collections, or invoices.
 
 ## Boundaries
 

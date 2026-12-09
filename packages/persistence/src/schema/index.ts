@@ -19,6 +19,16 @@ export {
   tenantOwnedPrimaryKey,
 } from "./tenant-owned.js";
 export {
+  company,
+  customer,
+  financialAccount,
+  organizationSchema,
+  partiesSchema,
+  party,
+  seller,
+  treasurySchema,
+} from "./master-data.js";
+export {
   auditSchema,
   commandAuditEvent,
   commandProbe,

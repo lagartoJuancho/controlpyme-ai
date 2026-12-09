@@ -3,8 +3,9 @@
  * Issue #66.
  *
  * An ACTIVE SELLER may receive seller scope only when exactly one same-workspace
- * Seller association is proven. Seller persistence belongs to EP-14-008.
- * Until that association exists, resolution fails closed.
+ * Seller association is proven. That association is `parties.seller` (EP-14-008).
+ * This package does not query it. Resolution stays absent until a caller injects
+ * that lookup. A missing or ambiguous association is not a broad scope.
  */
 
 export type SellerScopeResolution =
@@ -21,7 +22,8 @@ export interface ISellerScopeResolver {
 }
 
 /**
- * No Seller table exists yet. Every lookup is absent, so seller scope is denied.
+ * Does not read `parties.seller`. Every lookup is absent, so seller scope is denied
+ * until a persistence-backed resolver is injected.
  */
 export class FailClosedSellerScopeResolver implements ISellerScopeResolver {
   async resolveSellerScope(_userId: string, _workspaceId: string): Promise<SellerScopeResolution> {
