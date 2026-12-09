@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import { loadMessage } from "../catalog/messages.js";
 import type { CatalogAccount, CatalogParty, LoadResult } from "../catalog/types.js";
-import { formatArsMinor } from "../money/format-ars.js";
+import { usdMinorFromArsAtRate } from "../money/blue-dollar.js";
+import { formatArsMinor, formatUsdMinor } from "../money/format-ars.js";
+import { parseBlueRate } from "../money/parse-blue-rate.js";
 import { parseArsToMinor } from "../money/parse-ars.js";
 import "../catalog/catalog.css";
 import {
@@ -264,13 +266,20 @@ function WithdrawalForm({
   const [withdrawalDate, setWithdrawalDate] = useState(today);
   const [currency, setCurrency] = useState("ARS");
   const [reference, setReference] = useState("");
+  const [blueRate, setBlueRate] = useState("");
   const [command, setCommand] = useState(newCommand);
   const [signature, setSignature] = useState("");
   const [message, setMessage] = useState<string | undefined>();
   const [pending, setPending] = useState(false);
-  const currentSignature = [partnerId, accountId, amount, withdrawalDate, currency, reference].join(
-    "\n",
-  );
+  const currentSignature = [
+    partnerId,
+    accountId,
+    amount,
+    withdrawalDate,
+    currency,
+    reference,
+    blueRate,
+  ].join("\n");
   if (currentSignature !== signature) {
     setSignature(currentSignature);
     setCommand(newCommand());
@@ -281,8 +290,13 @@ function WithdrawalForm({
       onSubmit={(event) => {
         event.preventDefault();
         const amountMinor = parseArsToMinor(amount);
+        const quote = blueRate.trim() === "" ? undefined : parseBlueRate(blueRate);
         if (pending || partnerId === "" || accountId === "" || amountMinor === undefined) {
           setMessage("Revisá los datos.");
+          return;
+        }
+        if (blueRate.trim() !== "" && quote === undefined) {
+          setMessage("La cotización tiene que ser mayor que cero.");
           return;
         }
         setPending(true);
@@ -296,6 +310,7 @@ function WithdrawalForm({
           withdrawalDate,
           currency: currency.trim().toUpperCase(),
           ...(reference.trim() === "" ? {} : { reference: reference.trim() }),
+          ...(quote === undefined ? {} : { blueRateArsPerUsd: quote }),
         }).then((outcome) => {
           setPending(false);
           if (outcome === "ok") {
@@ -303,6 +318,7 @@ function WithdrawalForm({
             setAccountId("");
             setAmount("");
             setReference("");
+            setBlueRate("");
             setMessage("Retiro guardado. Si lo reenviás igual, no se duplica.");
             onSaved();
             return;
@@ -358,6 +374,15 @@ function WithdrawalForm({
           Referencia
           <input value={reference} onChange={(event) => setReference(event.target.value)} />
         </label>
+        <label>
+          Cotización dólar blue
+          <input
+            value={blueRate}
+            inputMode="decimal"
+            onChange={(event) => setBlueRate(event.target.value)}
+          />
+        </label>
+        <p>{usdPreview(amount, blueRate)}</p>
         <button type="submit" disabled={pending}>
           Registrar retiro
         </button>
@@ -552,8 +577,32 @@ function openingLine(accounts: CatalogAccount[]) {
 }
 
 function withdrawalLine(accounts: CatalogAccount[], partners: CatalogParty[]) {
-  return (row: WithdrawalRow) =>
-    `${row.withdrawalDate} · ${partnerName(partners, row.partnerPartyId)} · ${nameOf(accounts, row.financialAccountId)} · ${formatArsMinor(row.amountMinor)}`;
+  return (row: WithdrawalRow) => {
+    const usd =
+      row.blueRateArsPerUsd === null || row.usdAmountMinor === null
+        ? "sin cotización"
+        : formatUsdMinor(row.usdAmountMinor);
+    return `${row.withdrawalDate} · ${partnerName(partners, row.partnerPartyId)} · ${nameOf(accounts, row.financialAccountId)} · ${formatArsMinor(row.amountMinor)} · ${usd}`;
+  };
+}
+
+function usdPreview(amount: string, blueRate: string): string {
+  if (blueRate.trim() === "") {
+    return "sin cotización";
+  }
+  const quote = parseBlueRate(blueRate);
+  const amountMinor = parseArsToMinor(amount);
+  if (quote === undefined) {
+    return "La cotización tiene que ser mayor que cero.";
+  }
+  if (amountMinor === undefined) {
+    return "Completá el importe para ver el equivalente.";
+  }
+  try {
+    return `Equivalente ${formatUsdMinor(usdMinorFromArsAtRate(BigInt(amountMinor), quote).toString())}`;
+  } catch {
+    return "La cotización tiene que ser mayor que cero.";
+  }
 }
 
 function transferLine(accounts: CatalogAccount[]) {

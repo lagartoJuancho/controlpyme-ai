@@ -1,5 +1,14 @@
 import { sql } from "drizzle-orm";
-import { bigint, check, date, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import {
+  bigint,
+  check,
+  date,
+  numeric,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
 import { financialAccount, partner, treasurySchema } from "./master-data.js";
 import { currencyColumn } from "./money-columns.js";
 import { tenantWorkspacePolicy } from "./rls.js";
@@ -12,7 +21,9 @@ import { tenantOwnedForeignKey, tenantOwnedPrimaryKey } from "./tenant-owned.js"
  * and payment check on that table cannot be rewritten without dropping it.
  * Account balance and consolidated cash sum both tables. An opening balance is
  * not period income. A withdrawal is not an expense. A transfer writes both
- * legs in one command. Capital contributions are outside the MVP.
+ * legs in one command. A withdrawal may store the blue-dollar quote entered
+ * for that date and the USD cents calculated from it. Capital contributions
+ * are outside the MVP.
  */
 
 export const openingBalance = treasurySchema
@@ -57,6 +68,8 @@ export const partnerWithdrawal = treasurySchema
       currency: currencyColumn(),
       amountMinor: bigint("amount_minor", { mode: "bigint" }).notNull(),
       withdrawalDate: date("withdrawal_date", { mode: "string" }).notNull(),
+      blueRateArsPerUsd: numeric("blue_rate_ars_per_usd", { mode: "string" }),
+      usdAmountMinor: bigint("usd_amount_minor", { mode: "bigint" }),
       reference: text("reference"),
       createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
         .notNull()
@@ -79,6 +92,14 @@ export const partnerWithdrawal = treasurySchema
         foreignId: financialAccount.id,
       }),
       check("partner_withdrawal_amount_positive", sql`${table.amountMinor} > 0`),
+      check(
+        "partner_withdrawal_blue_quote",
+        sql`(
+          (${table.blueRateArsPerUsd} IS NULL AND ${table.usdAmountMinor} IS NULL)
+          OR
+          (${table.blueRateArsPerUsd} > 0 AND ${table.usdAmountMinor} >= 0)
+        )`,
+      ),
       tenantWorkspacePolicy("partner_withdrawal_workspace"),
     ],
   )

@@ -7,11 +7,14 @@
  * no expense and no payable. An active admin or operator transfers between two
  * own accounts: one outgoing and one incoming movement in the same commit.
  * Consolidated cash changes only
- * when one account is excluded from the cash total. Capital contributions,
- * bank fees, commissions and cash adjustments are absent.
+ * when one account is excluded from the cash total. A withdrawal stays in ARS.
+ * The blue-dollar quote is optional; when present, the USD cents are calculated
+ * once and stored. Capital contributions, bank fees, commissions and cash
+ * adjustments are absent.
  */
 import { randomUUID } from "node:crypto";
 import { assertIso4217CurrencyCode } from "@controlpyme/shared-kernel";
+import { usdMinorFromArsAtRate } from "./blue-dollar.js";
 import type pg from "pg";
 import { CommandInputError, executeCommand, type CommandSuccess } from "./command-runtime.js";
 import { withTenantDbContext } from "./tenant-db-context.js";
@@ -71,6 +74,7 @@ export type PartnerWithdrawalRecording = CommandIdentity & {
   readonly withdrawalDate: string;
   readonly currency: string;
   readonly reference?: string;
+  readonly blueRateArsPerUsd?: string;
 };
 
 export type RecordedPartnerWithdrawal = {
@@ -81,6 +85,8 @@ export type RecordedPartnerWithdrawal = {
   readonly currency: string;
   readonly withdrawalDate: string;
   readonly reference: string | null;
+  readonly blueRateArsPerUsd: string | null;
+  readonly usdAmountMinor: string | null;
   readonly cashMovementId: string;
   readonly cashMoved: true;
   readonly expenseGenerated: false;
@@ -200,6 +206,7 @@ export async function recordPartnerWithdrawal(
   const withdrawalDate = requireDate(input.withdrawalDate, "withdrawalDate");
   const reference = optionalText(input.reference, "reference");
   const currency = requireCurrency(input.currency);
+  const quote = blueQuote(amount, input.blueRateArsPerUsd);
   const payload = {
     withdrawalId,
     partnerPartyId,
@@ -208,6 +215,8 @@ export async function recordPartnerWithdrawal(
     currency,
     withdrawalDate,
     reference,
+    blueRateArsPerUsd: quote.blueRateArsPerUsd,
+    usdAmountMinor: quote.usdAmountMinor,
   };
   return executeCommand(
     pool,
@@ -243,8 +252,8 @@ export async function recordPartnerWithdrawal(
       await client.query(
         `INSERT INTO treasury.partner_withdrawal (
            workspace_id, id, partner_party_id, financial_account_id, currency,
-           amount_minor, withdrawal_date, reference
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+           amount_minor, withdrawal_date, reference, blue_rate_ars_per_usd, usd_amount_minor
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::numeric, $10)`,
         [
           input.workspaceId,
           withdrawalId,
@@ -254,6 +263,8 @@ export async function recordPartnerWithdrawal(
           amount.toString(),
           withdrawalDate,
           reference,
+          quote.blueRateArsPerUsd,
+          quote.usdAmountMinor,
         ],
       );
       const cashMovementId = randomUUID();
@@ -391,6 +402,8 @@ export type ListedPartnerWithdrawal = {
   readonly currency: string;
   readonly withdrawalDate: string;
   readonly reference: string | null;
+  readonly blueRateArsPerUsd: string | null;
+  readonly usdAmountMinor: string | null;
   readonly cashMoved: true;
   readonly expenseGenerated: false;
   readonly payableCreated: false;
@@ -464,6 +477,8 @@ export async function listPartnerWithdrawals(
         currency: string;
         withdrawal_date: string;
         reference: string | null;
+        blue_rate_ars_per_usd: string | null;
+        usd_amount_minor: string | null;
       }>(
         `SELECT id::text AS withdrawal_id,
                 partner_party_id::text AS partner_party_id,
@@ -471,7 +486,9 @@ export async function listPartnerWithdrawals(
                 amount_minor::text AS amount_minor,
                 currency,
                 withdrawal_date::text AS withdrawal_date,
-                reference
+                reference,
+                blue_rate_ars_per_usd::text AS blue_rate_ars_per_usd,
+                usd_amount_minor::text AS usd_amount_minor
          FROM treasury.partner_withdrawal
          WHERE workspace_id = $1
          ORDER BY withdrawal_date, id`,
@@ -485,6 +502,7 @@ export async function listPartnerWithdrawals(
         currency: row.currency.trim(),
         withdrawalDate: row.withdrawal_date,
         reference: row.reference,
+        ...storedQuote(row.blue_rate_ars_per_usd, row.usd_amount_minor),
         cashMoved: true,
         expenseGenerated: false,
         payableCreated: false,
@@ -716,6 +734,43 @@ function requireText(value: string, field: string): string {
     throw new CommandInputError(`${field} is required and must be at most ${MAX_TEXT} characters`);
   }
   return trimmed;
+}
+
+function blueQuote(
+  amount: bigint,
+  rate: string | undefined,
+): { blueRateArsPerUsd: string | null; usdAmountMinor: string | null } {
+  if (rate === undefined) {
+    return { blueRateArsPerUsd: null, usdAmountMinor: null };
+  }
+  try {
+    return {
+      blueRateArsPerUsd: rate,
+      usdAmountMinor: usdMinorFromArsAtRate(amount, rate).toString(),
+    };
+  } catch (error) {
+    throw new CommandInputError(
+      error instanceof Error ? error.message : "invalid blue-dollar quote",
+    );
+  }
+}
+
+function storedQuote(
+  rate: string | null,
+  usdAmountMinor: string | null,
+): { blueRateArsPerUsd: string | null; usdAmountMinor: string | null } {
+  if (rate === null && usdAmountMinor === null) {
+    return { blueRateArsPerUsd: null, usdAmountMinor: null };
+  }
+  if (
+    rate === null ||
+    usdAmountMinor === null ||
+    !/^\d+$/.test(usdAmountMinor) ||
+    !/^(?:[1-9]\d*(?:\.\d+)?|0\.\d*[1-9]\d*)$/.test(rate)
+  ) {
+    throw new TreasuryPositionError("withdrawal quote is not readable");
+  }
+  return { blueRateArsPerUsd: rate, usdAmountMinor };
 }
 
 function optionalText(value: string | undefined, field: string): string | null {

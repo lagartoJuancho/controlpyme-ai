@@ -21,6 +21,8 @@ export type WithdrawalRow = {
   currency: string;
   withdrawalDate: string;
   reference: string | null;
+  blueRateArsPerUsd: string | null;
+  usdAmountMinor: string | null;
 };
 
 export type TransferRow = {
@@ -53,6 +55,7 @@ export type WithdrawalInput = {
   withdrawalDate: string;
   currency: string;
   reference?: string;
+  blueRateArsPerUsd?: string;
 };
 
 export type TransferInput = {

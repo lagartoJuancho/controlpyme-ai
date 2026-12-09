@@ -81,6 +81,8 @@ export const dashboardResponseSchema = z.discriminatedUnion("scope", [
         })
         .strict(),
       partnerWithdrawalsAmountMinor: minor,
+      partnerWithdrawalsUsdAmountMinor: minor,
+      partnerWithdrawalsMissingQuoteCount: z.number().int().nonnegative(),
       pendingReviewCount: z.number().int().nonnegative(),
       pendingProposalCount: z.number().int().nonnegative(),
     })

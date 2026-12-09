@@ -150,6 +150,9 @@ export class TreasuryController {
         withdrawalDate: input.withdrawalDate,
         currency: input.currency,
         ...(input.reference === undefined ? {} : { reference: input.reference }),
+        ...(input.blueRateArsPerUsd === undefined
+          ? {}
+          : { blueRateArsPerUsd: input.blueRateArsPerUsd }),
       });
       return { replayed: saved.replayed, commandId: saved.commandId, withdrawal: saved.result };
     }, withdrawalResponseSchema);

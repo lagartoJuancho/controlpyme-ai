@@ -118,7 +118,21 @@ describe("treasury panel", () => {
     const { unmount } = render(
       <TreasuryPanel
         loadOpenings={() => ok([opening])}
-        loadWithdrawals={empty}
+        loadWithdrawals={() =>
+          ok([
+            {
+              withdrawalId: "99999999-9999-4999-8999-999999999999",
+              partnerPartyId: PARTNER,
+              financialAccountId: CASH,
+              amountMinor: "15000",
+              currency: "ARS",
+              withdrawalDate: "2026-12-09",
+              reference: null,
+              blueRateArsPerUsd: null,
+              usdAmountMinor: null,
+            },
+          ])
+        }
         loadTransfers={empty}
         loadPartners={() => ok([partner])}
         loadAccounts={() => ok([cash, bank])}
@@ -135,6 +149,9 @@ describe("treasury panel", () => {
       />,
     );
     expect(await screen.findByText(/arqueo de noviembre/)).toBeInTheDocument();
+    expect(
+      screen.getByText("2026-12-09 · Socio Norte · Caja · $ 150,00 · sin cotización"),
+    ).toBeInTheDocument();
     const form = screen.getByRole("group", { name: "Retiro de socio" });
     fireEvent.change(within(form).getByRole("combobox", { name: "Socio" }), {
       target: { value: PARTNER },
@@ -145,6 +162,11 @@ describe("treasury panel", () => {
     fireEvent.change(within(form).getByRole("textbox", { name: "Importe" }), {
       target: { value: "150,00" },
     });
+    expect(within(form).getByText("sin cotización")).toBeInTheDocument();
+    fireEvent.change(within(form).getByRole("textbox", { name: "Cotización dólar blue" }), {
+      target: { value: "1.450" },
+    });
+    expect(within(form).getByText("Equivalente US$ 0,10")).toBeInTheDocument();
     fireEvent.submit(form);
     await waitFor(() => expect(saved).toHaveLength(1));
     expect(saved[0]).toMatchObject({
@@ -152,6 +174,7 @@ describe("treasury panel", () => {
       financialAccountId: CASH,
       amountMinor: "15000",
       currency: "ARS",
+      blueRateArsPerUsd: "1450",
     });
     const transfer = screen.getByRole("group", { name: "Transferir" });
     fireEvent.change(within(transfer).getByRole("combobox", { name: "Desde" }), {

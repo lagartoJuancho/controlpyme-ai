@@ -28,6 +28,10 @@ export const recordWithdrawalBodySchema = z
     withdrawalDate: day,
     currency,
     reference: note.optional(),
+    blueRateArsPerUsd: z
+      .string()
+      .regex(/^(?:[1-9]\d*(?:\.\d+)?|0\.\d*[1-9]\d*)$/)
+      .optional(),
   })
   .strict();
 
@@ -62,6 +66,8 @@ const withdrawalSchema = z.object({
   currency: z.string(),
   withdrawalDate: z.string(),
   reference: z.string().nullable(),
+  blueRateArsPerUsd: z.string().nullable(),
+  usdAmountMinor: z.string().regex(/^\d+$/).nullable(),
   cashMoved: z.literal(true),
   expenseGenerated: z.literal(false),
   payableCreated: z.literal(false),

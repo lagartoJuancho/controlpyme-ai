@@ -565,9 +565,12 @@ requirements:
     status: IMPLEMENTED_UNVERIFIED
     notes: >
       An active admin or operator records a partner withdrawal. It writes one
-      outgoing cash movement. It does not create an expense or a payable. Capital
-      contributions stay outside the MVP. Seller and owner can read it and cannot
-      write it.
+      outgoing cash movement in ARS. It does not create an expense or a payable.
+      The blue-dollar quote is optional and entered by hand. When it is present,
+      USD cents are half-up(ARS cents / quote) and stored as a snapshot. Withdrawals
+      without a quote stay null. The dashboard sums those snapshots and counts the
+      withdrawals that have none. Capital contributions stay outside the MVP.
+      Seller and owner can read it and cannot write it.
 
   - id: R-TRF-001
     source: CPY-BASE-03

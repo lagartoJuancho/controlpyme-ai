@@ -338,6 +338,7 @@ try {
       "src/collection.integration.test.ts",
       "src/expense-payment.integration.test.ts",
       "src/treasury-position.integration.test.ts",
+      "src/dashboard.integration.test.ts",
       "src/catalog.integration.test.ts",
     ],
     {

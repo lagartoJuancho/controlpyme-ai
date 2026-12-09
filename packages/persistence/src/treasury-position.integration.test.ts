@@ -12,6 +12,7 @@ import { openFinancialAccount, registerCompany, registerParty } from "./master-d
 import {
   recordAccountTransfer,
   recordOpeningBalance,
+  listPartnerWithdrawals,
   recordPartnerWithdrawal,
   TreasuryPositionError,
   type AccountTransferRecording,
@@ -315,6 +316,52 @@ describe.runIf(runIntegration)("partner treasury (PostgreSQL 18)", () => {
     } finally {
       client.release();
     }
+  });
+
+  it("stores the blue-dollar snapshot and replays it", async () => {
+    const quoted = withdrawal(
+      workspaceA,
+      adminUser,
+      "blue",
+      partnerPartyId,
+      cashAccountId,
+      "1450000",
+    );
+    const withRate = { ...quoted, blueRateArsPerUsd: "1450.50" };
+    const recorded = await recordPartnerWithdrawal(runtime, withRate);
+    expect(recorded.result).toMatchObject({
+      amountMinor: "1450000",
+      blueRateArsPerUsd: "1450.50",
+      usdAmountMinor: "1000",
+      cashMoved: true,
+      expenseGenerated: false,
+      payableCreated: false,
+    });
+    const replayed = await recordPartnerWithdrawal(runtime, withRate);
+    expect(replayed).toEqual({ ...recorded, replayed: true });
+    await expect(
+      recordPartnerWithdrawal(runtime, {
+        ...withRate,
+        commandId: randomUUID(),
+        blueRateArsPerUsd: "1500",
+      }),
+    ).rejects.toBeInstanceOf(IdempotencyConflictError);
+    const plain = await recordPartnerWithdrawal(
+      runtime,
+      withdrawal(workspaceA, operatorUser, "plain", partnerPartyId, bankAccountId, "5000"),
+    );
+    expect(plain.result.blueRateArsPerUsd).toBeNull();
+    expect(plain.result.usdAmountMinor).toBeNull();
+    const listed = await listPartnerWithdrawals(runtime, workspaceA);
+    const saved = listed.find((row) => row.withdrawalId === recorded.result.withdrawalId);
+    expect(saved).toMatchObject({ blueRateArsPerUsd: "1450.50", usdAmountMinor: "1000" });
+    const cash = await pool.query<{ amount_minor: string }>(
+      `SELECT amount_minor::text AS amount_minor
+       FROM treasury.cash_position_movement
+       WHERE workspace_id = $1 AND partner_withdrawal_id = $2`,
+      [workspaceA, recorded.result.withdrawalId],
+    );
+    expect(cash.rows[0]?.amount_minor).toBe("1450000");
   });
 });
 
