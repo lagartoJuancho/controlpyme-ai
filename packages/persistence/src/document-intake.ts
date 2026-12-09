@@ -1,0 +1,633 @@
+/**
+ * Manual document intake and the review queue (EP-14-014 slice).
+ *
+ * A receipt stores immutable bytes outside PostgreSQL and records a Document.
+ * Attaching it to an existing sale, expense, collection or payment links it.
+ * An unlinked receipt stays pending for an admin or operator to link or discard.
+ * The same bytes can be received again: the blob is reused and the new receipt
+ * points at the first one. An AI proposal can use the same review row later;
+ * this command only opens human uploads. It does not create a financial movement.
+ */
+import { createHash, randomUUID } from "node:crypto";
+import type pg from "pg";
+import { CommandInputError, executeCommand, type CommandSuccess } from "./command-runtime.js";
+import { storageKey, type BlobStore } from "./storage.js";
+import { withTenantDbContext } from "./tenant-db-context.js";
+
+export const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024;
+
+const MEDIA_TYPES = ["application/pdf", "image/jpeg", "image/png", "image/webp"] as const;
+const CLASSIFICATIONS = ["invoice", "transfer_receipt", "ticket"] as const;
+const SUBJECT_TYPES = ["sale", "expense", "collection", "payment"] as const;
+const UPLOAD_ROLES = ["ADMIN", "OPERATOR", "OWNER", "SELLER"] as const;
+const REVIEW_ROLES = ["ADMIN", "OPERATOR"] as const;
+
+export type DocumentMediaType = (typeof MEDIA_TYPES)[number];
+export type DocumentClassification = (typeof CLASSIFICATIONS)[number];
+export type DocumentSubjectType = (typeof SUBJECT_TYPES)[number];
+
+export class DocumentIntakeError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "DocumentIntakeError";
+  }
+}
+
+type CommandIdentity = {
+  readonly workspaceId: string;
+  readonly actorId?: string;
+  readonly idempotencyKey: string;
+  readonly commandId: string;
+  readonly correlationId: string;
+  readonly causationId?: string;
+};
+
+export type DocumentSubject = {
+  readonly type: DocumentSubjectType;
+  readonly id: string;
+};
+
+export type DocumentReception = CommandIdentity & {
+  readonly documentId: string;
+  readonly blobId: string;
+  readonly originalFilename: string;
+  readonly declaredMediaType: string;
+  readonly classification: string;
+  readonly bytes: Uint8Array;
+  readonly storage: BlobStore;
+  readonly subject?: DocumentSubject;
+};
+
+export type ReceivedDocument = {
+  readonly documentId: string;
+  readonly storedBlobId: string;
+  readonly sha256: string;
+  readonly byteSize: number;
+  readonly detectedMediaType: DocumentMediaType;
+  readonly classification: DocumentClassification;
+  readonly linkStatus: "unlinked" | "linked";
+  readonly duplicateOfDocumentId: string | null;
+  readonly reviewItemId: string | null;
+  readonly subject: DocumentSubject | null;
+  readonly financialMovementCreated: false;
+};
+
+export type DocumentLinking = CommandIdentity & {
+  readonly reviewItemId: string;
+  readonly linkId: string;
+  readonly subject: DocumentSubject;
+};
+
+export type LinkedDocumentReview = {
+  readonly reviewItemId: string;
+  readonly documentId: string;
+  readonly status: "linked";
+  readonly subject: DocumentSubject;
+  readonly financialMovementCreated: false;
+};
+
+export type DocumentDiscard = CommandIdentity & {
+  readonly reviewItemId: string;
+};
+
+export type DiscardedDocumentReview = {
+  readonly reviewItemId: string;
+  readonly documentId: string;
+  readonly status: "discarded";
+  readonly bytesRetained: true;
+};
+
+export type PendingDocumentReview = {
+  readonly reviewItemId: string;
+  readonly documentId: string;
+  readonly source: "human_upload" | "ai_proposal";
+  readonly classification: DocumentClassification;
+  readonly originalFilename: string;
+  readonly sha256: string;
+  readonly byteSize: string;
+  readonly duplicateOfDocumentId: string | null;
+};
+
+export async function receiveDocument(
+  pool: pg.Pool,
+  input: DocumentReception,
+): Promise<CommandSuccess<ReceivedDocument>> {
+  const actorId = requireActor(input.actorId);
+  const documentId = requireToken(input.documentId, "documentId");
+  const blobId = requireToken(input.blobId, "blobId");
+  const filename = requireFilename(input.originalFilename);
+  const classification = requireClassification(input.classification);
+  const declared = requireMediaType(input.declaredMediaType, "declaredMediaType");
+  const detected = inspectBytes(input.bytes, declared);
+  const sha256 = createHash("sha256").update(input.bytes).digest("hex");
+  const subject = input.subject === undefined ? null : requireSubject(input.subject);
+  await input.storage.putImmutable(storageKey(input.workspaceId, sha256), input.bytes);
+  const payload = {
+    documentId,
+    sha256,
+    byteSize: input.bytes.byteLength,
+    declaredMediaType: declared,
+    detectedMediaType: detected,
+    classification,
+    originalFilename: filename,
+    subject,
+  };
+  return executeCommand(
+    pool,
+    command(input, actorId, {
+      scope: "documents.receive",
+      action: "documents.document.receive",
+      subjectType: "document",
+      subjectId: documentId,
+      outboxType: "documents.document.received",
+      payload,
+    }),
+    async (client) => {
+      const role = await requireMembership(client, input.workspaceId, actorId, UPLOAD_ROLES);
+      if (subject !== null) {
+        await assertSubject(client, input.workspaceId, actorId, role, subject);
+      }
+      const storedBlobId = await upsertBlob(client, {
+        workspaceId: input.workspaceId,
+        blobId,
+        sha256,
+        byteSize: input.bytes.byteLength,
+        detected,
+      });
+      await client.query(
+        `INSERT INTO documents.document (
+           workspace_id, id, stored_blob_id, original_filename, declared_media_type,
+           classification, processing_status, link_status, channel, actor_user_id
+         ) VALUES ($1, $2, $3, $4, $5, $6, 'received', $7, 'web', $8)`,
+        [
+          input.workspaceId,
+          documentId,
+          storedBlobId,
+          filename,
+          declared,
+          classification,
+          subject === null ? "unlinked" : "linked",
+          actorId,
+        ],
+      );
+      const duplicateOfDocumentId = await markDuplicate(
+        client,
+        input.workspaceId,
+        documentId,
+        storedBlobId,
+      );
+      let reviewItemId: string | null = null;
+      if (subject === null) {
+        reviewItemId = randomUUID();
+        await client.query(
+          `INSERT INTO documents.review_item (workspace_id, id, document_id, status, source)
+           VALUES ($1, $2, $3, 'pending', 'human_upload')`,
+          [input.workspaceId, reviewItemId, documentId],
+        );
+      } else {
+        await insertLink(client, {
+          workspaceId: input.workspaceId,
+          linkId: randomUUID(),
+          documentId,
+          subject,
+          actorId,
+        });
+      }
+      return {
+        documentId,
+        storedBlobId,
+        sha256,
+        byteSize: input.bytes.byteLength,
+        detectedMediaType: detected,
+        classification,
+        linkStatus: subject === null ? "unlinked" : "linked",
+        duplicateOfDocumentId,
+        reviewItemId,
+        subject,
+        financialMovementCreated: false,
+      };
+    },
+  );
+}
+
+export async function linkDocumentReview(
+  pool: pg.Pool,
+  input: DocumentLinking,
+): Promise<CommandSuccess<LinkedDocumentReview>> {
+  const actorId = requireActor(input.actorId);
+  const reviewItemId = requireToken(input.reviewItemId, "reviewItemId");
+  const linkId = requireToken(input.linkId, "linkId");
+  const subject = requireSubject(input.subject);
+  const payload = { reviewItemId, linkId, subject };
+  return executeCommand(
+    pool,
+    command(input, actorId, {
+      scope: "documents.review",
+      action: "documents.review.link",
+      subjectType: "document_review",
+      subjectId: reviewItemId,
+      outboxType: "documents.review.linked",
+      payload,
+    }),
+    async (client) => {
+      await requireMembership(client, input.workspaceId, actorId, REVIEW_ROLES);
+      const documentId = await lockPendingReview(client, input.workspaceId, reviewItemId);
+      await assertSubject(client, input.workspaceId, actorId, "ADMIN", subject);
+      await insertLink(client, {
+        workspaceId: input.workspaceId,
+        linkId,
+        documentId,
+        subject,
+        actorId,
+      });
+      await client.query(
+        `UPDATE documents.document SET link_status = 'linked'
+         WHERE workspace_id = $1 AND id = $2`,
+        [input.workspaceId, documentId],
+      );
+      const resolved = await client.query(
+        `UPDATE documents.review_item
+         SET status = 'linked', subject_type = $3, subject_id = $4,
+             resolved_by_user_id = $5, resolved_at = now()
+         WHERE workspace_id = $1 AND id = $2 AND status = 'pending'`,
+        [input.workspaceId, reviewItemId, subject.type, subject.id, actorId],
+      );
+      if ((resolved.rowCount ?? 0) !== 1) {
+        throw new DocumentIntakeError("review item is no longer pending");
+      }
+      return {
+        reviewItemId,
+        documentId,
+        status: "linked",
+        subject,
+        financialMovementCreated: false,
+      };
+    },
+  );
+}
+
+export async function discardDocumentReview(
+  pool: pg.Pool,
+  input: DocumentDiscard,
+): Promise<CommandSuccess<DiscardedDocumentReview>> {
+  const actorId = requireActor(input.actorId);
+  const reviewItemId = requireToken(input.reviewItemId, "reviewItemId");
+  return executeCommand(
+    pool,
+    command(input, actorId, {
+      scope: "documents.review",
+      action: "documents.review.discard",
+      subjectType: "document_review",
+      subjectId: reviewItemId,
+      outboxType: "documents.review.discarded",
+      payload: { reviewItemId },
+    }),
+    async (client) => {
+      await requireMembership(client, input.workspaceId, actorId, REVIEW_ROLES);
+      const documentId = await lockPendingReview(client, input.workspaceId, reviewItemId);
+      const resolved = await client.query(
+        `UPDATE documents.review_item
+         SET status = 'discarded', resolved_by_user_id = $3, resolved_at = now()
+         WHERE workspace_id = $1 AND id = $2 AND status = 'pending'`,
+        [input.workspaceId, reviewItemId, actorId],
+      );
+      if ((resolved.rowCount ?? 0) !== 1) {
+        throw new DocumentIntakeError("review item is no longer pending");
+      }
+      return { reviewItemId, documentId, status: "discarded", bytesRetained: true };
+    },
+  );
+}
+
+export async function listPendingDocumentReviews(
+  pool: pg.Pool,
+  workspaceId: string,
+): Promise<PendingDocumentReview[]> {
+  return withTenantDbContext(
+    pool,
+    { tenantContext: { workspaceId }, readOnly: true },
+    async (client) => {
+      const result = await client.query<{
+        review_item_id: string;
+        document_id: string;
+        source: "human_upload" | "ai_proposal";
+        classification: DocumentClassification;
+        original_filename: string;
+        sha256: string;
+        byte_size: string;
+        duplicate_of_document_id: string | null;
+      }>(
+        `SELECT review.id::text AS review_item_id,
+                document.id::text AS document_id,
+                review.source,
+                document.classification,
+                document.original_filename,
+                blob.sha256,
+                blob.byte_size::text AS byte_size,
+                document.duplicate_of_document_id::text AS duplicate_of_document_id
+         FROM documents.review_item AS review
+         JOIN documents.document AS document
+           ON document.workspace_id = review.workspace_id AND document.id = review.document_id
+         JOIN documents.stored_blob AS blob
+           ON blob.workspace_id = document.workspace_id AND blob.id = document.stored_blob_id
+         WHERE review.workspace_id = $1 AND review.status = 'pending'
+         ORDER BY document.received_at, review.id`,
+        [workspaceId],
+      );
+      return result.rows.map((row) => ({
+        reviewItemId: row.review_item_id,
+        documentId: row.document_id,
+        source: row.source,
+        classification: row.classification,
+        originalFilename: row.original_filename,
+        sha256: row.sha256,
+        byteSize: row.byte_size,
+        duplicateOfDocumentId: row.duplicate_of_document_id,
+      }));
+    },
+  );
+}
+
+function command(
+  input: CommandIdentity,
+  actorId: string,
+  fields: {
+    scope: string;
+    action: string;
+    subjectType: string;
+    subjectId: string;
+    outboxType: string;
+    payload: unknown;
+  },
+) {
+  return {
+    workspaceId: input.workspaceId,
+    actorId,
+    idempotencyKey: input.idempotencyKey,
+    commandId: input.commandId,
+    correlationId: input.correlationId,
+    ...(input.causationId === undefined ? {} : { causationId: input.causationId }),
+    ...fields,
+  };
+}
+
+async function requireMembership(
+  client: pg.PoolClient,
+  workspaceId: string,
+  actorId: string,
+  roles: readonly string[],
+): Promise<string> {
+  const actor = await client.query<{ role: string }>(
+    `SELECT role::text AS role FROM access.membership
+     WHERE workspace_id = $1 AND user_id = $2 AND status = 'ACTIVE' AND role::text = ANY($3::text[])`,
+    [workspaceId, actorId, roles],
+  );
+  const role = actor.rows[0]?.role;
+  if ((actor.rowCount ?? 0) !== 1 || role === undefined) {
+    throw new DocumentIntakeError(`only an active ${roles.join(" or ").toLowerCase()} can do this`);
+  }
+  return role;
+}
+
+async function assertSubject(
+  client: pg.PoolClient,
+  workspaceId: string,
+  actorId: string,
+  role: string,
+  subject: DocumentSubject,
+): Promise<void> {
+  if (role === "SELLER" && subject.type !== "sale") {
+    throw new DocumentIntakeError("a seller can attach a receipt only to their own sale");
+  }
+  const found = await client.query<{ seller_party_id: string | null }>(
+    subjectLookup(subject.type),
+    [workspaceId, subject.id],
+  );
+  if ((found.rowCount ?? 0) !== 1) {
+    throw new DocumentIntakeError("the operation is not in this workspace");
+  }
+  if (role !== "SELLER") {
+    return;
+  }
+  const sellerPartyId = found.rows[0]?.seller_party_id;
+  const seller = await client.query(
+    `SELECT 1 FROM parties.seller
+     WHERE workspace_id = $1 AND party_id = $2 AND user_id = $3`,
+    [workspaceId, sellerPartyId, actorId],
+  );
+  if ((seller.rowCount ?? 0) !== 1) {
+    throw new DocumentIntakeError("a seller can attach a receipt only to their own sale");
+  }
+}
+
+function subjectLookup(type: DocumentSubjectType): string {
+  if (type === "sale") {
+    return `SELECT seller_party_id::text AS seller_party_id FROM sales.sale WHERE workspace_id = $1 AND id = $2`;
+  }
+  if (type === "expense") {
+    return `SELECT NULL::text AS seller_party_id FROM expenses.expense WHERE workspace_id = $1 AND id = $2`;
+  }
+  if (type === "collection") {
+    return `SELECT NULL::text AS seller_party_id FROM treasury.collection WHERE workspace_id = $1 AND id = $2`;
+  }
+  return `SELECT NULL::text AS seller_party_id FROM treasury.payment WHERE workspace_id = $1 AND id = $2`;
+}
+
+async function upsertBlob(
+  client: pg.PoolClient,
+  input: {
+    workspaceId: string;
+    blobId: string;
+    sha256: string;
+    byteSize: number;
+    detected: DocumentMediaType;
+  },
+): Promise<string> {
+  await client.query(
+    `INSERT INTO documents.stored_blob (
+       workspace_id, id, sha256, byte_size, detected_media_type, storage_key
+     ) VALUES ($1, $2, $3, $4, $5, $6)
+     ON CONFLICT (workspace_id, sha256) DO NOTHING`,
+    [
+      input.workspaceId,
+      input.blobId,
+      input.sha256,
+      input.byteSize,
+      input.detected,
+      storageKey(input.workspaceId, input.sha256),
+    ],
+  );
+  const stored = await client.query<{ id: string }>(
+    `SELECT id::text AS id FROM documents.stored_blob
+     WHERE workspace_id = $1 AND sha256 = $2`,
+    [input.workspaceId, input.sha256],
+  );
+  const id = stored.rows[0]?.id;
+  if (id === undefined) {
+    throw new DocumentIntakeError("the stored blob is missing");
+  }
+  return id;
+}
+
+async function markDuplicate(
+  client: pg.PoolClient,
+  workspaceId: string,
+  documentId: string,
+  storedBlobId: string,
+): Promise<string | null> {
+  const prior = await client.query<{ id: string }>(
+    `SELECT id::text AS id FROM documents.document
+     WHERE workspace_id = $1 AND stored_blob_id = $2 AND id <> $3
+     ORDER BY received_at, id
+     LIMIT 1`,
+    [workspaceId, storedBlobId, documentId],
+  );
+  const priorId = prior.rows[0]?.id;
+  if (priorId === undefined) {
+    return null;
+  }
+  await client.query(
+    `UPDATE documents.document SET duplicate_of_document_id = $3
+     WHERE workspace_id = $1 AND id = $2`,
+    [workspaceId, documentId, priorId],
+  );
+  return priorId;
+}
+
+async function insertLink(
+  client: pg.PoolClient,
+  input: {
+    workspaceId: string;
+    linkId: string;
+    documentId: string;
+    subject: DocumentSubject;
+    actorId: string;
+  },
+): Promise<void> {
+  await client.query(
+    `INSERT INTO ${linkTable(input.subject.type)} (
+       workspace_id, id, document_id, subject_id, linked_by_user_id
+     ) VALUES ($1, $2, $3, $4, $5)`,
+    [input.workspaceId, input.linkId, input.documentId, input.subject.id, input.actorId],
+  );
+}
+
+function linkTable(type: DocumentSubjectType): string {
+  if (type === "sale") {
+    return "documents.document_sale_link";
+  }
+  if (type === "expense") {
+    return "documents.document_expense_link";
+  }
+  if (type === "collection") {
+    return "documents.document_collection_link";
+  }
+  return "documents.document_payment_link";
+}
+
+async function lockPendingReview(
+  client: pg.PoolClient,
+  workspaceId: string,
+  reviewItemId: string,
+): Promise<string> {
+  const review = await client.query<{ document_id: string; link_status: string }>(
+    `SELECT review.document_id::text AS document_id, document.link_status
+     FROM documents.review_item AS review
+     JOIN documents.document AS document
+       ON document.workspace_id = review.workspace_id AND document.id = review.document_id
+     WHERE review.workspace_id = $1 AND review.id = $2 AND review.status = 'pending'
+     FOR UPDATE OF review, document`,
+    [workspaceId, reviewItemId],
+  );
+  const row = review.rows[0];
+  if ((review.rowCount ?? 0) !== 1 || row === undefined || row.link_status !== "unlinked") {
+    throw new DocumentIntakeError("review item is no longer pending");
+  }
+  return row.document_id;
+}
+
+function inspectBytes(bytes: Uint8Array, declared: DocumentMediaType): DocumentMediaType {
+  if (bytes.byteLength === 0 || bytes.byteLength > MAX_DOCUMENT_BYTES) {
+    throw new CommandInputError("document bytes must be within the size limit");
+  }
+  const detected = detectMediaType(bytes);
+  if (detected === undefined || detected !== declared) {
+    throw new CommandInputError("document type does not match its bytes");
+  }
+  return detected;
+}
+
+function detectMediaType(bytes: Uint8Array): DocumentMediaType | undefined {
+  if (startsWith(bytes, [0x25, 0x50, 0x44, 0x46])) {
+    return "application/pdf";
+  }
+  if (startsWith(bytes, [0xff, 0xd8, 0xff])) {
+    return "image/jpeg";
+  }
+  if (startsWith(bytes, [0x89, 0x50, 0x4e, 0x47])) {
+    return "image/png";
+  }
+  if (
+    startsWith(bytes, [0x52, 0x49, 0x46, 0x46]) &&
+    bytes.length >= 12 &&
+    bytes[8] === 0x57 &&
+    bytes[9] === 0x45 &&
+    bytes[10] === 0x42 &&
+    bytes[11] === 0x50
+  ) {
+    return "image/webp";
+  }
+  return undefined;
+}
+
+function startsWith(bytes: Uint8Array, prefix: readonly number[]): boolean {
+  if (bytes.length < prefix.length) {
+    return false;
+  }
+  return prefix.every((value, index) => bytes[index] === value);
+}
+
+function requireMediaType(value: string, field: string): DocumentMediaType {
+  const normalized = value.trim().toLowerCase();
+  if (!MEDIA_TYPES.includes(normalized as DocumentMediaType)) {
+    throw new CommandInputError(`${field} must be a pdf or an image`);
+  }
+  return normalized as DocumentMediaType;
+}
+
+function requireClassification(value: string): DocumentClassification {
+  if (!CLASSIFICATIONS.includes(value as DocumentClassification)) {
+    throw new CommandInputError("classification must be invoice, transfer_receipt or ticket");
+  }
+  return value as DocumentClassification;
+}
+
+function requireSubject(subject: DocumentSubject): DocumentSubject {
+  if (!SUBJECT_TYPES.includes(subject.type)) {
+    throw new CommandInputError("subject type is not a sale, expense, collection or payment");
+  }
+  return { type: subject.type, id: requireToken(subject.id, "subjectId") };
+}
+
+function requireFilename(value: string): string {
+  const trimmed = value.trim();
+  if (trimmed === "" || trimmed.length > 200 || trimmed.includes("/") || trimmed.includes("\\")) {
+    throw new CommandInputError("originalFilename is required and must be a file name");
+  }
+  return trimmed;
+}
+
+function requireActor(actorId: string | undefined): string {
+  if (actorId === undefined) {
+    throw new CommandInputError("actorId is required");
+  }
+  return requireToken(actorId, "actorId");
+}
+
+function requireToken(value: string, field: string): string {
+  const trimmed = value.trim();
+  if (trimmed === "" || trimmed.length > 256) {
+    throw new CommandInputError(`${field} is required and must be at most 256 characters`);
+  }
+  return trimmed;
+}

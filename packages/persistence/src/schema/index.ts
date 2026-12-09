@@ -33,6 +33,16 @@ export {
 } from "./confirmed-sale.js";
 export { expense, expensesSchema, payable } from "./expense.js";
 export {
+  document,
+  documentCollectionLink,
+  documentExpenseLink,
+  documentPaymentLink,
+  documentReviewItem,
+  documentSaleLink,
+  documentsSchema,
+  storedBlob,
+} from "./documents.js";
+export {
   company,
   customer,
   financialAccount,
