@@ -15,7 +15,9 @@
  * received invoice A expenses. A seller read keeps that seller's sales,
  * the collections allocated to those sales, and the open receivables of those
  * sales. Workspace cash, expenses, payables, VAT, withdrawals and queue counts
- * stay out of a seller read.
+ * stay out of a seller read. Commissions are included for both scopes: a seller
+ * read keeps only that seller. Accrued and paid follow the range. Pending is
+ * the open obligation of commissions on sales dated on or before the cutoff.
  */
 import type pg from "pg";
 import { CommandInputError } from "./command-runtime.js";
@@ -59,6 +61,11 @@ export type OperationalDashboard = {
   };
   readonly collectedAmountMinor: string;
   readonly receivableOpenAmountMinor: string;
+  readonly commissions: {
+    readonly accruedAmountMinor: string;
+    readonly paidAmountMinor: string;
+    readonly pendingAmountMinor: string;
+  };
   readonly economicExpenseAmountMinor?: string;
   readonly paidAmountMinor?: string;
   readonly payableOpenAmountMinor?: string;
@@ -83,6 +90,9 @@ type ScalarRow = {
   sales_total: string;
   collected: string;
   receivable_open: string;
+  commissions_accrued: string;
+  commissions_paid: string;
+  commissions_pending: string;
   expense_economic: string | null;
   paid: string | null;
   payable_open: string | null;
@@ -124,6 +134,45 @@ const SCALAR_SQL = `SELECT
       AND sale_date >= $2::date AND sale_date <= $3::date
       AND ($4::uuid IS NULL OR seller_party_id = $4::uuid)
   ) AS sales_total,
+  (
+    SELECT COALESCE(SUM(commission.accrued_amount_minor), 0)::bigint::text
+    FROM commissions.sale_commission AS commission
+    JOIN sales.sale AS sale
+      ON sale.workspace_id = commission.workspace_id AND sale.id = commission.sale_id
+    WHERE commission.workspace_id = $1 AND sale.currency = 'ARS'
+      AND sale.sale_date >= $2::date AND sale.sale_date <= $3::date
+      AND ($4::uuid IS NULL OR sale.seller_party_id = $4::uuid)
+  ) AS commissions_accrued,
+  (
+    SELECT COALESCE(SUM(payment.amount_minor), 0)::bigint::text
+    FROM commissions.commission_payment AS payment
+    JOIN commissions.sale_commission AS commission
+      ON commission.workspace_id = payment.workspace_id
+     AND commission.id = payment.sale_commission_id
+    JOIN sales.sale AS sale
+      ON sale.workspace_id = commission.workspace_id AND sale.id = commission.sale_id
+    WHERE payment.workspace_id = $1 AND payment.currency = 'ARS'
+      AND payment.payment_date >= $2::date AND payment.payment_date <= $3::date
+      AND ($4::uuid IS NULL OR sale.seller_party_id = $4::uuid)
+  ) AS commissions_paid,
+  (
+    SELECT (
+      COALESCE(SUM(commission.accrued_amount_minor), 0)
+      - COALESCE(SUM(paid.paid_minor), 0)
+    )::bigint::text
+    FROM commissions.sale_commission AS commission
+    JOIN sales.sale AS sale
+      ON sale.workspace_id = commission.workspace_id AND sale.id = commission.sale_id
+    LEFT JOIN (
+      SELECT sale_commission_id, SUM(amount_minor) AS paid_minor
+      FROM commissions.commission_payment
+      WHERE workspace_id = $1 AND payment_date <= $3::date
+      GROUP BY sale_commission_id
+    ) AS paid ON paid.sale_commission_id = commission.id
+    WHERE commission.workspace_id = $1 AND sale.currency = 'ARS'
+      AND sale.sale_date <= $3::date
+      AND ($4::uuid IS NULL OR sale.seller_party_id = $4::uuid)
+  ) AS commissions_pending,
   CASE
     WHEN $4::uuid IS NULL THEN (
       SELECT COALESCE(SUM(amount_minor), 0)::bigint::text
@@ -259,6 +308,9 @@ LEFT JOIN (
   UNION ALL
   SELECT workspace_id, financial_account_id, direction, amount_minor, movement_date
   FROM treasury.cash_position_movement
+  UNION ALL
+  SELECT workspace_id, financial_account_id, direction, amount_minor, movement_date
+  FROM treasury.commission_cash_movement
 ) AS movement
   ON movement.workspace_id = account.workspace_id
  AND movement.financial_account_id = account.id
@@ -318,6 +370,11 @@ function dashboardFrom(
     sales,
     collectedAmountMinor,
     receivableOpenAmountMinor,
+    commissions: {
+      accruedAmountMinor: nonNegative(row.commissions_accrued, "commissions accrued"),
+      paidAmountMinor: nonNegative(row.commissions_paid, "commissions paid"),
+      pendingAmountMinor: nonNegative(row.commissions_pending, "commissions pending"),
+    },
   };
   if (input.sellerPartyId !== null) {
     if (accounts.length > 0) {

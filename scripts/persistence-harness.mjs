@@ -91,7 +91,7 @@ try {
     "-v",
     "ON_ERROR_STOP=1",
     "-c",
-    "DROP SCHEMA IF EXISTS access CASCADE; DROP SCHEMA IF EXISTS persistence CASCADE; DROP SCHEMA IF EXISTS system CASCADE; DROP SCHEMA IF EXISTS audit CASCADE; DROP SCHEMA IF EXISTS organization CASCADE; DROP SCHEMA IF EXISTS parties CASCADE; DROP SCHEMA IF EXISTS treasury CASCADE; DROP SCHEMA IF EXISTS sales CASCADE; DROP SCHEMA IF EXISTS expenses CASCADE; DROP SCHEMA IF EXISTS documents CASCADE; DROP SCHEMA IF EXISTS reconciliation CASCADE; DROP SCHEMA IF EXISTS drizzle CASCADE;",
+    "DROP SCHEMA IF EXISTS access CASCADE; DROP SCHEMA IF EXISTS persistence CASCADE; DROP SCHEMA IF EXISTS system CASCADE; DROP SCHEMA IF EXISTS audit CASCADE; DROP SCHEMA IF EXISTS organization CASCADE; DROP SCHEMA IF EXISTS parties CASCADE; DROP SCHEMA IF EXISTS treasury CASCADE; DROP SCHEMA IF EXISTS sales CASCADE; DROP SCHEMA IF EXISTS expenses CASCADE; DROP SCHEMA IF EXISTS documents CASCADE; DROP SCHEMA IF EXISTS reconciliation CASCADE; DROP SCHEMA IF EXISTS commissions CASCADE; DROP SCHEMA IF EXISTS drizzle CASCADE;",
   ]);
 
   run(
@@ -128,7 +128,7 @@ try {
     "-v",
     "ON_ERROR_STOP=1",
     "-c",
-    "DROP SCHEMA IF EXISTS access CASCADE; DROP SCHEMA IF EXISTS persistence CASCADE; DROP SCHEMA IF EXISTS system CASCADE; DROP SCHEMA IF EXISTS audit CASCADE; DROP SCHEMA IF EXISTS organization CASCADE; DROP SCHEMA IF EXISTS parties CASCADE; DROP SCHEMA IF EXISTS treasury CASCADE; DROP SCHEMA IF EXISTS sales CASCADE; DROP SCHEMA IF EXISTS expenses CASCADE; DROP SCHEMA IF EXISTS documents CASCADE; DROP SCHEMA IF EXISTS reconciliation CASCADE; DROP SCHEMA IF EXISTS drizzle CASCADE;",
+    "DROP SCHEMA IF EXISTS access CASCADE; DROP SCHEMA IF EXISTS persistence CASCADE; DROP SCHEMA IF EXISTS system CASCADE; DROP SCHEMA IF EXISTS audit CASCADE; DROP SCHEMA IF EXISTS organization CASCADE; DROP SCHEMA IF EXISTS parties CASCADE; DROP SCHEMA IF EXISTS treasury CASCADE; DROP SCHEMA IF EXISTS sales CASCADE; DROP SCHEMA IF EXISTS expenses CASCADE; DROP SCHEMA IF EXISTS documents CASCADE; DROP SCHEMA IF EXISTS reconciliation CASCADE; DROP SCHEMA IF EXISTS commissions CASCADE; DROP SCHEMA IF EXISTS drizzle CASCADE;",
   ]);
 
   run("pnpm", ["--filter", "@controlpyme/persistence", "migrate"], { env: pgEnv });
@@ -336,6 +336,7 @@ try {
       "src/confirmed-sale.integration.test.ts",
       "src/sale-proposal.integration.test.ts",
       "src/collection.integration.test.ts",
+      "src/commission.integration.test.ts",
       "src/expense-payment.integration.test.ts",
       "src/treasury-position.integration.test.ts",
       "src/dashboard.integration.test.ts",

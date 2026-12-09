@@ -95,6 +95,17 @@ import {
   type RecordedOpeningBalance,
   type RecordedPartnerWithdrawal,
 } from "./treasury-position.js";
+import {
+  listSaleCommissions as listSaleCommissionsQuery,
+  listSellerCommissionRates as listSellerCommissionRatesQuery,
+  recordCommissionPayment as recordCommissionPaymentCommand,
+  setSellerCommissionRate as setSellerCommissionRateCommand,
+  type CommissionPaymentRecording,
+  type ListedSaleCommission,
+  type RecordedCommissionPayment,
+  type SellerCommissionRate,
+  type SellerCommissionRateChange,
+} from "./commission.js";
 import { withTenantDbContext } from "./tenant-db-context.js";
 
 export class CatalogReadError extends Error {
@@ -169,6 +180,20 @@ export type CatalogRead = {
   recordAccountTransfer(
     input: AccountTransferRecording,
   ): Promise<CommandSuccess<RecordedAccountTransfer>>;
+  listSellerCommissionRates(
+    workspaceId: string,
+    sellerPartyId: string | null,
+  ): Promise<readonly SellerCommissionRate[]>;
+  setSellerCommissionRate(
+    input: SellerCommissionRateChange,
+  ): Promise<CommandSuccess<SellerCommissionRate>>;
+  listSaleCommissions(
+    workspaceId: string,
+    sellerPartyId: string | null,
+  ): Promise<readonly ListedSaleCommission[]>;
+  recordCommissionPayment(
+    input: CommissionPaymentRecording,
+  ): Promise<CommandSuccess<RecordedCommissionPayment>>;
   listDocuments(workspaceId: string, actorUserId: string | null): Promise<ListedDocument[]>;
   readDocumentFile(
     workspaceId: string,
@@ -305,6 +330,9 @@ export async function listBalances(pool: pg.Pool, workspaceId: string): Promise<
            UNION ALL
            SELECT workspace_id, financial_account_id, direction, amount_minor
            FROM treasury.cash_position_movement
+           UNION ALL
+           SELECT workspace_id, financial_account_id, direction, amount_minor
+           FROM treasury.commission_cash_movement
          ) AS movement
            ON movement.workspace_id = account.workspace_id
           AND movement.financial_account_id = account.id
@@ -366,6 +394,12 @@ export function openCatalogRead(connectionString: string, storage?: BlobStore): 
     recordOpeningBalance: (input) => recordOpeningBalanceCommand(pool, input),
     recordPartnerWithdrawal: (input) => recordPartnerWithdrawalCommand(pool, input),
     recordAccountTransfer: (input) => recordAccountTransferCommand(pool, input),
+    listSellerCommissionRates: (workspaceId, sellerPartyId) =>
+      listSellerCommissionRatesQuery(pool, workspaceId, sellerPartyId),
+    setSellerCommissionRate: (input) => setSellerCommissionRateCommand(pool, input),
+    listSaleCommissions: (workspaceId, sellerPartyId) =>
+      listSaleCommissionsQuery(pool, workspaceId, sellerPartyId),
+    recordCommissionPayment: (input) => recordCommissionPaymentCommand(pool, input),
     listDocuments: (workspaceId, actorUserId) => listDocumentsQuery(pool, workspaceId, actorUserId),
     readDocumentFile: (workspaceId, documentId, actorUserId) =>
       readDocumentFileQuery(pool, blobs, workspaceId, documentId, actorUserId),

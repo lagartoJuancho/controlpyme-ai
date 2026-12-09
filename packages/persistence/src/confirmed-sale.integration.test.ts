@@ -56,6 +56,18 @@ describe.runIf(runIntegration)("confirmed sale (PostgreSQL 18)", () => {
 
   afterAll(async () => {
     const ids = [workspaceA, workspaceB];
+    await pool.query(
+      `DELETE FROM treasury.commission_cash_movement WHERE workspace_id = ANY($1::uuid[])`,
+      [ids],
+    );
+    await pool.query(
+      `DELETE FROM commissions.commission_payment WHERE workspace_id = ANY($1::uuid[])`,
+      [ids],
+    );
+    await pool.query(
+      `DELETE FROM commissions.sale_commission WHERE workspace_id = ANY($1::uuid[])`,
+      [ids],
+    );
     await pool.query(`DELETE FROM sales.receivable WHERE workspace_id = ANY($1::uuid[])`, [ids]);
     await pool.query(`DELETE FROM sales.sale WHERE workspace_id = ANY($1::uuid[])`, [ids]);
     await pool.query(`DELETE FROM parties.customer WHERE workspace_id = ANY($1::uuid[])`, [ids]);
@@ -161,12 +173,13 @@ describe.runIf(runIntegration)("confirmed sale (PostgreSQL 18)", () => {
       vatAmountMinor: "69300",
       totalAmountMinor: "399300",
       salesVatRate: "0.21",
-      commissionRateSnapshot: null,
+      commissionRateSnapshot: "0",
+      commissionGenerated: false,
+      commissionAmountMinor: "0",
       invoicingState: "not_invoiced",
       collectionState: "pending",
       receivableOpenAmountMinor: "399300",
       cashMoved: false,
-      commissionGenerated: false,
     });
 
     await expect(
@@ -213,7 +226,7 @@ describe.runIf(runIntegration)("confirmed sale (PostgreSQL 18)", () => {
       net_amount_minor: "330000",
       vat_amount_minor: "69300",
       total_amount_minor: "399300",
-      commission_rate_snapshot: null,
+      commission_rate_snapshot: "0",
       open_amount_minor: "399300",
       collected_amount_minor: "0",
     });
@@ -225,11 +238,12 @@ describe.runIf(runIntegration)("confirmed sale (PostgreSQL 18)", () => {
       `SELECT count(*)::text AS count FROM treasury.cash_movement WHERE workspace_id = ANY($1::uuid[])`,
       [[workspaceA, workspaceB]],
     );
-    const commission = await pool.query(
-      `SELECT to_regclass('commissions.sales_commission') AS name`,
+    const commission = await pool.query<{ count: string }>(
+      `SELECT count(*)::text AS count FROM commissions.sale_commission WHERE workspace_id = $1`,
+      [workspaceA],
     );
     expect(cashMovement.rows[0]?.count).toBe("0");
-    expect(commission.rows[0]?.name).toBeNull();
+    expect(commission.rows[0]?.count).toBe("0");
 
     const audit = await pool.query(
       `SELECT count(*)::text AS count FROM audit.command_audit_event

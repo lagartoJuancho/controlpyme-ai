@@ -439,6 +439,7 @@ function confirmedSale(overrides: Partial<ConfirmedSale> & { saleId: string }): 
     totalAmountMinor: total.toString(),
     salesVatRate: "0.21",
     commissionRateSnapshot: null,
+    commissionAmountMinor: "0",
     invoicingState: "not_invoiced",
     collectionState: "pending",
     receivableId: RECEIVABLE,
@@ -563,6 +564,14 @@ function catalog(overrides: Partial<CatalogRead> = {}): CatalogRead {
       throw new Error("not used");
     },
     recordAccountTransfer: async () => {
+      throw new Error("not used");
+    },
+    listSellerCommissionRates: async () => [],
+    setSellerCommissionRate: async () => {
+      throw new Error("not used");
+    },
+    listSaleCommissions: async () => [],
+    recordCommissionPayment: async () => {
       throw new Error("not used");
     },
     listDocuments: async () => [],

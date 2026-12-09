@@ -154,9 +154,41 @@ requirements:
     status: IMPLEMENTED_UNVERIFIED
     notes: >
       An active admin confirms a sale. Sold net and a derived receivable increase.
-      Cash does not move and no commission row is generated. The HTTP confirm sends
+      Cash does not move. The seller percent is frozen on the sale. A percent above
+      zero accrues a commission on the net in the same commit. The HTTP confirm sends
       Idempotency-Key and is refused to a seller. Independent security review is
       still open.
+
+  - id: R-COM-002
+    source: CPY-BASE-03
+    criticality: CRITICAL
+    milestone: M1
+    epics: [EP-14-009, EP-14-013]
+    vertical_slices: [VS-01]
+    implementation:
+      modules: [persistence, api, web]
+      issue: "EP-14-013"
+    verification:
+      - type: unit-test
+        ref: packages/persistence/src/commission-math.test.ts
+      - type: unit-test
+        ref: packages/persistence/src/confirmed-sale.test.ts
+      - type: postgresql-integration
+        ref: packages/persistence/src/commission.integration.test.ts
+      - type: unit-test
+        ref: apps/api/src/commissions.controller.test.ts
+      - type: unit-test
+        ref: apps/web/src/commissions/CommissionsPanel.test.tsx
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      This cut accrues the commission when the sale is confirmed, on the net
+      without VAT, with the seller percent frozen on the sale (R-COM-003) and
+      half-up cents. Juan confirmed the base and the accrual moment for this
+      cut. R-COM-001 (earn only on an allocated collection) is not this cut.
+      A payment is partial or full against one accrued commission, leaves cash
+      and is not an expense or a VAT credit (R-COM-008, R-COM-009, R-COM-010).
+      Admin and operator write. Owner reads. A seller sees only that seller.
+      Checks and withholdings stay out. Independent security review is still open.
 
   - id: D-STATE-002
     source: CPY-BASE-03

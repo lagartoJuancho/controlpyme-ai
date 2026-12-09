@@ -90,7 +90,9 @@ function Figures({ dashboard }: { dashboard: OperationalDashboard }) {
   return (
     <>
       {seller ? (
-        <p className="catalog-note">Ves tus ventas y los cobros imputados a esas ventas.</p>
+        <p className="catalog-note">
+          Ves tus ventas, los cobros imputados a esas ventas y tus comisiones.
+        </p>
       ) : null}
       <div className="dashboard-grid">
         <Card title="Ventas confirmadas" note="Todavía sin facturar.">
@@ -108,6 +110,19 @@ function Figures({ dashboard }: { dashboard: OperationalDashboard }) {
           note={`Al ${formatDay(dashboard.to)}.`}
           amount={dashboard.receivableOpenAmountMinor}
         />
+        <Card
+          title="Comisiones"
+          note={
+            seller
+              ? "Las tuyas. Devengadas y pagadas del período. Pendiente al cierre."
+              : "Devengadas y pagadas del período. Pendiente al cierre."
+          }
+        >
+          <Line label="Devengadas" amount={dashboard.commissions.accruedAmountMinor} />
+          <Line label="Pagadas" amount={dashboard.commissions.paidAmountMinor} />
+          <Line label="Pendientes" amount={dashboard.commissions.pendingAmountMinor} />
+          <a href="/comisiones">Ver comisiones</a>
+        </Card>
         {dashboard.economicExpenseAmountMinor !== undefined ? (
           <Card
             title="Gastos"
@@ -184,8 +199,8 @@ function Figures({ dashboard }: { dashboard: OperationalDashboard }) {
             </tbody>
           </table>
           <p className="catalog-note">
-            Incluye saldos iniciales, cobros, pagos, retiros y transferencias confirmados.{" "}
-            <a href="/caja">Ver caja</a>
+            Incluye saldos iniciales, cobros, pagos, pagos de comisiones, retiros y transferencias
+            confirmados. <a href="/caja">Ver caja</a>
           </p>
         </section>
       ) : null}

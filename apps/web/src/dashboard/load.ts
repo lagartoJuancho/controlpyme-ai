@@ -21,6 +21,11 @@ export type OperationalDashboard = {
   };
   collectedAmountMinor: string;
   receivableOpenAmountMinor: string;
+  commissions: {
+    accruedAmountMinor: string;
+    paidAmountMinor: string;
+    pendingAmountMinor: string;
+  };
   economicExpenseAmountMinor?: string;
   paidAmountMinor?: string;
   payableOpenAmountMinor?: string;

@@ -62,6 +62,12 @@ export {
 } from "./treasury-position.js";
 export { payment, paymentExpenseAllocation } from "./payment.js";
 export {
+  commissionCashMovement,
+  commissionPayment,
+  commissionsSchema,
+  saleCommission,
+} from "./commission.js";
+export {
   auditSchema,
   commandAuditEvent,
   commandProbe,

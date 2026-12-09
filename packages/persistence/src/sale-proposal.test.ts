@@ -211,7 +211,7 @@ describe("sale proposal", () => {
       { match: "version = $3", rows: [versionRow()] },
       { match: "organization.company", rows: [{ sales_vat_rate: "0.21" }] },
       { match: "parties.customer" },
-      { match: "parties.seller" },
+      { match: "parties.seller", rows: [{ commission_rate: "0" }] },
       { match: "INSERT INTO sales.sale (" },
       { match: "INSERT INTO sales.receivable" },
       { match: "SET status" },
@@ -226,6 +226,8 @@ describe("sale proposal", () => {
       invoicingState: "not_invoiced",
       cashMoved: false,
       commissionGenerated: false,
+      commissionRateSnapshot: "0",
+      commissionAmountMinor: "0",
     });
 
     scripted([
@@ -234,7 +236,7 @@ describe("sale proposal", () => {
       { match: "version = $3", rows: [versionRow()] },
       { match: "organization.company", rows: [{ sales_vat_rate: "0.21" }] },
       { match: "parties.customer" },
-      { match: "parties.seller" },
+      { match: "parties.seller", rows: [{ commission_rate: "0" }] },
       { match: "INSERT INTO sales.sale (" },
       { match: "INSERT INTO sales.receivable" },
       { match: "SET status" },

@@ -382,6 +382,10 @@ export async function readAccountBalance(
            SELECT direction, amount_minor
            FROM treasury.cash_position_movement
            WHERE workspace_id = $1 AND financial_account_id = $2
+           UNION ALL
+           SELECT direction, amount_minor
+           FROM treasury.commission_cash_movement
+           WHERE workspace_id = $1 AND financial_account_id = $2
          ) AS movement`,
         [workspaceId, accountId],
       );
@@ -406,6 +410,9 @@ export async function readConsolidatedCash(pool: pg.Pool, workspaceId: string): 
            UNION ALL
            SELECT workspace_id, financial_account_id, direction, amount_minor
            FROM treasury.cash_position_movement
+           UNION ALL
+           SELECT workspace_id, financial_account_id, direction, amount_minor
+           FROM treasury.commission_cash_movement
          ) AS movement
          JOIN treasury.financial_account AS account
            ON account.workspace_id = movement.workspace_id

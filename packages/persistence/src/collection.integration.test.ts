@@ -152,6 +152,18 @@ describe.runIf(runIntegration)("collection and cash (PostgreSQL 18)", () => {
       ids,
     ]);
     await pool.query(`DELETE FROM treasury.collection WHERE workspace_id = ANY($1::uuid[])`, [ids]);
+    await pool.query(
+      `DELETE FROM treasury.commission_cash_movement WHERE workspace_id = ANY($1::uuid[])`,
+      [ids],
+    );
+    await pool.query(
+      `DELETE FROM commissions.commission_payment WHERE workspace_id = ANY($1::uuid[])`,
+      [ids],
+    );
+    await pool.query(
+      `DELETE FROM commissions.sale_commission WHERE workspace_id = ANY($1::uuid[])`,
+      [ids],
+    );
     await pool.query(`DELETE FROM sales.receivable WHERE workspace_id = ANY($1::uuid[])`, [ids]);
     await pool.query(`DELETE FROM sales.sale WHERE workspace_id = ANY($1::uuid[])`, [ids]);
     await pool.query(`DELETE FROM parties.customer WHERE workspace_id = ANY($1::uuid[])`, [ids]);
@@ -293,10 +305,13 @@ describe.runIf(runIntegration)("collection and cash (PostgreSQL 18)", () => {
 
     expect(await count(pool, "treasury.cash_movement", workspaceA)).toBe(3);
     expect(await count(pool, "treasury.collection", workspaceA)).toBe(4);
-    const commission = await pool.query(
-      `SELECT to_regclass('commissions.sales_commission') AS name`,
+    const commission = await pool.query<{ count: string }>(
+      `SELECT count(*)::text AS count
+       FROM commissions.sale_commission
+       WHERE workspace_id = $1`,
+      [workspaceA],
     );
-    expect(commission.rows[0]?.name).toBeNull();
+    expect(commission.rows[0]?.count).toBe("0");
   });
 
   it("hides another workspace from the runtime role", async () => {

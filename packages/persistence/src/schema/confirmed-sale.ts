@@ -23,8 +23,8 @@ import { tenantOwnedForeignKey, tenantOwnedPrimaryKey } from "./tenant-owned.js"
  * A confirmed sale stores net, VAT and total. The receivable is the total the
  * customer owes. Invoicing stays "not_invoiced" and collection stays "pending"
  * because this slice does not issue an invoice or record a collection.
- * commission_rate_snapshot is null: no seller commission rule is configured,
- * and this command does not generate a commission. It also writes no cash movement.
+ * commission_rate_snapshot freezes the seller percent at confirmation. A rate
+ * above zero accrues a commission on the net. The sale itself writes no cash.
  */
 
 export const salesSchema = pgSchema("sales");
@@ -76,6 +76,12 @@ export const sale = salesSchema
         sql`${table.totalAmountMinor} = ${table.netAmountMinor} + ${table.vatAmountMinor}`,
       ),
       check("sale_sales_vat_rate", sql`${table.salesVatRate} = 0.21`),
+      check(
+        "sale_commission_rate_snapshot",
+        sql`${table.commissionRateSnapshot} IS NULL OR (
+          ${table.commissionRateSnapshot} >= 0 AND ${table.commissionRateSnapshot} <= 100
+        )`,
+      ),
       check("sale_not_invoiced", sql`${table.invoicingState} = 'not_invoiced'`),
       check("sale_collection_pending", sql`${table.collectionState} = 'pending'`),
       tenantWorkspacePolicy("sale_workspace"),
