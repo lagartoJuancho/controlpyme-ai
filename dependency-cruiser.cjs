@@ -187,6 +187,19 @@ module.exports = {
         path: "(^|/)(node_modules/)?(@aws-sdk|aws-sdk|drizzle-orm|pg|postgres|ioredis|bullmq|openai|@anthropic-ai|whatsapp)(/|$)",
       },
     },
+    {
+      name: "no-direct-tenant-db-access",
+      comment:
+        "INV-SEC-032: Ordinary tenant-scoped DB access must use TenantDbContext. Direct pool/client access is restricted to persistence package internals, migrations, and integration tests. A future system-scoped (pre-tenant) primitive stays inside packages/persistence; do not widen this allowlist to packages/access.",
+      severity: "error",
+      from: {
+        pathNot:
+          "^(packages/persistence/(src|migrations|scripts)|apps/(api|worker|scheduler)/src/migrations|.*\\.integration\\.test\\.ts)(/|$)",
+      },
+      to: {
+        path: "(^|/)(node_modules/)?(pg|drizzle-orm)(/|$)",
+      },
+    },
   ],
   options: {
     doNotFollow: {

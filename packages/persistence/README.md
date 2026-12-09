@@ -31,9 +31,39 @@ Tenant-owned convention (fixtures prove it; product tables inherit later):
 - composite FK including `workspace_id` so PostgreSQL rejects cross-workspace relations
 - tenant-leading indexes for expected access paths
 - UUIDv7 material IDs from `@controlpyme/shared-kernel` (`newMaterialId`); **ID ≠ authorization**
-- `TenantDbContext` / RLS deferred to EP-14-004 (D-ARCH-411)
 
 Technical fixtures `persistence.tenancy_parent` / `persistence.tenancy_child` / `persistence.money_rate_probe` are **not** product authority.
+
+## TenantDbContext — tenant-safe transaction wrapper (D-ARCH-411, EP-14-004 / #67)
+
+All tenant-scoped database access MUST use `withTenantDbContext`:
+
+```typescript
+import { withTenantDbContext, type TenantContext } from "@controlpyme/persistence";
+
+const context: TenantContext = {
+  workspaceId: "01234567-89ab-7cde-f012-3456789abcde", // from ActorContext (future #66)
+  actorId: "fedcba98-7654-7321-0fed-cba987654321", // optional; omit for system ops
+};
+
+await withTenantDbContext(pool, { tenantContext: context, readOnly: false }, async (txn) => {
+  // All queries here execute within:
+  // - BEGIN ... COMMIT transaction
+  // - SET LOCAL app.workspace_id = <workspace>
+  // - SET LOCAL app.actor_id = <actor> (when provided)
+  // - READ COMMITTED isolation
+  const result = await txn.query("SELECT * FROM sales.sale WHERE ...");
+  return result.rows;
+});
+```
+
+**Pool safety (INV-SEC-031):** `SET LOCAL` is transaction-scoped; released connections never inherit tenant context from previous operations.
+
+**Context authority (INV-SEC-033):** `TenantContext` MUST come from authenticated ActorContext (#66, future), persisted authorized job state, or explicit service-level trusted context. NEVER from unvalidated HTTP params.
+
+**Runtime role:** Application pool MUST use `controlpyme_runtime` (not owner, not superuser, not BYPASSRLS). `runtime-role-setup.sql` creates that role with `PASSWORD NULL` on purpose. Outside tests the password is the `SecretReference` `POSTGRES_PASSWORD_SECRET_REF` from `@controlpyme/config` (`PostgresRuntimeConfig.password`). That package rejects raw `POSTGRES_PASSWORD` and `DATABASE_URL` (D-ARCH-264, D-ARCH-358). Resolving the reference and setting the role password is production provisioning and is out of scope for #67, so password authentication for `controlpyme_runtime` fails closed until that adapter exists. The harness and integration tests connect as the elevated owner through `resolveHarnessConnectionString`; that helper is test-only.
+
+**Pre-tenant seam:** `withTenantDbContext` requires a workspace. Session lookup and identity resolution that run before a workspace is known must not invent a `workspaceId` and must not import `pg` or `drizzle-orm` from `packages/access`. The dependency-cruiser allowlist already covers `packages/persistence/src`, so that future system-scoped primitive can live in this package without weakening INV-SEC-032. It is not implemented in #67.
 
 ## Money / rate persistence primitives (D-ARCH-041 / 042 / 334 / 335)
 
