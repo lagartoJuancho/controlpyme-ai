@@ -27,7 +27,20 @@ pnpm check
 | Dependencies | `pnpm audit --audit-level=high`                                                                                        | GitHub dependency review / vulnerability alerts are unavailable on this private repository; pnpm audit is the fail-closed alternative                                       |
 | SAST         | GitHub CodeQL `javascript-typescript` (`github/codeql-action` v4.37.9, SHA `cdf488f595d80d6e07e03d4674febd5ab45fa938`) | Analysis runs in CI. GitHub code scanning upload is not enabled on this private repo, so SARIF is fail-closed via `scripts/codeql-sarif-gate.mjs` instead of a silent skip. |
 
-`picomatch` is overridden to `4.0.7` to patch GHSA-c2c7-rcm5-vvqj from `dependency-cruiser`. High-or-worse findings fail CI. Moderate findings are reported by `pnpm audit` but do not fail this gate.
+High-or-worse findings fail CI. Moderate findings are reported by `pnpm audit` but do not fail this gate.
+
+Direct catalog bumps patch the advisories that have a patched release of a package this repo declares: `@nestjs/common`, `@nestjs/core` and `@nestjs/platform-fastify` `12.0.1` → `12.6.3` (GHSA-9c5c-9qcx-q35q, `>=12.0.2`; `12.6.3` pins the same `fastify@5.12.8` the API declares), `fastify` `5.12.1` → `5.12.8` (GHSA-667r-xxjv-c9mm, GHSA-p68q-wchp-6fh7, GHSA-hwr6-493r-vm6h, GHSA-9q9j-q6p8-xq58), `zod` `4.1.12` → `4.6.7` (GHSA-mrhx-c7xc-m3w5, `>=4.6.6`), Vite `7.3.6` → `7.3.8` (GHSA-587h-7wmj-h5pm, `>=7.3.7`), and `happy-dom` `20.14.0` → `21.0.4` (GHSA-834v-8h66-3h79 requires `>=21.0.4`; the `20.14.x` line stops at `20.14.6` and does not include the patched `20.14.7` named by GHSA-c8p4-j97h-3h8). `happy-dom` 21 disables CSS and iframe loading by default; that is test-environment behavior only.
+
+Transitive overrides in `pnpm-workspace.yaml` are limited to parents whose declared range still admits the vulnerable version:
+
+| Package         | Pin      | Why                                                                                                                                                                                                           |
+| --------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `picomatch`     | `4.0.7`  | `dependency-cruiser` does not bring a patched release. GHSA-c2c7-rcm5-vvqj.                                                                                                                                   |
+| `source-map-js` | `1.2.4`  | `postcss@8.5.28` and `magicast@0.5.4` allow `^1.2.1`. Newest `1.2.x` that satisfies both and patches GHSA-68fv-2mgg-jv7q (`>=1.2.2`).                                                                         |
+| `seroval`       | `1.6.12` | `@tanstack/router-core` allows `^1.6.2` / `^1.6.7`. Newest `1.6` patch (`>=1.6.8`) for GHSA-97r2-qh9m-474h, GHSA-wp97-x4hv-qvhp and GHSA-7rv5-mrxv-xcr9. `1.9.1` was published the same day and is not taken. |
+| `ws`            | `8.23.1` | `happy-dom@21.0.4` still allows `^8.21.0`. Patches GHSA-37g9-w4hg-h9qr (`>=8.23.0`) inside that range.                                                                                                        |
+
+Vitest 5 peers `vite` `^6 || ^7 || ^8` and auto-installs Vite 8 where a package does not depend on Vite. That peer is locked at `8.2.6`, which patches GHSA-587h-7wmj-h5pm for the `8.2.x` line (`>=8.2.4`). It is not an override: a `vite@` convergence override made `pnpm peers check` treat the web catalog pin (Vite 7) as an unmet peer. `apps/web` stays on the Vite 7 catalog entry.
 
 `@opentelemetry/resources` and `@opentelemetry/sdk-trace-base` are pinned at 2.8.0 (same 2.x major as 2.2.0) so the transitive `@opentelemetry/core` includes the GHSA-8988-4f7v-96qf baggage-header fix. Local/test observability remains disabled/in-memory with no remote exporter.
 
