@@ -349,6 +349,13 @@ function sampleCatalog(): CatalogRead {
     openFinancialAccount: async () => {
       throw new Error("not used");
     },
+    listConfirmedSales: async () => [],
+    confirmSale: async () => {
+      throw new Error("not used");
+    },
+    recordCollection: async () => {
+      throw new Error("not used");
+    },
     close: async () => {},
   };
 }

@@ -43,7 +43,9 @@ describe("Router", () => {
     await waitFor(() => {
       expect(screen.getByRole("heading", { name: /^Ventas$/i })).toBeInTheDocument();
     });
-    expect(screen.getByText(/Ciclo de ingresos completo/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Ventas confirmadas y lo que todavía falta cobrar/i),
+    ).toBeInTheDocument();
   });
 
   it("renders the Gastos page", async () => {
@@ -169,7 +171,7 @@ describe("Router", () => {
   });
 
   it("shows placeholder notice on all module pages", async () => {
-    const history = createMemoryHistory({ initialEntries: ["/ventas"] });
+    const history = createMemoryHistory({ initialEntries: ["/gastos"] });
     const router = createRouter({ routeTree, history });
 
     render(<RouterProvider router={router} />);

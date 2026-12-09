@@ -140,18 +140,23 @@ requirements:
     epics: [EP-14-009]
     vertical_slices: [VS-01]
     implementation:
-      modules: [persistence]
+      modules: [persistence, api, web]
       issue: "EP-14-009"
     verification:
       - type: unit-test
         ref: packages/persistence/src/confirmed-sale.test.ts
       - type: postgresql-integration
         ref: packages/persistence/src/confirmed-sale.integration.test.ts
+      - type: unit-test
+        ref: apps/api/src/sales.controller.test.ts
+      - type: unit-test
+        ref: apps/web/src/sales/SalesBoard.test.tsx
     status: IMPLEMENTED_UNVERIFIED
     notes: >
       An active admin confirms a sale. Sold net and a derived receivable increase.
-      Cash does not move and no commission row is generated. Independent security
-      review is still open.
+      Cash does not move and no commission row is generated. The HTTP confirm sends
+      Idempotency-Key and is refused to a seller. Independent security review is
+      still open.
 
   - id: R-SAL-002
     source: CPY-BASE-03
@@ -215,18 +220,23 @@ requirements:
     epics: [EP-14-010]
     vertical_slices: [VS-02]
     implementation:
-      modules: [persistence]
+      modules: [persistence, api, web]
       issue: "EP-14-010"
     verification:
       - type: unit-test
         ref: packages/persistence/src/collection.test.ts
       - type: postgresql-integration
         ref: packages/persistence/src/collection.integration.test.ts
+      - type: unit-test
+        ref: apps/api/src/sales.controller.test.ts
+      - type: unit-test
+        ref: apps/web/src/sales/SalesBoard.test.tsx
     status: IMPLEMENTED_UNVERIFIED
     notes: >
       A confirmed collection on a bank or cash account writes one incoming cash
       movement for the full amount. Canje writes none. No commission row is
-      generated because no rate is configured. Independent security review is
+      generated because no rate is configured. HTTP collection is admin or the
+      seller of that sale, with Idempotency-Key. Independent security review is
       still open.
 
   - id: R-COL-002
@@ -1007,8 +1017,9 @@ requirements:
       system.idempotency_record stores workspace, scope, key, fingerprint, command id and
       result. The same key and payload replays that result. The same key and a different
       payload raises a conflict and does not run the handler. HTTP Idempotency-Key is
-      wired for party and account creates. Sale, collection, expense and treasury
-      commands still need that header. Independent security review is still open.
+      wired for party and account creates and for confirmed sale and collection.
+      Expense and treasury commands still need that header. Independent security
+      review is still open.
 
   - id: D-ARCH-058
     source: CPY-BASE-13
@@ -1023,12 +1034,16 @@ requirements:
         ref: apps/api/src/catalog.controller.test.ts
       - type: unit-test
         ref: apps/web/src/catalog/CreateForms.test.tsx
+      - type: unit-test
+        ref: apps/api/src/sales.controller.test.ts
+      - type: unit-test
+        ref: apps/web/src/sales/SalesBoard.test.tsx
     status: IMPLEMENTED_UNVERIFIED
     notes: >
-      A catalog create sends Idempotency-Key. The same key and the same payload replay
-      the stored party or account. The same key and a different payload respond 409.
-      The other material commands are not on HTTP yet. Independent security review is
-      still open.
+      A catalog create, a confirmed sale and a collection send Idempotency-Key. The
+      same key and the same payload replay. The same key and a different payload
+      respond 409. Expense, payment, opening balance, withdrawal and transfer are
+      not on HTTP yet. Independent security review is still open.
 
   - id: D-ARCH-065
     source: CPY-BASE-13

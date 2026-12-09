@@ -16,6 +16,13 @@ export function createEmptyCatalog(): CatalogRead {
     openFinancialAccount: async () => {
       throw new Error("catalog writes are unavailable");
     },
+    listConfirmedSales: async () => [],
+    confirmSale: async () => {
+      throw new Error("catalog writes are unavailable");
+    },
+    recordCollection: async () => {
+      throw new Error("catalog writes are unavailable");
+    },
     close: async () => {},
   };
 }
