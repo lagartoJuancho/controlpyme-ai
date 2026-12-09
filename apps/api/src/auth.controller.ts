@@ -18,6 +18,7 @@ import {
   Res,
   UseGuards,
 } from "@nestjs/common";
+import type { RuntimeConfig } from "@controlpyme/config";
 import type { ObservabilityRuntime } from "@controlpyme/observability";
 import {
   IdentityResolutionError,
@@ -28,6 +29,7 @@ import {
   type IdentityResolutionService,
   type IWorkOSClient,
 } from "@controlpyme/access";
+import { localDevPilot } from "@controlpyme/persistence";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { Actor } from "./actor.decorator.js";
 import {
@@ -36,7 +38,7 @@ import {
   RequireCapability,
 } from "./authorization.guard.js";
 import { SESSION_COOKIE_NAME, SessionGuard } from "./session.guard.js";
-import { OBSERVABILITY_RUNTIME } from "./tokens.js";
+import { OBSERVABILITY_RUNTIME, RUNTIME_CONFIG } from "./tokens.js";
 
 export const WORKOS_CLIENT = Symbol("WORKOS_CLIENT");
 export const IDENTITY_RESOLVER = Symbol("IDENTITY_RESOLVER");
@@ -50,6 +52,15 @@ export const CSRF_HEADER = "x-csrf-token";
 const OAUTH_COOKIE_MAX_AGE_SECONDS = 10 * 60;
 const SESSION_MAX_AGE_SECONDS = 12 * 60 * 60;
 const GENERIC_AUTH_ERROR = { error: "Authentication failed" };
+
+const LOCAL_DEV_LOGIN_HTML = `<!doctype html>
+<meta charset="utf-8">
+<title>Ingreso local</title>
+<h1>Ingreso local de Trazzo</h1>
+<p>Este ingreso solo existe con APP_ENV=local y CPY_LOCAL_DEV_AUTH=true. La sesión, la cookie y el CSRF son los de producción.</p>
+<p><a href="/auth/login?as=admin">Entrar como administrador</a></p>
+<p><a href="/auth/login?as=seller">Entrar como vendedor</a></p>
+`;
 
 export type AuthCookiePolicy = {
   secure: boolean;
@@ -83,10 +94,23 @@ export class AuthController {
     @Inject(SessionService) private readonly sessionService: SessionService,
     @Inject(OBSERVABILITY_RUNTIME) private readonly observability: ObservabilityRuntime,
     @Inject(AUTH_COOKIE_POLICY) private readonly cookies: AuthCookiePolicy,
+    @Inject(RUNTIME_CONFIG) private readonly config: RuntimeConfig,
   ) {}
 
   @Get("login")
-  async login(@Res({ passthrough: false }) reply: FastifyReply) {
+  async login(
+    @Query("as") asRole: string | undefined,
+    @Res({ passthrough: false }) reply: FastifyReply,
+  ) {
+    if (this.config.localDevAuth) {
+      if (this.config.environment !== "local") {
+        this.logAuthFailure(
+          new WorkOSConfigurationError("CPY_LOCAL_DEV_AUTH=true is refused outside APP_ENV=local"),
+        );
+        return reply.status(HttpStatus.UNAUTHORIZED).send(GENERIC_AUTH_ERROR);
+      }
+      return this.localDevLogin(asRole, reply);
+    }
     try {
       const state = randomBytes(32).toString("base64url");
       const verifier = randomBytes(32).toString("base64url");
@@ -126,16 +150,7 @@ export class AuthController {
       if (resolved.membershipStatus !== "ACTIVE") {
         throw new IdentityResolutionError("Membership is not active", "membership_not_found");
       }
-      const { token } = await this.sessionService.createSession({
-        userId: resolved.userId,
-        workspaceId: resolved.workspaceId,
-        externalSessionId: authResult.sessionId,
-        authorizationVersion: resolved.authorizationVersion,
-        authTime: new Date(),
-      });
-      const csrfToken = randomBytes(32).toString("base64url");
-      reply.setCookie(SESSION_COOKIE_NAME, token, this.sessionCookieOptions("lax"));
-      reply.setCookie(CSRF_COOKIE_NAME, csrfToken, this.sessionCookieOptions("strict"));
+      const csrfToken = await this.openSession(reply, resolved, authResult.sessionId);
       return reply.status(HttpStatus.OK).send({ authenticated: true, csrfToken });
     } catch (error) {
       this.logAuthFailure(error);
@@ -170,6 +185,62 @@ export class AuthController {
       ...toActorView(actor),
       csrfToken: typeof csrfCookie === "string" && csrfCookie.length > 0 ? csrfCookie : null,
     };
+  }
+
+  private async localDevLogin(asRole: string | undefined, reply: FastifyReply) {
+    if (asRole === undefined || asRole === "") {
+      return reply.type("text/html; charset=utf-8").send(LOCAL_DEV_LOGIN_HTML);
+    }
+    const workosUserId =
+      asRole === "admin"
+        ? localDevPilot.adminWorkosUserId
+        : asRole === "seller"
+          ? localDevPilot.sellerWorkosUserId
+          : null;
+    if (workosUserId === null) {
+      this.logAuthFailure(new Error("authentication_failed"));
+      return reply.status(HttpStatus.UNAUTHORIZED).send(GENERIC_AUTH_ERROR);
+    }
+    try {
+      const resolved = await this.identityResolver.resolveIdentity(
+        workosUserId,
+        localDevPilot.workosOrganizationId,
+      );
+      if (resolved.membershipStatus !== "ACTIVE") {
+        throw new IdentityResolutionError("Membership is not active", "membership_not_found");
+      }
+      await this.openSession(
+        reply,
+        resolved,
+        asRole === "admin" ? "local-dev-admin" : "local-dev-seller",
+      );
+      return reply.redirect("/", 302);
+    } catch (error) {
+      this.logAuthFailure(error);
+      return reply.status(HttpStatus.UNAUTHORIZED).send(GENERIC_AUTH_ERROR);
+    }
+  }
+
+  private async openSession(
+    reply: FastifyReply,
+    resolved: {
+      userId: string;
+      workspaceId: string;
+      authorizationVersion: number;
+    },
+    externalSessionId: string | undefined,
+  ): Promise<string> {
+    const { token } = await this.sessionService.createSession({
+      userId: resolved.userId,
+      workspaceId: resolved.workspaceId,
+      externalSessionId,
+      authorizationVersion: resolved.authorizationVersion,
+      authTime: new Date(),
+    });
+    const csrfToken = randomBytes(32).toString("base64url");
+    reply.setCookie(SESSION_COOKIE_NAME, token, this.sessionCookieOptions("lax"));
+    reply.setCookie(CSRF_COOKIE_NAME, csrfToken, this.sessionCookieOptions("strict"));
+    return csrfToken;
   }
 
   private oauthCookieOptions() {

@@ -48,6 +48,7 @@ gunicorn*.log
 # Environment variables and secrets
 .env
 .env.*
+.env.local
 !.env.example
 !.env.*.example
 
@@ -76,6 +77,7 @@ logs/
 Thumbs.db
 
 # Local data and generated files
+/data/
 .delivery-v2/
 tmp/
 temp/

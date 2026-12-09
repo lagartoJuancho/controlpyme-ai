@@ -302,6 +302,14 @@ export {
   type ElevatedReview,
 } from "./destructive-migration-policy.js";
 export {
+  applyLocalDevPilot,
+  assertLocalSeedEnvironment,
+  localDevPilot,
+  localDevPilotSteps,
+  LOCAL_DEV_RUNTIME_PASSWORD_SQL,
+  prepareRuntimeRoleSql,
+} from "./local-dev-pilot.js";
+export {
   applyMigrationsUpToTag,
   getAllMigrationTags,
   getPreviousMigrationTag,

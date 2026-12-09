@@ -5,6 +5,8 @@ import { describe, expect, it } from "vitest";
 import {
   appEnvironments,
   ConfigValidationError,
+  configEnvWithoutSecretValues,
+  createLocalSecretResolver,
   createSecretReference,
   isSecretReference,
   loadRuntimeConfig,
@@ -64,6 +66,8 @@ describe("runtime config", () => {
     expect(first.postgres?.password).toEqual(createSecretReference("local/dev-postgres-password"));
     expect(first.workos?.apiKey).toEqual(createSecretReference("local/dev-workos-api-key"));
     expect(first.workos?.clientId).toBe("client_local_example");
+    expect(first.localDevAuth).toBe(false);
+    expect(first.postgres?.user).toBe("controlpyme_runtime");
     expect(isSecretReference(first.postgres?.password)).toBe(true);
     expect(isSecretReference(first.workos?.apiKey)).toBe(true);
     expect(JSON.stringify(first)).not.toMatch(/controlpyme:controlpyme|sk_live|sk_test/);
@@ -184,6 +188,50 @@ describe("runtime config", () => {
       HTTP_PORT: "0",
     });
     expect(config.http).toEqual({ host: "127.0.0.1", port: 0 });
+  });
+
+  it("enables local dev auth only for APP_ENV=local and the string true", () => {
+    expect(parseRuntimeConfig({ ...validLocal, CPY_LOCAL_DEV_AUTH: "true" }).localDevAuth).toBe(
+      true,
+    );
+    expect(parseRuntimeConfig({ ...validLocal, CPY_LOCAL_DEV_AUTH: "false" }).localDevAuth).toBe(
+      false,
+    );
+    for (const APP_ENV of ["test", "staging", "production"] as const) {
+      expect(() =>
+        parseRuntimeConfig({
+          APP_ENV,
+          SERVICE_NAME: "cpy-api",
+          CPY_LOCAL_DEV_AUTH: "true",
+        }),
+      ).toThrow(/CPY_LOCAL_DEV_AUTH=true is refused outside APP_ENV=local/);
+    }
+  });
+
+  it("refuses to strip or resolve secret values outside APP_ENV=local", async () => {
+    expect(() =>
+      configEnvWithoutSecretValues({ APP_ENV: "production", POSTGRES_PASSWORD: "replace-me" }),
+    ).toThrow(/outside APP_ENV=local/);
+    const stripped = configEnvWithoutSecretValues({
+      APP_ENV: "local",
+      POSTGRES_PASSWORD: "replace-me",
+      SERVICE_NAME: "cpy-api",
+    });
+    expect(stripped.POSTGRES_PASSWORD).toBeUndefined();
+    expect(stripped.SERVICE_NAME).toBe("cpy-api");
+    const resolver = createLocalSecretResolver({
+      APP_ENV: "staging",
+      POSTGRES_PASSWORD: "replace-me",
+      POSTGRES_PASSWORD_SECRET_REF: "local/dev-postgres-password",
+    });
+    await expect(resolver(createSecretReference("local/dev-postgres-password"))).rejects.toThrow(
+      /refused outside APP_ENV=local/,
+    );
+    await expect(
+      createLocalSecretResolver({ APP_ENV: "local" })(
+        createSecretReference("local/dev-postgres-password"),
+      ),
+    ).rejects.toThrow(/local secret is unset/);
   });
 
   it("fails closed for an invalid HTTP port", () => {

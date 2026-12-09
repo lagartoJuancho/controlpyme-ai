@@ -4,10 +4,12 @@ import { parseRuntimeConfig } from "@controlpyme/config";
 import { FakeWorkOSClient } from "@controlpyme/access";
 import {
   createInMemoryPreTenantAccess,
+  localDevPilot,
   type InMemoryPreTenantAccess,
 } from "@controlpyme/persistence";
 import { startObservability, type ObservabilityRuntime } from "@controlpyme/observability";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
+import { createEmptyCatalog } from "./catalog-memory.js";
 import { createApiApp } from "./server.js";
 import {
   CSRF_COOKIE_NAME,
@@ -358,5 +360,120 @@ describe("auth HTTP", () => {
     const production = await boot("production");
     const secureLogin = await production.http.inject({ method: "GET", url: "/auth/login" });
     expect(cookieLines(secureLogin.headers).join("\n")).toContain("Secure");
+  });
+
+  it("does not accept a local role when dev auth is off", async () => {
+    const { access, http } = await boot();
+    const login = await http.inject({ method: "GET", url: "/auth/login?as=admin" });
+    expect(login.statusCode).toBe(302);
+    expect(String(login.headers.location)).toContain("code_challenge=");
+    expect(access.listSessions()).toEqual([]);
+  });
+
+  it("opens a real session for the seeded admin or seller only when local dev auth is on", async () => {
+    const access = createInMemoryPreTenantAccess();
+    await access.insertWorkspace({
+      id: localDevPilot.workspaceId,
+      name: localDevPilot.workspaceName,
+      workosOrganizationId: localDevPilot.workosOrganizationId,
+    });
+    await access.insertUser({
+      id: localDevPilot.adminUserId,
+      workosUserId: localDevPilot.adminWorkosUserId,
+      email: localDevPilot.adminEmail,
+      name: localDevPilot.adminName,
+    });
+    await access.insertUser({
+      id: localDevPilot.sellerUserId,
+      workosUserId: localDevPilot.sellerWorkosUserId,
+      email: localDevPilot.sellerEmail,
+      name: localDevPilot.sellerName,
+    });
+    await access.insertMembership({
+      userId: localDevPilot.adminUserId,
+      workspaceId: localDevPilot.workspaceId,
+      role: "ADMIN",
+      status: "ACTIVE",
+      authorizationVersion: 1,
+    });
+    await access.insertMembership({
+      userId: localDevPilot.sellerUserId,
+      workspaceId: localDevPilot.workspaceId,
+      role: "SELLER",
+      status: "ACTIVE",
+      authorizationVersion: 1,
+    });
+    observability = startObservability({
+      serviceName: "cpy-api",
+      environment: "local",
+      mode: "disabled",
+    });
+    const config = parseRuntimeConfig({
+      APP_ENV: "local",
+      SERVICE_NAME: "cpy-api",
+      HTTP_PORT: "0",
+      CPY_LOCAL_DEV_AUTH: "true",
+    });
+    app = await createApiApp(config, observability, {
+      preTenant: access,
+      catalog: {
+        ...createEmptyCatalog(),
+        resolveSeller: async (_workspaceId, userId) =>
+          userId === localDevPilot.sellerUserId
+            ? { outcome: "resolved", sellerId: localDevPilot.sellerPartyId }
+            : { outcome: "absent" },
+      },
+    });
+    await app.init();
+    const http = app.getHttpAdapter().getInstance();
+
+    const page = await http.inject({ method: "GET", url: "/auth/login" });
+    expect(page.statusCode).toBe(200);
+    expect(page.body).toContain("Entrar como administrador");
+    expect(page.body).toContain("Entrar como vendedor");
+    expect(page.headers.location).toBeUndefined();
+
+    const admin = await http.inject({ method: "GET", url: "/auth/login?as=admin" });
+    expect(admin.statusCode).toBe(302);
+    expect(admin.headers.location).toBe("/");
+    const adminSession = cookieValue(admin.headers, SESSION_COOKIE_NAME);
+    const adminCsrf = cookieValue(admin.headers, CSRF_COOKIE_NAME);
+    expect(adminSession.length).toBeGreaterThan(20);
+    expect(
+      cookieLines(admin.headers).find((line) => line.startsWith(`${SESSION_COOKIE_NAME}=`)),
+    ).toContain("HttpOnly");
+    const adminMe = await http.inject({
+      method: "GET",
+      url: "/auth/me",
+      headers: {
+        cookie: `${SESSION_COOKIE_NAME}=${adminSession}; ${CSRF_COOKIE_NAME}=${adminCsrf}`,
+      },
+    });
+    expect(adminMe.statusCode).toBe(200);
+    expect(adminMe.json()).toMatchObject({
+      userId: localDevPilot.adminUserId,
+      workspaceId: localDevPilot.workspaceId,
+      role: "ADMIN",
+      csrfToken: adminCsrf,
+    });
+
+    const seller = await http.inject({ method: "GET", url: "/auth/login?as=seller" });
+    expect(seller.statusCode).toBe(302);
+    const sellerSession = cookieValue(seller.headers, SESSION_COOKIE_NAME);
+    const sellerMe = await http.inject({
+      method: "GET",
+      url: "/auth/me",
+      headers: { cookie: `${SESSION_COOKIE_NAME}=${sellerSession}` },
+    });
+    expect(sellerMe.statusCode).toBe(200);
+    expect(sellerMe.json()).toMatchObject({
+      userId: localDevPilot.sellerUserId,
+      role: "SELLER",
+    });
+
+    const unknown = await http.inject({ method: "GET", url: "/auth/login?as=owner" });
+    expect(unknown.statusCode).toBe(401);
+    expect(unknown.json()).toEqual({ error: "Authentication failed" });
+    expect(JSON.stringify(unknown.json())).not.toMatch(/local-dev|Trazzo/);
   });
 });

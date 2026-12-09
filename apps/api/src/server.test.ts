@@ -154,6 +154,38 @@ describe("API bootstrap", () => {
     }
   });
 
+  it("starts local dev auth without WorkOS and still requires a postgres secret", async () => {
+    await expect(
+      startApi({
+        APP_ENV: "local",
+        SERVICE_NAME: "cpy-api",
+        HTTP_PORT: "0",
+        CPY_LOCAL_DEV_AUTH: "true",
+      }),
+    ).rejects.toThrow(/PostgreSQL configuration is required outside test/);
+
+    runtime = await startApi(
+      {
+        APP_ENV: "local",
+        SERVICE_NAME: "cpy-api",
+        HTTP_PORT: "0",
+        CPY_LOCAL_DEV_AUTH: "true",
+        POSTGRES_HOST: "127.0.0.1",
+        POSTGRES_PORT: "1",
+        POSTGRES_DB: "controlpyme",
+        POSTGRES_USER: "controlpyme_runtime",
+        POSTGRES_PASSWORD_SECRET_REF: "local/dev-postgres-password",
+      },
+      { resolveSecret: async () => "local-only-password" },
+    );
+    expect(runtime.config.localDevAuth).toBe(true);
+    expect(runtime.config.workos).toBeUndefined();
+    const health = await fetch(`${runtime.url}/health`);
+    expect(health.status).toBe(200);
+    await runtime.shutdown();
+    runtime = undefined;
+  });
+
   it("shuts down in-memory telemetry idempotently", async () => {
     runtime = await startApi({
       ...testShellEnv,

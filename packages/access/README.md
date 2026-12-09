@@ -24,6 +24,6 @@ Controlled invitation onboarding (D-ARCH-243) is not part of #65. There is no op
 
 ## Secrets
 
-The WorkOS API key and the Postgres password are `SecretReference` values from `@controlpyme/config`. This package does not read `WORKOS_API_KEY`, `DATABASE_URL`, or `POSTGRES_PASSWORD`. Outside `APP_ENV=test`, missing WorkOS configuration fails closed. `FakeWorkOSClient` is only for tests.
+The WorkOS API key and the Postgres password are `SecretReference` values from `@controlpyme/config`. This package does not read `WORKOS_API_KEY`, `DATABASE_URL`, or `POSTGRES_PASSWORD`. Outside `APP_ENV=test`, missing WorkOS configuration fails closed. `FakeWorkOSClient` is only for tests. `APP_ENV=local` with `CPY_LOCAL_DEV_AUTH=true` is a separate opt-in in the API: it still creates a real session and is rejected in every other environment.
 
 AWS Secrets Manager retrieval is not implemented here. Until a resolver is supplied, production boot fails closed.

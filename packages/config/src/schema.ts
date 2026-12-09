@@ -22,4 +22,5 @@ export const envInputSchema = z.object({
   WORKOS_CLIENT_ID: z.string().optional(),
   WORKOS_REDIRECT_URI: z.string().optional(),
   WORKOS_API_KEY_SECRET_REF: z.string().optional(),
+  CPY_LOCAL_DEV_AUTH: z.enum(["true", "false"]).optional(),
 });

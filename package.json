@@ -26,6 +26,7 @@
     "postgres:smoke": "node ./scripts/postgres-smoke.mjs",
     "persistence:check": "pnpm --filter @controlpyme/persistence check",
     "persistence:migrate": "pnpm --filter @controlpyme/persistence migrate",
+    "persistence:seed:local": "pnpm --filter @controlpyme/persistence seed:local",
     "persistence:harness": "node ./scripts/persistence-harness.mjs",
     "build": "turbo run build",
     "security:secrets": "node ./scripts/secret-scan.mjs",
