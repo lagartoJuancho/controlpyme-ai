@@ -67,7 +67,7 @@ describe("Router", () => {
     await waitFor(() => {
       expect(screen.getByRole("heading", { name: /^Caja$/i })).toBeInTheDocument();
     });
-    expect(screen.getByText(/Dinero real/i)).toBeInTheDocument();
+    expect(screen.getByText(/Dinero en las cuentas de la empresa/i)).toBeInTheDocument();
   });
 
   it("renders the Forecast page", async () => {
@@ -151,7 +151,9 @@ describe("Router", () => {
     await waitFor(() => {
       expect(screen.getByRole("heading", { name: /^Configuración$/i })).toBeInTheDocument();
     });
-    expect(screen.getByText(/empresa, fiscal\/IVA, usuarios y acceso/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Clientes, vendedores y proveedores de la empresa/i),
+    ).toBeInTheDocument();
   });
 
   it("includes the Shell with navigation for all routes", async () => {

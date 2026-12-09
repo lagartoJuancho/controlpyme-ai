@@ -1,0 +1,265 @@
+/**
+ * Read models for the operating catalogs (customers, sellers, suppliers,
+ * accounts, balances and consolidated cash).
+ *
+ * Workspace id comes from the caller, which must already be the authorized
+ * ActorContext (INV-SEC-033). Each read runs in a read-only TenantDbContext.
+ * Balances are the same confirmed-movement sum as the cash commands.
+ */
+import pg from "pg";
+import { readConsolidatedCash } from "./collection.js";
+import { readSellerAssociation, type SellerAssociation } from "./master-data.js";
+import { withTenantDbContext } from "./tenant-db-context.js";
+
+export class CatalogReadError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "CatalogReadError";
+  }
+}
+
+export type CatalogParty = {
+  readonly partyId: string;
+  readonly displayName: string;
+  readonly taxId: string | null;
+  readonly status: "active" | "inactive";
+};
+
+export type CatalogSeller = CatalogParty & {
+  readonly userId: string | null;
+};
+
+export type CatalogAccount = {
+  readonly accountId: string;
+  readonly name: string;
+  readonly kind: "bank" | "cash" | "canje";
+  readonly currency: string;
+  readonly includedInCash: boolean;
+  readonly movesCash: boolean;
+  readonly status: "active" | "inactive";
+};
+
+export type CatalogBalance = {
+  readonly accountId: string;
+  readonly balanceMinor: string;
+};
+
+export type CatalogRead = {
+  listCustomers(workspaceId: string): Promise<CatalogParty[]>;
+  listSellers(workspaceId: string): Promise<CatalogSeller[]>;
+  listSuppliers(workspaceId: string): Promise<CatalogParty[]>;
+  listAccounts(workspaceId: string): Promise<CatalogAccount[]>;
+  listBalances(workspaceId: string): Promise<CatalogBalance[]>;
+  readConsolidatedCash(workspaceId: string): Promise<string>;
+  resolveSeller(workspaceId: string, userId: string): Promise<SellerAssociation>;
+  close(): Promise<void>;
+};
+
+type PartyRow = {
+  party_id: string;
+  display_name: string;
+  tax_id: string | null;
+  status: string;
+};
+
+type SellerRow = PartyRow & { user_id: string | null };
+
+type AccountRow = {
+  account_id: string;
+  name: string;
+  kind: string;
+  currency: string;
+  included_in_cash: boolean;
+  moves_cash: boolean;
+  status: string;
+};
+
+type BalanceRow = {
+  account_id: string;
+  balance_minor: string;
+};
+
+const PARTY_SQL = `SELECT party.id::text AS party_id, party.display_name, party.tax_id, party.status`;
+
+export async function listCustomers(pool: pg.Pool, workspaceId: string): Promise<CatalogParty[]> {
+  return readParties(
+    pool,
+    workspaceId,
+    `${PARTY_SQL}
+     FROM parties.customer AS role
+     JOIN parties.party AS party
+       ON party.workspace_id = role.workspace_id AND party.id = role.party_id
+     WHERE role.workspace_id = $1
+     ORDER BY party.display_name, party.id`,
+  );
+}
+
+export async function listSellers(pool: pg.Pool, workspaceId: string): Promise<CatalogSeller[]> {
+  return withTenantDbContext(
+    pool,
+    { tenantContext: { workspaceId }, readOnly: true },
+    async (client) => {
+      const result = await client.query<SellerRow>(
+        `${PARTY_SQL}, role.user_id::text AS user_id
+         FROM parties.seller AS role
+         JOIN parties.party AS party
+           ON party.workspace_id = role.workspace_id AND party.id = role.party_id
+         WHERE role.workspace_id = $1
+         ORDER BY party.display_name, party.id`,
+        [workspaceId],
+      );
+      return result.rows.map(sellerFrom);
+    },
+  );
+}
+
+export async function listSuppliers(pool: pg.Pool, workspaceId: string): Promise<CatalogParty[]> {
+  return readParties(
+    pool,
+    workspaceId,
+    `${PARTY_SQL}
+     FROM parties.supplier AS role
+     JOIN parties.party AS party
+       ON party.workspace_id = role.workspace_id AND party.id = role.party_id
+     WHERE role.workspace_id = $1
+     ORDER BY party.display_name, party.id`,
+  );
+}
+
+export async function listAccounts(pool: pg.Pool, workspaceId: string): Promise<CatalogAccount[]> {
+  return withTenantDbContext(
+    pool,
+    { tenantContext: { workspaceId }, readOnly: true },
+    async (client) => {
+      const result = await client.query<AccountRow>(
+        `SELECT id::text AS account_id, name, kind, currency, included_in_cash, moves_cash, status
+         FROM treasury.financial_account
+         WHERE workspace_id = $1
+         ORDER BY name, id`,
+        [workspaceId],
+      );
+      return result.rows.map(accountFrom);
+    },
+  );
+}
+
+export async function listBalances(pool: pg.Pool, workspaceId: string): Promise<CatalogBalance[]> {
+  return withTenantDbContext(
+    pool,
+    { tenantContext: { workspaceId }, readOnly: true },
+    async (client) => {
+      const result = await client.query<BalanceRow>(
+        `SELECT account.id::text AS account_id,
+                COALESCE(SUM(
+                  CASE
+                    WHEN movement.direction = 'in' THEN movement.amount_minor
+                    ELSE -movement.amount_minor
+                  END
+                ), 0)::text AS balance_minor
+         FROM treasury.financial_account AS account
+         LEFT JOIN (
+           SELECT workspace_id, financial_account_id, direction, amount_minor
+           FROM treasury.cash_movement
+           UNION ALL
+           SELECT workspace_id, financial_account_id, direction, amount_minor
+           FROM treasury.cash_position_movement
+         ) AS movement
+           ON movement.workspace_id = account.workspace_id
+          AND movement.financial_account_id = account.id
+         WHERE account.workspace_id = $1
+         GROUP BY account.id
+         ORDER BY account.id`,
+        [workspaceId],
+      );
+      return result.rows.map((row) => ({
+        accountId: row.account_id,
+        balanceMinor: minorFrom(row.balance_minor),
+      }));
+    },
+  );
+}
+
+export async function resolveSeller(
+  pool: pg.Pool,
+  workspaceId: string,
+  userId: string,
+): Promise<SellerAssociation> {
+  return withTenantDbContext(pool, { tenantContext: { workspaceId }, readOnly: true }, (client) =>
+    readSellerAssociation(client, workspaceId, userId),
+  );
+}
+
+export function openCatalogRead(connectionString: string): CatalogRead {
+  const pool = new pg.Pool({ connectionString });
+  return {
+    listCustomers: (workspaceId) => listCustomers(pool, workspaceId),
+    listSellers: (workspaceId) => listSellers(pool, workspaceId),
+    listSuppliers: (workspaceId) => listSuppliers(pool, workspaceId),
+    listAccounts: (workspaceId) => listAccounts(pool, workspaceId),
+    listBalances: (workspaceId) => listBalances(pool, workspaceId),
+    readConsolidatedCash: (workspaceId) => readConsolidatedCash(pool, workspaceId),
+    resolveSeller: (workspaceId, userId) => resolveSeller(pool, workspaceId, userId),
+    close: () => pool.end(),
+  };
+}
+
+async function readParties(
+  pool: pg.Pool,
+  workspaceId: string,
+  sql: string,
+): Promise<CatalogParty[]> {
+  return withTenantDbContext(
+    pool,
+    { tenantContext: { workspaceId }, readOnly: true },
+    async (client) => {
+      const result = await client.query<PartyRow>(sql, [workspaceId]);
+      return result.rows.map(partyFrom);
+    },
+  );
+}
+
+function partyFrom(row: PartyRow): CatalogParty {
+  return {
+    partyId: row.party_id,
+    displayName: row.display_name,
+    taxId: row.tax_id,
+    status: statusFrom(row.status),
+  };
+}
+
+function sellerFrom(row: SellerRow): CatalogSeller {
+  return { ...partyFrom(row), userId: row.user_id };
+}
+
+function accountFrom(row: AccountRow): CatalogAccount {
+  if (row.kind !== "bank" && row.kind !== "cash" && row.kind !== "canje") {
+    throw new CatalogReadError("financial account kind is not readable");
+  }
+  const currency = row.currency.trim();
+  if (!/^[A-Z]{3}$/.test(currency)) {
+    throw new CatalogReadError("financial account currency is not readable");
+  }
+  return {
+    accountId: row.account_id,
+    name: row.name,
+    kind: row.kind,
+    currency,
+    includedInCash: row.included_in_cash,
+    movesCash: row.moves_cash,
+    status: statusFrom(row.status),
+  };
+}
+
+function statusFrom(status: string): "active" | "inactive" {
+  if (status === "active" || status === "inactive") {
+    return status;
+  }
+  throw new CatalogReadError("catalog status is not readable");
+}
+
+function minorFrom(value: string): string {
+  if (!/^-?\d+$/.test(value)) {
+    throw new CatalogReadError("balance is not readable");
+  }
+  return value;
+}

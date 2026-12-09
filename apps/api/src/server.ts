@@ -9,6 +9,7 @@ import {
 } from "@controlpyme/observability";
 import {
   AppModule,
+  resolveCatalog,
   resolvePreTenant,
   resolveWorkosClient,
   type ApiAppOptions,
@@ -33,9 +34,16 @@ export async function createApiApp(
 ): Promise<NestFastifyApplication> {
   const workosClient = await resolveWorkosClient(config, options);
   const preTenant = await resolvePreTenant(config, options);
+  const catalog = await resolveCatalog(config, options);
+  const ownsCatalog = options?.catalog === undefined;
   try {
     const app = await NestFactory.create<NestFastifyApplication>(
-      AppModule.register(config, observability, { ...options, workosClient, preTenant }),
+      AppModule.register(config, observability, {
+        ...options,
+        workosClient,
+        preTenant,
+        catalog,
+      }),
       new FastifyAdapter({ logger: false }),
       { abortOnError: false, logger: false },
     );
@@ -45,10 +53,16 @@ export async function createApiApp(
       .getInstance()
       .addHook("onClose", async () => {
         await preTenant.close();
+        if (ownsCatalog) {
+          await catalog.close();
+        }
       });
     return app;
   } catch (error) {
     await preTenant.close();
+    if (ownsCatalog) {
+      await catalog.close();
+    }
     throw error;
   }
 }

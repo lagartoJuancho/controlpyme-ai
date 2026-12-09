@@ -1,0 +1,87 @@
+.catalog-page {
+  max-width: 960px;
+  padding: 2rem 2.5rem 3rem;
+}
+
+.catalog-page h1 {
+  margin: 0 0 0.35rem;
+  font-size: 1.75rem;
+  letter-spacing: -0.02em;
+}
+
+.catalog-lead {
+  margin: 0 0 1.5rem;
+  color: #4a4a4a;
+}
+
+.catalog-note {
+  margin: 1.5rem 0 0;
+  color: #6b6b6b;
+  font-size: 0.875rem;
+}
+
+.cash-total {
+  margin: 0 0 1.75rem;
+  padding: 1.25rem 1.5rem;
+  background: #fff;
+  border: 1px solid #d4d2cc;
+}
+
+.cash-total-label {
+  margin: 0;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #6b6b6b;
+}
+
+.cash-total-value {
+  margin: 0.35rem 0 0;
+  font-size: 2rem;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.03em;
+}
+
+.catalog-section {
+  margin: 0 0 1.75rem;
+}
+
+.catalog-section h2 {
+  margin: 0 0 0.75rem;
+  font-size: 1.125rem;
+}
+
+.catalog-table {
+  width: 100%;
+  border-collapse: collapse;
+  background: #fff;
+  font-variant-numeric: tabular-nums;
+}
+
+.catalog-table th,
+.catalog-table td {
+  padding: 0.65rem 0.85rem;
+  border-bottom: 1px solid #d4d2cc;
+  text-align: left;
+}
+
+.catalog-table th {
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #6b6b6b;
+}
+
+.catalog-amount {
+  text-align: right;
+}
+
+.catalog-message {
+  margin: 0;
+  padding: 0.85rem 1rem;
+  background: #fff;
+  border: 1px solid #d4d2cc;
+  color: #4a4a4a;
+}

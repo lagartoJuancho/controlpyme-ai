@@ -123,6 +123,21 @@ export {
   type PlatformSchemaName,
 } from "./schema/index.js";
 export {
+  CatalogReadError,
+  listAccounts,
+  listBalances,
+  listCustomers,
+  listSellers,
+  listSuppliers,
+  openCatalogRead,
+  resolveSeller,
+  type CatalogAccount,
+  type CatalogBalance,
+  type CatalogParty,
+  type CatalogRead,
+  type CatalogSeller,
+} from "./catalog.js";
+export {
   CollectionError,
   readAccountBalance,
   readConsolidatedCash,
