@@ -304,10 +304,15 @@ export {
 export {
   applyLocalDevPilot,
   assertLocalSeedEnvironment,
+  clearLocalRuntimePassword,
+  deleteLocalDevPilot,
   localDevPilot,
   localDevPilotSteps,
+  LOCAL_DEV_RUNTIME_PASSWORD_APPLY_SQL,
+  LOCAL_DEV_RUNTIME_PASSWORD_CLEAR_SQL,
   LOCAL_DEV_RUNTIME_PASSWORD_SQL,
   prepareRuntimeRoleSql,
+  seedLocalDatabase,
 } from "./local-dev-pilot.js";
 export {
   applyMigrationsUpToTag,

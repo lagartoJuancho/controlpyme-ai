@@ -342,6 +342,25 @@ try {
       "src/treasury-position.integration.test.ts",
       "src/dashboard.integration.test.ts",
       "src/catalog.integration.test.ts",
+      "src/local-dev-pilot.integration.test.ts",
+    ],
+    {
+      env: {
+        ...pgEnv,
+        PERSISTENCE_INTEGRATION: "1",
+      },
+    },
+  );
+
+  run(
+    "pnpm",
+    [
+      "--filter",
+      "@controlpyme/api",
+      "exec",
+      "vitest",
+      "run",
+      "src/local-dev-auth.integration.test.ts",
     ],
     {
       env: {

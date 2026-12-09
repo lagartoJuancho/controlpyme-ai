@@ -1960,6 +1960,8 @@ requirements:
         ref: apps/api/src/local-env.test.ts
       - type: unit-test
         ref: tests/config/runtime-config.test.ts
+      - type: postgresql-integration
+        ref: apps/api/src/local-dev-auth.integration.test.ts
     status: IMPLEMENTED_UNVERIFIED
     notes: >
       WorkOS AuthKit boundary (ProductionWorkOSClient, @workos-inc/node) plus external-to-internal
@@ -1970,7 +1972,9 @@ requirements:
       fails closed, except APP_ENV=local with CPY_LOCAL_DEV_AUTH=true. That flag is rejected in
       test, staging and production. It signs in a seeded user through the same session, cookie,
       CSRF and RLS path. It does not enable FakeWorkOSClient and it does not skip authorization.
-      Tests use doubles; live WorkOS credentials and security review remain open.
+      The local path is proven by starting the tsx API against PostgreSQL 18 and following the
+      session cookie to /auth/me and /dashboard for admin and seller, including through a
+      forwarding proxy. Live WorkOS credentials and security review remain open.
       ControlPyme authorizes from PostgreSQL.
 
   - id: D-ARCH-250
@@ -1989,11 +1993,15 @@ requirements:
         ref: apps/api/src/session.guard.ts
       - type: unit-test
         ref: apps/api/src/auth.controller.test.ts
+      - type: postgresql-integration
+        ref: apps/api/src/local-dev-auth.integration.test.ts
     status: IMPLEMENTED_UNVERIFIED
     notes: >
       HttpOnly cookie session (cpy_session). Secure is set for staging and production. No bearer
       token in localStorage. The session token is opaque. SessionGuard validates the cookie on
-      authenticated requests and does not return database errors. Logout revokes the server-side
+      authenticated requests and does not return database errors. SessionGuard, CapabilityGuard
+      and RoleGuard inject their constructor dependencies with an explicit token because the tsx
+      runtime used by the API does not emit design:paramtypes. Logout revokes the server-side
       session before clearing the cookie. Identity resolution snapshots authorization_version from
       Membership. Callback and guard responses stay generic.
 
@@ -2423,6 +2431,8 @@ requirements:
       - type: unit-test
         ref: packages/persistence/src/local-dev-pilot.test.ts
       - type: postgresql-integration
+        ref: packages/persistence/src/local-dev-pilot.integration.test.ts
+      - type: postgresql-integration
         ref: scripts/persistence-harness.mjs
       - type: architecture-test
         ref: tests/architecture/tenant-db-access.test.ts
@@ -2440,9 +2450,12 @@ requirements:
       persistence/migration/test internals. The role is created with PASSWORD NULL. Outside
       tests the pool user is controlpyme_runtime and the password is the SecretReference
       POSTGRES_PASSWORD_SECRET_REF from @controlpyme/config (D-ARCH-264, D-ARCH-358). Resolving
-      that reference is production provisioning and is out of scope for #67. A local seed,
+      that reference is production provisioning and is out of scope for #67.       A local seed,
       refused unless APP_ENV=local, may set the role password from the developer's uncommitted
-      secret after the script runs. The script itself still embeds no password. Until a
+      secret after the script runs. ALTER ROLE does not accept a bind parameter, so the seed
+      passes the password to set_config and applies it with format(%L). The statement text never
+      contains the password. The PostgreSQL 18 integration test logs in as controlpyme_runtime
+      and then restores PASSWORD NULL. The script itself still embeds no password. Until a
       production adapter exists, password authentication for the role fails closed outside that
       local seed. Harness checks prove the password
       hash stays null and TCP password login is rejected. RLS policies are #68 (D-ARCH-248).

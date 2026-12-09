@@ -5,6 +5,7 @@
  */
 
 import {
+  Inject,
   Injectable,
   type CanActivate,
   type ExecutionContext,
@@ -34,7 +35,8 @@ export interface AuthenticatedRequest extends FastifyRequest {
  */
 @Injectable()
 export class SessionGuard implements CanActivate {
-  constructor(private readonly sessionService: SessionService) {}
+  // Explicit token: tsx does not emit design:paramtypes, so a bare type is not injected.
+  constructor(@Inject(SessionService) private readonly sessionService: SessionService) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<FastifyRequest>();
