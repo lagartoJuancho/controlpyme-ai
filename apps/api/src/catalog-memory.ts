@@ -10,6 +10,12 @@ export function createEmptyCatalog(): CatalogRead {
     listBalances: async () => [],
     readConsolidatedCash: async () => "0",
     resolveSeller: async () => ({ outcome: "absent" }),
+    registerParty: async () => {
+      throw new Error("catalog writes are unavailable");
+    },
+    openFinancialAccount: async () => {
+      throw new Error("catalog writes are unavailable");
+    },
     close: async () => {},
   };
 }

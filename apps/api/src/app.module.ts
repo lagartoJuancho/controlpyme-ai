@@ -27,6 +27,7 @@ import { createEmptyCatalog } from "./catalog-memory.js";
 import { CatalogSellerGateway } from "./catalog-seller.js";
 import { CATALOG, CatalogController } from "./catalog.controller.js";
 import { HealthController } from "./health.controller.js";
+import { CsrfGuard } from "./csrf.guard.js";
 import { RoleGuard } from "./role.guard.js";
 import { SessionGuard } from "./session.guard.js";
 import { OBSERVABILITY_RUNTIME, RUNTIME_CONFIG } from "./tokens.js";
@@ -192,6 +193,7 @@ export class AppModule {
         RequestWorkspaceGuard,
         CapabilityGuard,
         RoleGuard,
+        CsrfGuard,
       ],
     };
   }
