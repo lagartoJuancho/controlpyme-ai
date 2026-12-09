@@ -2,8 +2,11 @@ services:
   postgres:
     image: postgres:18.1-alpine
     container_name: controlpyme-postgres
+    # Host port is configurable so a local Postgres (for example Homebrew on 5432)
+    # can keep that port. The container still listens on 5432.
+    # Compose reads CPY_PG_PORT from the shell or from a gitignored .env file.
     ports:
-      - "5432:5432"
+      - "${CPY_PG_PORT:-5432}:5432"
     environment:
       POSTGRES_DB: controlpyme
       POSTGRES_USER: controlpyme

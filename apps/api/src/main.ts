@@ -1,6 +1,14 @@
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { readEnvFile, resolveStartupEnv } from "./local-env.js";
 import { startApi } from "./server.js";
 
-const runtime = await startApi(process.env);
+const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "../../..");
+const startup = resolveStartupEnv(process.env, readEnvFile(join(repoRoot, ".env.local")));
+const runtime = await startApi(
+  startup.configEnv,
+  startup.resolveSecret === undefined ? undefined : { resolveSecret: startup.resolveSecret },
+);
 
 const shutdown = async () => {
   await runtime.shutdown();

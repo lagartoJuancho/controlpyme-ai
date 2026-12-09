@@ -48,6 +48,16 @@ export class ApiConfigurationError extends Error {
 
 export type SecretResolver = (secret: SecretReference) => Promise<string>;
 
+function localDevWorkosClient(): IWorkOSClient {
+  const refused = (): never => {
+    throw new WorkOSConfigurationError("WorkOS is disabled while CPY_LOCAL_DEV_AUTH=true");
+  };
+  return {
+    getAuthorizationUrl: refused,
+    verifyAuthCode: async () => refused(),
+  };
+}
+
 export type ApiAppOptions = {
   resolveSecret?: SecretResolver;
   preTenant?: PreTenantHandle;
@@ -83,6 +93,14 @@ export async function resolveWorkosClient(
 ): Promise<IWorkOSClient> {
   if (options.workosClient) {
     return options.workosClient;
+  }
+  if (config.localDevAuth) {
+    if (config.environment !== "local") {
+      throw new WorkOSConfigurationError(
+        "CPY_LOCAL_DEV_AUTH=true is refused outside APP_ENV=local",
+      );
+    }
+    return localDevWorkosClient();
   }
   if (!config.workos) {
     if (config.environment === "test") {

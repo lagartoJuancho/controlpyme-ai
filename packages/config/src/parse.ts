@@ -22,6 +22,17 @@ const REJECTED_SECRET_VALUE_KEYS = [
   "WHATSAPP_ACCESS_TOKEN",
 ] as const;
 
+function localDevAuthFromInput(
+  input: { APP_ENV?: string; CPY_LOCAL_DEV_AUTH?: string },
+  issues: string[],
+): boolean {
+  if (input.CPY_LOCAL_DEV_AUTH === "true" && input.APP_ENV !== "local") {
+    issues.push("CPY_LOCAL_DEV_AUTH=true is refused outside APP_ENV=local");
+    return false;
+  }
+  return input.APP_ENV === "local" && input.CPY_LOCAL_DEV_AUTH === "true";
+}
+
 function collectRejectedSecretValues(source: EnvSource): string[] {
   return REJECTED_SECRET_VALUE_KEYS.filter((key) => {
     const value = source[key];
@@ -162,6 +173,7 @@ export function parseRuntimeConfig(source: EnvSource): RuntimeConfig {
 
   const postgres = parsed.success ? postgresFromInput(parsed.data, issues) : undefined;
   const workos = parsed.success ? workosFromInput(parsed.data, issues) : undefined;
+  const localDevAuth = parsed.success ? localDevAuthFromInput(parsed.data, issues) : false;
   const http = parsed.success
     ? httpFromInput(parsed.data, issues)
     : { host: "127.0.0.1", port: 3001 };
@@ -191,7 +203,67 @@ export function parseRuntimeConfig(source: EnvSource): RuntimeConfig {
     http,
     ...(postgres === undefined ? {} : { postgres }),
     ...(workos === undefined ? {} : { workos }),
+    localDevAuth,
     financial: financialRuntimeConfig,
+  };
+}
+
+/**
+ * Drops raw secret values before parseRuntimeConfig. Only legal for APP_ENV=local.
+ * Staging and production must keep failing closed when those keys are present.
+ */
+export function configEnvWithoutSecretValues(source: EnvSource): EnvSource {
+  if (source.APP_ENV !== "local") {
+    throw new Error("refusing to strip secret values outside APP_ENV=local");
+  }
+  const next: Record<string, string | undefined> = { ...source };
+  for (const key of REJECTED_SECRET_VALUE_KEYS) {
+    delete next[key];
+  }
+  return next;
+}
+
+function localSecretEnvKey(id: string): string {
+  return `CPY_LOCAL_SECRET_${id.replaceAll("/", "__")}`;
+}
+
+function localSecretValue(source: EnvSource, id: string): string | undefined {
+  const named = source[localSecretEnvKey(id)]?.trim();
+  if (named) {
+    return named;
+  }
+  if (id === source.POSTGRES_PASSWORD_SECRET_REF?.trim()) {
+    const password = source.POSTGRES_PASSWORD?.trim();
+    if (password) {
+      return password;
+    }
+  }
+  if (id === source.WORKOS_API_KEY_SECRET_REF?.trim()) {
+    const apiKey = source.WORKOS_API_KEY?.trim();
+    if (apiKey) {
+      return apiKey;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Resolves a SecretReference from local env or `.env.local` literals.
+ * Refuses to run unless APP_ENV=local, even if a caller wires it into another environment.
+ * The error text never includes the secret value.
+ */
+export function createLocalSecretResolver(
+  source: EnvSource,
+): (secret: import("./secret-reference.js").SecretReference) => Promise<string> {
+  return async (secret) => {
+    if (source.APP_ENV !== "local") {
+      throw new Error("local secret resolver is refused outside APP_ENV=local");
+    }
+    const value = localSecretValue(source, secret.id);
+    if (value === undefined) {
+      throw new Error("local secret is unset");
+    }
+    return value;
   };
 }
 

@@ -45,6 +45,11 @@ export type RuntimeConfig = {
   readonly http: HttpRuntimeConfig;
   readonly postgres?: PostgresRuntimeConfig;
   readonly workos?: WorkOSRuntimeConfig;
+  /**
+   * Browser login as a seeded local user. True only when APP_ENV=local and
+   * CPY_LOCAL_DEV_AUTH=true. Any other environment rejects that flag.
+   */
+  readonly localDevAuth: boolean;
   readonly financial: import("./financial-config.js").FinancialRuntimeConfig;
 };
 

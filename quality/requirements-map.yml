@@ -1956,6 +1956,10 @@ requirements:
         ref: packages/access/src/identity-resolution.integration.test.ts
       - type: unit-test
         ref: apps/api/src/auth.controller.test.ts
+      - type: unit-test
+        ref: apps/api/src/local-env.test.ts
+      - type: unit-test
+        ref: tests/config/runtime-config.test.ts
     status: IMPLEMENTED_UNVERIFIED
     notes: >
       WorkOS AuthKit boundary (ProductionWorkOSClient, @workos-inc/node) plus external-to-internal
@@ -1963,7 +1967,10 @@ requirements:
       state and PKCE S256; the callback rejects a mismatched state. Provider access tokens are not
       persisted; external_session_id is the sid or null. FakeWorkOSClient is available only when
       APP_ENV=test. Outside test, missing WorkOS config or an unresolved API-key SecretReference
-      fails closed. Tests use doubles; live WorkOS credentials and security review remain open.
+      fails closed, except APP_ENV=local with CPY_LOCAL_DEV_AUTH=true. That flag is rejected in
+      test, staging and production. It signs in a seeded user through the same session, cookie,
+      CSRF and RLS path. It does not enable FakeWorkOSClient and it does not skip authorization.
+      Tests use doubles; live WorkOS credentials and security review remain open.
       ControlPyme authorizes from PostgreSQL.
 
   - id: D-ARCH-250
@@ -2413,6 +2420,8 @@ requirements:
         ref: packages/persistence/README.md
       - type: runtime-role-setup
         ref: packages/persistence/runtime-role-setup.sql
+      - type: unit-test
+        ref: packages/persistence/src/local-dev-pilot.test.ts
       - type: postgresql-integration
         ref: scripts/persistence-harness.mjs
       - type: architecture-test
@@ -2431,8 +2440,11 @@ requirements:
       persistence/migration/test internals. The role is created with PASSWORD NULL. Outside
       tests the pool user is controlpyme_runtime and the password is the SecretReference
       POSTGRES_PASSWORD_SECRET_REF from @controlpyme/config (D-ARCH-264, D-ARCH-358). Resolving
-      that reference is production provisioning and is out of scope for #67; until then
-      password authentication for the role fails closed. Harness checks prove the password
+      that reference is production provisioning and is out of scope for #67. A local seed,
+      refused unless APP_ENV=local, may set the role password from the developer's uncommitted
+      secret after the script runs. The script itself still embeds no password. Until a
+      production adapter exists, password authentication for the role fails closed outside that
+      local seed. Harness checks prove the password
       hash stays null and TCP password login is rejected. RLS policies are #68 (D-ARCH-248).
       ActorContext (#66) is implemented. Membership Commands are #86. Reads before a workspace
       exists use the pre-tenant primitive in packages/persistence/src/pre-tenant-access.ts (#65).
