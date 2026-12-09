@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatArsMinor } from "./format-ars.js";
+import { formatArsMinor, formatUsdMinor } from "./format-ars.js";
 
 describe("formatArsMinor", () => {
   it("groups thousands and keeps two decimals", () => {
@@ -13,5 +13,7 @@ describe("formatArsMinor", () => {
   it("does not invent a number from an unreadable amount", () => {
     expect(formatArsMinor("10.5")).toBe("Importe ilegible");
     expect(formatArsMinor("")).toBe("Importe ilegible");
+    expect(formatUsdMinor("1000")).toBe("US$ 10,00");
+    expect(formatUsdMinor("0")).toBe("US$ 0,00");
   });
 });

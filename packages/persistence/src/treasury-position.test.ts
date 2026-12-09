@@ -42,6 +42,10 @@ const migration = readFileSync(
   new URL("../migrations/0012_partner_treasury.sql", import.meta.url),
   "utf8",
 );
+const quoteMigration = readFileSync(
+  new URL("../migrations/0015_withdrawal_blue_quote.sql", import.meta.url),
+  "utf8",
+);
 const pool = {} as pg.Pool;
 const workspaceId = "00000000-0000-4000-8000-000000000001";
 const actorId = "00000000-0000-4000-8000-000000000002";
@@ -157,6 +161,11 @@ describe("treasury position migration", () => {
     expect(migration).toContain("account_transfer_distinct_accounts");
     expect(migration).not.toContain("DROP TABLE");
     expect(migration).not.toContain("DROP CONSTRAINT");
+    expect(quoteMigration).toContain('ADD COLUMN "blue_rate_ars_per_usd" numeric');
+    expect(quoteMigration).toContain('ADD COLUMN "usd_amount_minor" bigint');
+    expect(quoteMigration).toContain("partner_withdrawal_blue_quote");
+    expect(quoteMigration).not.toContain("DROP");
+    expect(quoteMigration).not.toContain("NOT NULL");
   });
 });
 
@@ -241,6 +250,43 @@ describe("treasury position commands", () => {
     expect(membershipRoles()).toEqual(["ADMIN", "OPERATOR"]);
   });
 
+  it("stores the blue-dollar snapshot and keeps an omitted quote empty", async () => {
+    harness.client = null;
+    await expect(
+      recordPartnerWithdrawal(pool, withdrawal({ blueRateArsPerUsd: "0" })),
+    ).rejects.toBeInstanceOf(CommandInputError);
+    expect(harness.client).toBeNull();
+
+    scripted([
+      { match: "INSERT INTO system.idempotency_record" },
+      { match: "access.membership" },
+      { match: "parties.partner", rowCount: 1, rows: [{}] },
+      cash,
+      { match: "INSERT INTO treasury.partner_withdrawal" },
+      { match: "INSERT INTO treasury.cash_position_movement" },
+      ...tail,
+    ]);
+    const created = await recordPartnerWithdrawal(
+      pool,
+      withdrawal({ amountMinor: "1450000", blueRateArsPerUsd: "1450.50" }),
+    );
+    expect(created.result).toMatchObject({
+      amountMinor: "1450000",
+      blueRateArsPerUsd: "1450.50",
+      usdAmountMinor: "1000",
+      expenseGenerated: false,
+      cashMoved: true,
+    });
+    const insert = harness.queries.find((query) =>
+      query.text.includes("INSERT INTO treasury.partner_withdrawal"),
+    );
+    expect(insert?.values?.slice(-2)).toEqual(["1450.50", "1000"]);
+    const movement = harness.queries.find((query) =>
+      query.text.includes("INSERT INTO treasury.cash_position_movement"),
+    );
+    expect(movement?.values?.[5]).toBe("1450000");
+  });
+
   it("writes both transfer legs when the accounts are included alike", async () => {
     scripted([
       { match: "INSERT INTO system.idempotency_record" },
@@ -311,6 +357,8 @@ describe("treasury position commands", () => {
             currency: "ARS",
             withdrawal_date: "2026-12-09",
             reference: null,
+            blue_rate_ars_per_usd: null,
+            usd_amount_minor: null,
           },
         ],
       },
@@ -321,6 +369,8 @@ describe("treasury position commands", () => {
       expenseGenerated: false,
       payableCreated: false,
       reference: null,
+      blueRateArsPerUsd: null,
+      usdAmountMinor: null,
     });
 
     scripted([

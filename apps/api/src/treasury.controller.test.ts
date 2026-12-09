@@ -173,6 +173,8 @@ describe("treasury HTTP", () => {
             result: {
               ...input,
               reference: input.reference ?? null,
+              blueRateArsPerUsd: input.blueRateArsPerUsd ?? null,
+              usdAmountMinor: input.blueRateArsPerUsd === undefined ? null : "1000",
               cashMovementId: MOVEMENT,
               cashMoved: true as const,
               expenseGenerated: false as const,
@@ -234,6 +236,25 @@ describe("treasury HTTP", () => {
     });
     expect(same.statusCode).toBe(400);
     expect(same.json()).toEqual({ error: "Revisá los datos." });
+
+    const quoted = await admin.http.inject({
+      method: "POST",
+      url: "/treasury/withdrawals",
+      headers: { ...writeHeaders(admin), "idempotency-key": "take-usd" },
+      payload: { ...withdrawalBody(), amountMinor: "1450000", blueRateArsPerUsd: "1450" },
+    });
+    expect(quoted.statusCode).toBe(200);
+    expect(quoted.json()).toMatchObject({
+      withdrawal: { blueRateArsPerUsd: "1450", usdAmountMinor: "1000", amountMinor: "1450000" },
+    });
+    const rejected = await admin.http.inject({
+      method: "POST",
+      url: "/treasury/withdrawals",
+      headers: { ...writeHeaders(admin), "idempotency-key": "take-bad-rate" },
+      payload: { ...withdrawalBody(), blueRateArsPerUsd: "0" },
+    });
+    expect(rejected.statusCode).toBe(400);
+    expect(rejected.json()).toEqual({ error: "Revisá los datos." });
   });
 
   it("hides a duplicate opening and an unexpected failure", async () => {

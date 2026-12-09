@@ -23,6 +23,8 @@ describe("Dashboard", () => {
       />,
     );
     expect(await screen.findByText("$ 3.000,00")).toBeInTheDocument();
+    expect(screen.getByText(/US\$ 20,00/)).toBeInTheDocument();
+    expect(screen.getByText(/1 sin cotización/)).toBeInTheDocument();
     expect(screen.getByText("IVA estimado")).toBeInTheDocument();
     expect(
       screen.getByText(
@@ -106,6 +108,8 @@ function workspace(from: string, to: string): OperationalDashboard {
       netAmountMinor: empty ? "0" : "60900",
     },
     partnerWithdrawalsAmountMinor: empty ? "0" : "20000",
+    partnerWithdrawalsUsdAmountMinor: empty ? "0" : "2000",
+    partnerWithdrawalsMissingQuoteCount: empty ? 0 : 1,
     pendingReviewCount: 1,
     pendingProposalCount: 2,
   };

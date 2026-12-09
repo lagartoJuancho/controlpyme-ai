@@ -187,6 +187,8 @@ function workspace(from: string, to: string): OperationalDashboard {
       netAmountMinor: "60900",
     },
     partnerWithdrawalsAmountMinor: "20000",
+    partnerWithdrawalsUsdAmountMinor: "20",
+    partnerWithdrawalsMissingQuoteCount: 1,
     pendingReviewCount: 1,
     pendingProposalCount: 1,
   };

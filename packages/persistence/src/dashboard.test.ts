@@ -80,6 +80,8 @@ describe("operational dashboard", () => {
         netAmountMinor: "60900",
       },
       partnerWithdrawalsAmountMinor: "20000",
+      partnerWithdrawalsUsdAmountMinor: "20",
+      partnerWithdrawalsMissingQuoteCount: 1,
       pendingReviewCount: 1,
       pendingProposalCount: 1,
     });
@@ -233,6 +235,8 @@ function workspaceRow(): Record<string, string | null> {
     payable_open: "15100",
     vat_credit: "2100",
     withdrawals: "20000",
+    withdrawals_usd: "20",
+    withdrawals_missing_quote: "1",
     pending_review: "1",
     pending_proposals: "1",
   };
@@ -250,6 +254,8 @@ function sellerRow(): Record<string, string | null> {
     payable_open: null,
     vat_credit: null,
     withdrawals: null,
+    withdrawals_usd: null,
+    withdrawals_missing_quote: null,
     pending_review: null,
     pending_proposals: null,
   };

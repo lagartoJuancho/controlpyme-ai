@@ -345,6 +345,48 @@ describe.runIf(runIntegration)("operational dashboard (PostgreSQL 18)", () => {
 
   afterAll(async () => {
     if (pool !== undefined) {
+      const ids = [workspaceA, workspaceB];
+      for (const table of [
+        "documents.review_item",
+        "documents.document_sale_link",
+        "documents.document_expense_link",
+        "documents.document_collection_link",
+        "documents.document_payment_link",
+        "documents.document",
+        "documents.stored_blob",
+        "reconciliation.payment_expense_allocation",
+        "reconciliation.collection_sale_allocation",
+        "treasury.cash_movement",
+        "treasury.cash_position_movement",
+        "treasury.payment",
+        "treasury.collection",
+        "treasury.partner_withdrawal",
+        "treasury.account_transfer",
+        "treasury.opening_balance",
+        "expenses.payable",
+        "expenses.expense",
+        "sales.sale_proposal_version",
+        "sales.sale_proposal",
+        "sales.receivable",
+        "sales.sale",
+        "parties.supplier",
+        "parties.seller",
+        "parties.customer",
+        "parties.partner",
+        "parties.party",
+        "treasury.financial_account",
+        "organization.company",
+        "system.outbox_message",
+        "system.idempotency_record",
+        "audit.command_audit_event",
+      ]) {
+        await pool.query(`DELETE FROM ${table} WHERE workspace_id = ANY($1::uuid[])`, [ids]);
+      }
+      await pool.query(`DELETE FROM access.membership WHERE workspace_id = ANY($1::uuid[])`, [ids]);
+      await pool.query(`DELETE FROM access."user" WHERE id = ANY($1::uuid[])`, [
+        [sellerUser, otherSellerUser, adminUser],
+      ]);
+      await pool.query(`DELETE FROM access.workspace WHERE id = ANY($1::uuid[])`, [ids]);
       await pool.end();
     }
     if (storageDir !== "") {
@@ -380,6 +422,8 @@ describe.runIf(runIntegration)("operational dashboard (PostgreSQL 18)", () => {
         netAmountMinor: "60900",
       },
       partnerWithdrawalsAmountMinor: "20000",
+      partnerWithdrawalsUsdAmountMinor: "0",
+      partnerWithdrawalsMissingQuoteCount: 1,
       pendingReviewCount: 1,
       pendingProposalCount: 1,
     });
@@ -416,6 +460,8 @@ describe.runIf(runIntegration)("operational dashboard (PostgreSQL 18)", () => {
       cashIncludedAmountMinor: "140000",
       estimatedVat: { debitAmountMinor: "0", creditAmountMinor: "0", netAmountMinor: "0" },
       partnerWithdrawalsAmountMinor: "0",
+      partnerWithdrawalsUsdAmountMinor: "0",
+      partnerWithdrawalsMissingQuoteCount: 0,
       pendingReviewCount: 1,
       pendingProposalCount: 1,
     });
@@ -473,6 +519,8 @@ describe.runIf(runIntegration)("operational dashboard (PostgreSQL 18)", () => {
       cashAccounts: [],
       cashIncludedAmountMinor: "0",
       partnerWithdrawalsAmountMinor: "0",
+      partnerWithdrawalsUsdAmountMinor: "0",
+      partnerWithdrawalsMissingQuoteCount: 0,
       pendingReviewCount: 0,
       pendingProposalCount: 0,
     });

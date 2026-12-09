@@ -15,3 +15,12 @@ export function formatArsMinor(minor: string): string {
   const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ".");
   return `${negative ? "-" : ""}$ ${grouped},${cents}`;
 }
+
+/** Formats integer USD cents. 1000 minor is US$ 10,00. */
+export function formatUsdMinor(minor: string): string {
+  const pesos = formatArsMinor(minor);
+  if (pesos === "Importe ilegible") {
+    return pesos;
+  }
+  return pesos.replace("$", "US$");
+}

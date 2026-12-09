@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { loadMessage } from "../catalog/messages.js";
-import { formatArsMinor } from "../money/format-ars.js";
+import { formatArsMinor, formatUsdMinor } from "../money/format-ars.js";
 import "../catalog/catalog.css";
 import { loadDashboard, type OperationalDashboard } from "./load.js";
 import { argentinaToday, formatDay, monthStart } from "./range.js";
@@ -129,12 +129,19 @@ function Figures({ dashboard }: { dashboard: OperationalDashboard }) {
             amount={dashboard.payableOpenAmountMinor}
           />
         ) : null}
-        {dashboard.partnerWithdrawalsAmountMinor !== undefined ? (
+        {dashboard.partnerWithdrawalsAmountMinor !== undefined &&
+        dashboard.partnerWithdrawalsUsdAmountMinor !== undefined &&
+        dashboard.partnerWithdrawalsMissingQuoteCount !== undefined ? (
           <Card
             title="Retiros de socios"
-            note="Del período."
+            note="Del período, en pesos."
             amount={dashboard.partnerWithdrawalsAmountMinor}
-          />
+          >
+            <p>
+              {formatUsdMinor(dashboard.partnerWithdrawalsUsdAmountMinor)}.{" "}
+              {dashboard.partnerWithdrawalsMissingQuoteCount} sin cotización.
+            </p>
+          </Card>
         ) : null}
         {dashboard.pendingReviewCount !== undefined ? (
           <Card title="Cola de revisión" note="Ahora, sin filtrar por el rango.">

@@ -7,7 +7,8 @@
  * cash date is on or before the cutoff. Cash reuses the confirmed-movement
  * union of treasury.cash_movement and treasury.cash_position_movement, so
  * opening balances, withdrawals and transfers are included. The included total
- * sums only accounts marked included_in_cash.
+ * sums only accounts marked included_in_cash. Withdrawal USD sums the stored
+ * snapshots and counts withdrawals that have no quote.
  *
  * Sales are confirmed and still uninvoiced. Their VAT is the estimated debit
  * because no issued invoice exists (D-FIN-005). The credit is the VAT of
@@ -70,6 +71,8 @@ export type OperationalDashboard = {
     readonly netAmountMinor: string;
   };
   readonly partnerWithdrawalsAmountMinor?: string;
+  readonly partnerWithdrawalsUsdAmountMinor?: string;
+  readonly partnerWithdrawalsMissingQuoteCount?: number;
   readonly pendingReviewCount?: number;
   readonly pendingProposalCount?: number;
 };
@@ -85,6 +88,8 @@ type ScalarRow = {
   payable_open: string | null;
   vat_credit: string | null;
   withdrawals: string | null;
+  withdrawals_usd: string | null;
+  withdrawals_missing_quote: string | null;
   pending_review: string | null;
   pending_proposals: string | null;
 };
@@ -212,6 +217,18 @@ const SCALAR_SQL = `SELECT
       AND withdrawal_date >= $2::date AND withdrawal_date <= $3::date
   ) ELSE NULL END AS withdrawals,
   CASE WHEN $4::uuid IS NULL THEN (
+    SELECT COALESCE(SUM(usd_amount_minor) FILTER (WHERE usd_amount_minor IS NOT NULL), 0)::bigint::text
+    FROM treasury.partner_withdrawal
+    WHERE workspace_id = $1 AND currency = 'ARS'
+      AND withdrawal_date >= $2::date AND withdrawal_date <= $3::date
+  ) ELSE NULL END AS withdrawals_usd,
+  CASE WHEN $4::uuid IS NULL THEN (
+    SELECT COUNT(*) FILTER (WHERE blue_rate_ars_per_usd IS NULL)::bigint::text
+    FROM treasury.partner_withdrawal
+    WHERE workspace_id = $1 AND currency = 'ARS'
+      AND withdrawal_date >= $2::date AND withdrawal_date <= $3::date
+  ) ELSE NULL END AS withdrawals_missing_quote,
+  CASE WHEN $4::uuid IS NULL THEN (
     SELECT COUNT(*)::bigint::text
     FROM documents.review_item
     WHERE workspace_id = $1 AND status = 'pending'
@@ -222,6 +239,8 @@ const SCALAR_SQL = `SELECT
     WHERE workspace_id = $1 AND status = 'pending_review'
   ) ELSE NULL END AS pending_proposals`;
 
+// $2 is typed here so PostgreSQL accepts the shared parameter list. The caller
+// already rejects a range whose start is after its end.
 const ACCOUNT_SQL = `SELECT account.id::text AS account_id,
        account.name,
        account.kind,
@@ -247,6 +266,7 @@ LEFT JOIN (
 WHERE account.workspace_id = $1
   AND account.currency = 'ARS'
   AND account.moves_cash = true
+  AND $2::date <= $3::date
   AND $4::uuid IS NULL
 GROUP BY account.id, account.name, account.kind, account.included_in_cash
 ORDER BY account.name, account.id`;
@@ -322,6 +342,11 @@ function dashboardFrom(
       netAmountMinor: (BigInt(sales.vatAmountMinor) - BigInt(vatCredit)).toString(),
     },
     partnerWithdrawalsAmountMinor: nonNegative(row.withdrawals, "withdrawals"),
+    partnerWithdrawalsUsdAmountMinor: nonNegative(row.withdrawals_usd, "withdrawal usd"),
+    partnerWithdrawalsMissingQuoteCount: countFrom(
+      row.withdrawals_missing_quote,
+      "withdrawals without quote",
+    ),
     pendingReviewCount: countFrom(row.pending_review, "pending review"),
     pendingProposalCount: countFrom(row.pending_proposals, "pending proposals"),
   };

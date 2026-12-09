@@ -33,6 +33,8 @@ export type OperationalDashboard = {
     netAmountMinor: string;
   };
   partnerWithdrawalsAmountMinor?: string;
+  partnerWithdrawalsUsdAmountMinor?: string;
+  partnerWithdrawalsMissingQuoteCount?: number;
   pendingReviewCount?: number;
   pendingProposalCount?: number;
 };
