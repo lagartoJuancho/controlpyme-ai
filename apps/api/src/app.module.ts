@@ -26,6 +26,7 @@ import { CapabilityGuard, RequestWorkspaceGuard } from "./authorization.guard.js
 import { createEmptyCatalog } from "./catalog-memory.js";
 import { CatalogSellerGateway } from "./catalog-seller.js";
 import { CATALOG, CatalogController } from "./catalog.controller.js";
+import { SalesController } from "./sales.controller.js";
 import { HealthController } from "./health.controller.js";
 import { CsrfGuard } from "./csrf.guard.js";
 import { RoleGuard } from "./role.guard.js";
@@ -173,7 +174,7 @@ export class AppModule {
     const identity = new IdentityResolutionService(preTenant);
     return {
       module: AppModule,
-      controllers: [HealthController, AuthController, CatalogController],
+      controllers: [HealthController, AuthController, CatalogController, SalesController],
       providers: [
         { provide: RUNTIME_CONFIG, useValue: config },
         { provide: OBSERVABILITY_RUNTIME, useValue: observability },

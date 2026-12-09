@@ -1,0 +1,465 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { FakeWorkOSClient } from "@controlpyme/access";
+import { parseRuntimeConfig } from "@controlpyme/config";
+import { startObservability, type ObservabilityRuntime } from "@controlpyme/observability";
+import {
+  CollectionError,
+  IdempotencyConflictError,
+  SaleError,
+  createInMemoryPreTenantAccess,
+  type CatalogRead,
+  type CollectionRecording,
+  type ConfirmedSale,
+  type InMemoryPreTenantAccess,
+  type SaleConfirmation,
+} from "@controlpyme/persistence";
+import type { NestFastifyApplication } from "@nestjs/platform-fastify";
+import { createApiApp } from "./server.js";
+import {
+  CSRF_COOKIE_NAME,
+  CSRF_HEADER,
+  OAUTH_STATE_COOKIE,
+  PKCE_COOKIE,
+} from "./auth.controller.js";
+import { CSRF_FORBIDDEN } from "./csrf.guard.js";
+import { CATALOG_FORBIDDEN } from "./role.guard.js";
+import { SESSION_COOKIE_NAME } from "./session.guard.js";
+
+const USER = "11111111-1111-4111-8111-111111111111";
+const WORKSPACE = "22222222-2222-4222-8222-222222222222";
+const SELLER = "44444444-4444-4444-8444-444444444444";
+const OTHER_SELLER = "77777777-7777-4777-8777-777777777777";
+const CUSTOMER = "55555555-5555-4555-8555-555555555555";
+const SALE = "88888888-8888-4888-8888-888888888888";
+const OTHER_SALE = "99999999-9999-4999-8999-999999999999";
+const ACCOUNT = "66666666-6666-4666-8666-666666666666";
+const CANJE = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const COMMAND = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const RECEIVABLE = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+
+let app: NestFastifyApplication | undefined;
+let observability: ObservabilityRuntime | undefined;
+
+describe("sales HTTP", () => {
+  afterEach(async () => {
+    if (app !== undefined) {
+      await app.close();
+      app = undefined;
+    }
+    if (observability !== undefined) {
+      await observability.shutdown();
+      observability = undefined;
+    }
+  });
+
+  it("confirms a sale once for the same idempotency key and hides it from a seller", async () => {
+    const seen: SaleConfirmation[] = [];
+    const admin = await boot("ADMIN", catalog({ confirmSale: recordSale(seen) }));
+    const body = saleBody();
+    const headers = writeHeaders(admin);
+
+    const missingKey = await admin.http.inject({
+      method: "POST",
+      url: "/sales",
+      headers: { ...headers, "idempotency-key": "" },
+      payload: body,
+    });
+    expect(missingKey.statusCode).toBe(400);
+    expect(missingKey.json()).toEqual({ error: "La clave de idempotencia no es válida." });
+
+    const missingCsrf = await admin.http.inject({
+      method: "POST",
+      url: "/sales",
+      headers: { cookie: `${SESSION_COOKIE_NAME}=${admin.session}`, "idempotency-key": "sale-1" },
+      payload: body,
+    });
+    expect(missingCsrf.statusCode).toBe(403);
+    expect(missingCsrf.json()).toEqual(CSRF_FORBIDDEN);
+
+    const created = await admin.http.inject({
+      method: "POST",
+      url: "/sales",
+      headers: { ...headers, "idempotency-key": "sale-1" },
+      payload: body,
+    });
+    expect(created.statusCode).toBe(200);
+    expect(created.json()).toMatchObject({
+      replayed: false,
+      sale: {
+        netAmountMinor: "100000",
+        vatAmountMinor: "21000",
+        totalAmountMinor: "121000",
+        cashMoved: false,
+      },
+    });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatchObject({
+      workspaceId: WORKSPACE,
+      actorId: USER,
+      idempotencyKey: "sale-1",
+      sellerPartyId: SELLER,
+    });
+
+    const replayed = await admin.http.inject({
+      method: "POST",
+      url: "/sales",
+      headers: { ...headers, "idempotency-key": "sale-1" },
+      payload: body,
+    });
+    expect(replayed.statusCode).toBe(200);
+    expect(replayed.json()).toMatchObject({ replayed: true });
+    expect(seen).toHaveLength(1);
+
+    const conflict = await admin.http.inject({
+      method: "POST",
+      url: "/sales",
+      headers: { ...headers, "idempotency-key": "sale-1" },
+      payload: { ...body, netAmountMinor: "200000" },
+    });
+    expect(conflict.statusCode).toBe(409);
+    expect(conflict.json()).toEqual({ error: "Esa clave ya se usó con otros datos." });
+    expect(JSON.stringify(conflict.json())).not.toMatch(/fingerprint|idempotency key was/i);
+
+    const seller = await boot("SELLER", catalog());
+    const denied = await seller.http.inject({
+      method: "POST",
+      url: "/sales",
+      headers: { ...writeHeaders(seller), "idempotency-key": "sale-2" },
+      payload: saleBody(),
+    });
+    expect(denied.statusCode).toBe(403);
+    expect(denied.json()).toEqual(CATALOG_FORBIDDEN);
+  });
+
+  it("lists the pending balance and lets a seller collect only that seller's sale", async () => {
+    const collected: CollectionRecording[] = [];
+    const rows = [
+      confirmedSale({ saleId: SALE, sellerPartyId: SELLER, description: "Mesada" }),
+      confirmedSale({ saleId: OTHER_SALE, sellerPartyId: OTHER_SELLER, description: "Ajena" }),
+    ];
+    const seller = await boot(
+      "SELLER",
+      catalog({
+        listConfirmedSales: async () => rows,
+        recordCollection: recordPayment(collected),
+      }),
+    );
+    const list = await seller.http.inject({
+      method: "GET",
+      url: "/sales",
+      headers: { cookie: `${SESSION_COOKIE_NAME}=${seller.session}` },
+    });
+    expect(list.statusCode).toBe(200);
+    expect(list.json()).toEqual([
+      expect.objectContaining({
+        saleId: SALE,
+        description: "Mesada",
+        receivableOpenAmountMinor: "121000",
+        collectionState: "pending",
+      }),
+    ]);
+
+    const own = await seller.http.inject({
+      method: "POST",
+      url: "/sales/collections",
+      headers: { ...writeHeaders(seller), "idempotency-key": "collect-1" },
+      payload: collectionBody(),
+    });
+    expect(own.statusCode).toBe(200);
+    expect(own.json()).toMatchObject({
+      replayed: false,
+      collection: { cashMoved: true, accountKind: "cash", unallocatedAmountMinor: "0" },
+    });
+    expect(collected[0]).toMatchObject({
+      workspaceId: WORKSPACE,
+      actorId: USER,
+      customerPartyId: CUSTOMER,
+    });
+
+    const other = await seller.http.inject({
+      method: "POST",
+      url: "/sales/collections",
+      headers: { ...writeHeaders(seller), "idempotency-key": "collect-2" },
+      payload: collectionBody(OTHER_SALE),
+    });
+    expect(other.statusCode).toBe(422);
+    expect(other.json()).toEqual({ error: "No se pudo guardar." });
+    expect(JSON.stringify(other.json())).not.toMatch(/seller can collect/);
+
+    const operator = await boot("OPERATOR", catalog());
+    const blocked = await operator.http.inject({
+      method: "POST",
+      url: "/sales/collections",
+      headers: { ...writeHeaders(operator), "idempotency-key": "collect-3" },
+      payload: collectionBody(),
+    });
+    expect(blocked.statusCode).toBe(403);
+  });
+
+  it("does not echo the command error when a canje is rejected", async () => {
+    const admin = await boot(
+      "ADMIN",
+      catalog({
+        recordCollection: async () => {
+          throw new CollectionError("canje cancels a receivable and does not move cash");
+        },
+      }),
+    );
+    const response = await admin.http.inject({
+      method: "POST",
+      url: "/sales/collections",
+      headers: { ...writeHeaders(admin), "idempotency-key": "canje-1" },
+      payload: { ...collectionBody(), financialAccountId: CANJE },
+    });
+    expect(response.statusCode).toBe(422);
+    expect(response.json()).toEqual({ error: "No se pudo guardar." });
+
+    const broken = await boot(
+      "ADMIN",
+      catalog({
+        confirmSale: async () => {
+          throw new SaleError("only an active admin can confirm a sale");
+        },
+      }),
+    );
+    const sale = await broken.http.inject({
+      method: "POST",
+      url: "/sales",
+      headers: { ...writeHeaders(broken), "idempotency-key": "sale-x" },
+      payload: saleBody(),
+    });
+    expect(sale.statusCode).toBe(422);
+    expect(sale.json()).toEqual({ error: "No se pudo guardar." });
+    expect(JSON.stringify(sale.json())).not.toMatch(/admin/);
+  });
+});
+
+function recordSale(seen: SaleConfirmation[]): CatalogRead["confirmSale"] {
+  return async (input) => {
+    const previous = seen.find((item) => item.idempotencyKey === input.idempotencyKey);
+    if (previous !== undefined && previous.netAmountMinor !== input.netAmountMinor) {
+      throw new IdempotencyConflictError();
+    }
+    if (previous === undefined) {
+      seen.push(input);
+    }
+    return {
+      replayed: previous !== undefined,
+      commandId: COMMAND,
+      result: confirmedSale({
+        saleId: input.saleId,
+        sellerPartyId: input.sellerPartyId,
+        customerPartyId: input.customerPartyId,
+        description: input.description,
+        netAmountMinor: input.netAmountMinor,
+      }),
+    };
+  };
+}
+
+function recordPayment(seen: CollectionRecording[]): CatalogRead["recordCollection"] {
+  return async (input) => {
+    if (input.allocations.some((allocation) => allocation.saleId === OTHER_SALE)) {
+      throw new CollectionError("a seller can collect only that seller's sales");
+    }
+    seen.push(input);
+    const allocated = input.allocations.reduce(
+      (sum, allocation) => sum + BigInt(allocation.amountMinor),
+      0n,
+    );
+    return {
+      replayed: false,
+      commandId: COMMAND,
+      result: {
+        collectionId: input.collectionId,
+        customerPartyId: input.customerPartyId,
+        financialAccountId: input.financialAccountId,
+        accountKind: "cash",
+        currency: input.currency,
+        amountMinor: input.amountMinor,
+        allocatedAmountMinor: allocated.toString(),
+        unallocatedAmountMinor: (BigInt(input.amountMinor) - allocated).toString(),
+        collectionDate: input.collectionDate,
+        note: input.note ?? null,
+        cashMoved: true,
+        cashMovementId: COMMAND,
+        commissionGenerated: false,
+        allocations: input.allocations.map((allocation) => ({
+          saleId: allocation.saleId,
+          amountMinor: allocation.amountMinor,
+          receivableOpenAmountMinor: "0",
+          collectionState: "collected" as const,
+        })),
+      },
+    };
+  };
+}
+
+function confirmedSale(overrides: Partial<ConfirmedSale> & { saleId: string }): ConfirmedSale {
+  const net = BigInt(overrides.netAmountMinor ?? "100000");
+  const vat = (net * 21n + 50n) / 100n;
+  const total = net + vat;
+  return {
+    saleId: overrides.saleId,
+    customerPartyId: overrides.customerPartyId ?? CUSTOMER,
+    sellerPartyId: overrides.sellerPartyId ?? SELLER,
+    description: overrides.description ?? "Mesada",
+    saleDate: "2026-12-09",
+    dueDate: "2026-12-20",
+    expectedCashDate: "2026-12-20",
+    currency: "ARS",
+    netAmountMinor: net.toString(),
+    vatAmountMinor: vat.toString(),
+    totalAmountMinor: total.toString(),
+    salesVatRate: "0.21",
+    commissionRateSnapshot: null,
+    invoicingState: "not_invoiced",
+    collectionState: "pending",
+    receivableId: RECEIVABLE,
+    receivableOpenAmountMinor: total.toString(),
+    cashMoved: false,
+    commissionGenerated: false,
+  };
+}
+
+function saleBody() {
+  return {
+    saleId: SALE,
+    customerPartyId: CUSTOMER,
+    sellerPartyId: SELLER,
+    description: "Mesada",
+    saleDate: "2026-12-09",
+    dueDate: "2026-12-20",
+    expectedCashDate: "2026-12-20",
+    currency: "ARS",
+    netAmountMinor: "100000",
+  };
+}
+
+function collectionBody(saleId = SALE) {
+  return {
+    collectionId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+    customerPartyId: CUSTOMER,
+    financialAccountId: ACCOUNT,
+    amountMinor: "121000",
+    collectionDate: "2026-12-09",
+    currency: "ARS",
+    allocations: [{ saleId, amountMinor: "121000" }],
+  };
+}
+
+function catalog(overrides: Partial<CatalogRead> = {}): CatalogRead {
+  return {
+    listCustomers: async () => [],
+    listSellers: async () => [],
+    listSuppliers: async () => [],
+    listAccounts: async () => [],
+    listBalances: async () => [],
+    readConsolidatedCash: async () => "0",
+    resolveSeller: async (workspaceId, userId) =>
+      workspaceId === WORKSPACE && userId === USER
+        ? { outcome: "resolved", sellerId: SELLER }
+        : { outcome: "absent" },
+    registerParty: async () => {
+      throw new Error("not used");
+    },
+    openFinancialAccount: async () => {
+      throw new Error("not used");
+    },
+    listConfirmedSales: async () => [],
+    confirmSale: async () => {
+      throw new Error("not used");
+    },
+    recordCollection: async () => {
+      throw new Error("not used");
+    },
+    close: async () => {},
+    ...overrides,
+  };
+}
+
+function writeHeaders(session: { session: string; csrf: string }) {
+  return {
+    cookie: `${SESSION_COOKIE_NAME}=${session.session}; ${CSRF_COOKIE_NAME}=${session.csrf}`,
+    [CSRF_HEADER]: session.csrf,
+  };
+}
+
+async function boot(role: "ADMIN" | "OPERATOR" | "OWNER" | "SELLER", catalogRead: CatalogRead) {
+  if (app !== undefined) {
+    await app.close();
+    app = undefined;
+  }
+  if (observability !== undefined) {
+    await observability.shutdown();
+    observability = undefined;
+  }
+  const access = createInMemoryPreTenantAccess();
+  await seed(access, role);
+  const workos = new FakeWorkOSClient();
+  workos.registerCode("good", {
+    userId: "user_1",
+    email: "ada@example.com",
+    organizationId: "org_1",
+    sessionId: "sid_sales_1",
+  });
+  observability = startObservability({
+    serviceName: "cpy-api",
+    environment: "test",
+    mode: "disabled",
+  });
+  const config = parseRuntimeConfig({
+    APP_ENV: "test",
+    SERVICE_NAME: "cpy-api",
+    HTTP_PORT: "0",
+  });
+  app = await createApiApp(config, observability, {
+    preTenant: access,
+    workosClient: workos,
+    catalog: catalogRead,
+  });
+  await app.init();
+  await app.getHttpAdapter().getInstance().ready();
+  const http = app.getHttpAdapter().getInstance();
+  const login = await http.inject({ method: "GET", url: "/auth/login" });
+  const state = cookieValue(login.headers, OAUTH_STATE_COOKIE);
+  const verifier = cookieValue(login.headers, PKCE_COOKIE);
+  const callback = await http.inject({
+    method: "GET",
+    url: `/auth/callback?code=good&state=${encodeURIComponent(state)}`,
+    headers: { cookie: `${OAUTH_STATE_COOKIE}=${state}; ${PKCE_COOKIE}=${verifier}` },
+  });
+  expect(callback.statusCode).toBe(200);
+  return {
+    http,
+    session: cookieValue(callback.headers, SESSION_COOKIE_NAME),
+    csrf: cookieValue(callback.headers, CSRF_COOKIE_NAME),
+  };
+}
+
+async function seed(
+  access: InMemoryPreTenantAccess,
+  role: "ADMIN" | "OPERATOR" | "OWNER" | "SELLER",
+) {
+  await access.insertWorkspace({ id: WORKSPACE, name: "Acme", workosOrganizationId: "org_1" });
+  await access.insertUser({
+    id: USER,
+    workosUserId: "user_1",
+    email: "ada@example.com",
+    name: "Ada",
+  });
+  await access.insertMembership({
+    userId: USER,
+    workspaceId: WORKSPACE,
+    role,
+    status: "ACTIVE",
+    authorizationVersion: 1,
+  });
+}
+
+function cookieValue(headers: Record<string, unknown>, name: string): string {
+  const raw = headers["set-cookie"];
+  const lines = Array.isArray(raw) ? raw.map(String) : typeof raw === "string" ? [raw] : [];
+  const line = lines.find((item) => item.startsWith(`${name}=`));
+  return line === undefined ? "" : (line.split(";")[0] ?? "").slice(name.length + 1);
+}

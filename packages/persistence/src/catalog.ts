@@ -8,7 +8,18 @@
  */
 import pg from "pg";
 import type { CommandSuccess } from "./command-runtime.js";
-import { readConsolidatedCash } from "./collection.js";
+import {
+  readConsolidatedCash,
+  recordCollection as recordCollectionCommand,
+  type CollectionRecording,
+  type RecordedCollection,
+} from "./collection.js";
+import {
+  confirmSale as confirmSaleCommand,
+  listConfirmedSales as listConfirmedSalesQuery,
+  type ConfirmedSale,
+  type SaleConfirmation,
+} from "./confirmed-sale.js";
 import {
   openFinancialAccount as openFinancialAccountCommand,
   readSellerAssociation,
@@ -66,6 +77,9 @@ export type CatalogRead = {
   openFinancialAccount(
     input: FinancialAccountOpening,
   ): Promise<CommandSuccess<FinancialAccountRecord>>;
+  listConfirmedSales(workspaceId: string, actorId: string): Promise<readonly ConfirmedSale[]>;
+  confirmSale(input: SaleConfirmation): Promise<CommandSuccess<ConfirmedSale>>;
+  recordCollection(input: CollectionRecording): Promise<CommandSuccess<RecordedCollection>>;
   close(): Promise<void>;
 };
 
@@ -215,6 +229,10 @@ export function openCatalogRead(connectionString: string): CatalogRead {
     resolveSeller: (workspaceId, userId) => resolveSeller(pool, workspaceId, userId),
     registerParty: (input) => registerPartyCommand(pool, input),
     openFinancialAccount: (input) => openFinancialAccountCommand(pool, input),
+    listConfirmedSales: (workspaceId, actorId) =>
+      listConfirmedSalesQuery(pool, workspaceId, actorId),
+    confirmSale: (input) => confirmSaleCommand(pool, input),
+    recordCollection: (input) => recordCollectionCommand(pool, input),
     close: () => pool.end(),
   };
 }
