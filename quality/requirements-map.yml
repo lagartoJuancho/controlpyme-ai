@@ -133,6 +133,81 @@ requirements:
       and included_in_cash is false, so it cannot enter the cash total. Opening
       balances and cash movements are not in this slice.
 
+  - id: R-SAL-001
+    source: CPY-BASE-03
+    criticality: CRITICAL
+    milestone: M1
+    epics: [EP-14-009]
+    vertical_slices: [VS-01]
+    implementation:
+      modules: [persistence]
+      issue: "EP-14-009"
+    verification:
+      - type: unit-test
+        ref: packages/persistence/src/confirmed-sale.test.ts
+      - type: postgresql-integration
+        ref: packages/persistence/src/confirmed-sale.integration.test.ts
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      An active admin confirms a sale. Sold net and a derived receivable increase.
+      Cash does not move and no commission row is generated. Independent security
+      review is still open.
+
+  - id: R-SAL-002
+    source: CPY-BASE-03
+    criticality: CRITICAL
+    milestone: M1
+    epics: [EP-14-009]
+    vertical_slices: [VS-01]
+    implementation:
+      modules: [persistence]
+      issue: "EP-14-009"
+    verification:
+      - type: unit-test
+        ref: packages/persistence/src/confirmed-sale.test.ts
+      - type: postgresql-integration
+        ref: packages/persistence/src/confirmed-sale.integration.test.ts
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      The caller enters the net minor amount. VAT is round-half-up of net times
+      the stored company rate 0.21, and total is net plus VAT. The three amounts
+      are stored. No other VAT rate is accepted.
+
+  - id: R-REC-001
+    source: CPY-BASE-03
+    criticality: CRITICAL
+    milestone: M1
+    epics: [EP-14-009]
+    vertical_slices: [VS-01]
+    implementation:
+      modules: [persistence]
+      issue: "EP-14-009"
+    verification:
+      - type: postgresql-integration
+        ref: packages/persistence/src/confirmed-sale.integration.test.ts
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      sales.receivable is written in the same transaction as the confirmed sale.
+      With no allocated collection, the open balance equals the sale total.
+      Invoicing state stays not_invoiced and collection state stays pending.
+
+  - id: INV-FIN-001
+    source: CPY-BASE-03
+    criticality: CRITICAL
+    milestone: M1
+    epics: [EP-14-009]
+    vertical_slices: [VS-01]
+    implementation:
+      modules: [persistence]
+      issue: "EP-14-009"
+    verification:
+      - type: postgresql-integration
+        ref: packages/persistence/src/confirmed-sale.integration.test.ts
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      Confirming a sale does not insert a cash movement and does not change
+      financial accounts. Canje cancellation of the receivable is a later collection.
+
   - id: D-ARCH-300
     source: CPY-BASE-13
     criticality: MATERIAL
