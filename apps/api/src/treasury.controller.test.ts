@@ -1,0 +1,494 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { FakeWorkOSClient } from "@controlpyme/access";
+import { parseRuntimeConfig } from "@controlpyme/config";
+import { startObservability, type ObservabilityRuntime } from "@controlpyme/observability";
+import {
+  IdempotencyConflictError,
+  TreasuryPositionError,
+  createInMemoryPreTenantAccess,
+  type CatalogRead,
+  type InMemoryPreTenantAccess,
+  type OpeningBalanceRecording,
+} from "@controlpyme/persistence";
+import type { NestFastifyApplication } from "@nestjs/platform-fastify";
+import { createApiApp } from "./server.js";
+import {
+  CSRF_COOKIE_NAME,
+  CSRF_HEADER,
+  OAUTH_STATE_COOKIE,
+  PKCE_COOKIE,
+} from "./auth.controller.js";
+import { CSRF_FORBIDDEN } from "./csrf.guard.js";
+import { CATALOG_FORBIDDEN } from "./role.guard.js";
+import { SESSION_COOKIE_NAME } from "./session.guard.js";
+
+const USER = "11111111-1111-4111-8111-111111111111";
+const WORKSPACE = "22222222-2222-4222-8222-222222222222";
+const ACCOUNT = "66666666-6666-4666-8666-666666666666";
+const OTHER = "77777777-7777-4777-8777-777777777777";
+const CANJE = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const PARTNER = "55555555-5555-4555-8555-555555555555";
+const OPENING = "88888888-8888-4888-8888-888888888888";
+const WITHDRAWAL = "99999999-9999-4999-8999-999999999999";
+const TRANSFER = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+const COMMAND = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const MOVEMENT = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+const MOVEMENT_IN = "ffffffff-ffff-4fff-8fff-ffffffffffff";
+
+let app: NestFastifyApplication | undefined;
+let observability: ObservabilityRuntime | undefined;
+
+describe("treasury HTTP", () => {
+  afterEach(async () => {
+    if (app !== undefined) {
+      await app.close();
+      app = undefined;
+    }
+    if (observability !== undefined) {
+      await observability.shutdown();
+      observability = undefined;
+    }
+  });
+
+  it("stores the opening date an operator submits and refuses the other roles", async () => {
+    const seen: OpeningBalanceRecording[] = [];
+    const operator = await boot("OPERATOR", catalog({ recordOpeningBalance: recordOpening(seen) }));
+    const headers = writeHeaders(operator);
+    const body = openingBody();
+    const created = await operator.http.inject({
+      method: "POST",
+      url: "/treasury/openings",
+      headers: { ...headers, "idempotency-key": "open-1" },
+      payload: body,
+    });
+    expect(created.statusCode).toBe(200);
+    expect(created.json()).toMatchObject({
+      replayed: false,
+      opening: {
+        balanceDate: "2026-11-15",
+        amountMinor: "100000",
+        countedAsPeriodIncome: false,
+        provenance: "arqueo de noviembre",
+      },
+    });
+    expect(seen[0]).toMatchObject({
+      workspaceId: WORKSPACE,
+      actorId: USER,
+      balanceDate: "2026-11-15",
+    });
+
+    const replayed = await operator.http.inject({
+      method: "POST",
+      url: "/treasury/openings",
+      headers: { ...headers, "idempotency-key": "open-1" },
+      payload: body,
+    });
+    expect(replayed.json()).toMatchObject({ replayed: true });
+    expect(seen).toHaveLength(1);
+
+    const conflict = await operator.http.inject({
+      method: "POST",
+      url: "/treasury/openings",
+      headers: { ...headers, "idempotency-key": "open-1" },
+      payload: { ...body, amountMinor: "1" },
+    });
+    expect(conflict.statusCode).toBe(409);
+    expect(conflict.json()).toEqual({ error: "Esa clave ya se usó con otros datos." });
+    expect(JSON.stringify(conflict.json())).not.toMatch(/fingerprint|idempotency key was/i);
+
+    const missing = await operator.http.inject({
+      method: "POST",
+      url: "/treasury/openings",
+      headers: {
+        cookie: `${SESSION_COOKIE_NAME}=${operator.session}`,
+        "idempotency-key": "open-2",
+      },
+      payload: body,
+    });
+    expect(missing.statusCode).toBe(403);
+    expect(missing.json()).toEqual(CSRF_FORBIDDEN);
+
+    for (const role of ["SELLER", "OWNER"] as const) {
+      const reader = await boot(role, catalog());
+      const denied = await reader.http.inject({
+        method: "POST",
+        url: "/treasury/openings",
+        headers: { ...writeHeaders(reader), "idempotency-key": `open-${role}` },
+        payload: body,
+      });
+      expect(denied.statusCode).toBe(403);
+      expect(denied.json()).toEqual(CATALOG_FORBIDDEN);
+    }
+  });
+
+  it("lets an operator withdraw and transfer, and lets a seller read", async () => {
+    const seller = await boot(
+      "SELLER",
+      catalog({
+        listOpeningBalances: async () => [
+          {
+            openingBalanceId: OPENING,
+            financialAccountId: ACCOUNT,
+            amountMinor: "100000",
+            currency: "ARS",
+            balanceDate: "2026-11-15",
+            provenance: "arqueo de noviembre",
+            countedAsPeriodIncome: false,
+          },
+        ],
+        listPartners: async () => [
+          { partyId: PARTNER, displayName: "Socio Norte", taxId: null, status: "active" },
+        ],
+      }),
+    );
+    const list = await seller.http.inject({
+      method: "GET",
+      url: "/treasury/openings",
+      headers: { cookie: `${SESSION_COOKIE_NAME}=${seller.session}` },
+    });
+    expect(list.statusCode).toBe(200);
+    expect(list.json()).toEqual([
+      expect.objectContaining({ balanceDate: "2026-11-15", countedAsPeriodIncome: false }),
+    ]);
+    const partners = await seller.http.inject({
+      method: "GET",
+      url: "/treasury/partners",
+      headers: { cookie: `${SESSION_COOKIE_NAME}=${seller.session}` },
+    });
+    expect(partners.statusCode).toBe(200);
+    expect(partners.json()).toEqual([
+      expect.objectContaining({ partyId: PARTNER, displayName: "Socio Norte" }),
+    ]);
+
+    const admin = await boot(
+      "ADMIN",
+      catalog({
+        recordPartnerWithdrawal: async (input) => {
+          if (input.financialAccountId === CANJE) {
+            throw new TreasuryPositionError("a partner withdrawal uses a bank or cash account");
+          }
+          return {
+            replayed: false,
+            commandId: COMMAND,
+            result: {
+              ...input,
+              reference: input.reference ?? null,
+              cashMovementId: MOVEMENT,
+              cashMoved: true as const,
+              expenseGenerated: false as const,
+              payableCreated: false as const,
+            },
+          };
+        },
+        recordAccountTransfer: async (input) => ({
+          replayed: false,
+          commandId: COMMAND,
+          result: {
+            ...input,
+            reference: input.reference ?? null,
+            sourceMovementId: MOVEMENT,
+            destinationMovementId: MOVEMENT_IN,
+            consolidatedUnchanged: true,
+            expenseGenerated: false as const,
+          },
+        }),
+      }),
+    );
+    const withdrawn = await admin.http.inject({
+      method: "POST",
+      url: "/treasury/withdrawals",
+      headers: { ...writeHeaders(admin), "idempotency-key": "take-1" },
+      payload: withdrawalBody(),
+    });
+    expect(withdrawn.statusCode).toBe(200);
+    expect(withdrawn.json()).toMatchObject({
+      withdrawal: { expenseGenerated: false, payableCreated: false, cashMoved: true },
+    });
+
+    const canje = await admin.http.inject({
+      method: "POST",
+      url: "/treasury/withdrawals",
+      headers: { ...writeHeaders(admin), "idempotency-key": "take-canje" },
+      payload: { ...withdrawalBody(), financialAccountId: CANJE },
+    });
+    expect(canje.statusCode).toBe(422);
+    expect(canje.json()).toEqual({ error: "No se pudo guardar." });
+    expect(JSON.stringify(canje.json())).not.toMatch(/canje|bank or cash/i);
+
+    const moved = await admin.http.inject({
+      method: "POST",
+      url: "/treasury/transfers",
+      headers: { ...writeHeaders(admin), "idempotency-key": "move-1" },
+      payload: transferBody(),
+    });
+    expect(moved.statusCode).toBe(200);
+    expect(moved.json()).toMatchObject({
+      transfer: { expenseGenerated: false, sourceAccountId: ACCOUNT, destinationAccountId: OTHER },
+    });
+
+    const same = await admin.http.inject({
+      method: "POST",
+      url: "/treasury/transfers",
+      headers: { ...writeHeaders(admin), "idempotency-key": "move-same" },
+      payload: { ...transferBody(), destinationAccountId: ACCOUNT },
+    });
+    expect(same.statusCode).toBe(400);
+    expect(same.json()).toEqual({ error: "Revisá los datos." });
+  });
+
+  it("hides a duplicate opening and an unexpected failure", async () => {
+    const duplicate = await boot(
+      "OPERATOR",
+      catalog({
+        recordOpeningBalance: async () => {
+          throw Object.assign(new Error("duplicate"), { code: "23505" });
+        },
+      }),
+    );
+    const duplicated = await duplicate.http.inject({
+      method: "POST",
+      url: "/treasury/openings",
+      headers: { ...writeHeaders(duplicate), "idempotency-key": " open-dup " },
+      payload: openingBody(),
+    });
+    expect(duplicated.statusCode).toBe(409);
+    expect(duplicated.json()).toEqual({ error: "Ya hay un registro con esos datos." });
+
+    const broken = await boot(
+      "ADMIN",
+      catalog({
+        listOpeningBalances: async () => {
+          throw new Error("select failed");
+        },
+        recordPartnerWithdrawal: async () => {
+          throw new Error("insert failed");
+        },
+      }),
+    );
+    const unread = await broken.http.inject({
+      method: "GET",
+      url: "/treasury/openings",
+      headers: { cookie: `${SESSION_COOKIE_NAME}=${broken.session}` },
+    });
+    expect(unread.statusCode).toBe(500);
+    expect(unread.json()).toEqual({ error: "No pudimos leer la caja." });
+    expect(JSON.stringify(unread.json())).not.toMatch(/select failed/);
+    const failed = await broken.http.inject({
+      method: "POST",
+      url: "/treasury/withdrawals",
+      headers: { ...writeHeaders(broken), "idempotency-key": ["take-fail"] },
+      payload: withdrawalBody(),
+    });
+    expect(failed.statusCode).toBe(500);
+    expect(failed.json()).toEqual({ error: "No pudimos guardar la operación." });
+    expect(JSON.stringify(failed.json())).not.toMatch(/insert failed/);
+  });
+});
+
+function recordOpening(seen: OpeningBalanceRecording[]): CatalogRead["recordOpeningBalance"] {
+  return async (input) => {
+    const previous = seen.find((item) => item.idempotencyKey === input.idempotencyKey);
+    if (previous !== undefined && previous.amountMinor !== input.amountMinor) {
+      throw new IdempotencyConflictError();
+    }
+    if (previous === undefined) {
+      seen.push(input);
+    }
+    return {
+      replayed: previous !== undefined,
+      commandId: COMMAND,
+      result: {
+        openingBalanceId: input.openingBalanceId,
+        financialAccountId: input.financialAccountId,
+        amountMinor: input.amountMinor,
+        currency: input.currency,
+        balanceDate: input.balanceDate,
+        provenance: input.provenance,
+        cashMovementId: MOVEMENT,
+        countedAsPeriodIncome: false,
+      },
+    };
+  };
+}
+
+function openingBody() {
+  return {
+    openingBalanceId: OPENING,
+    financialAccountId: ACCOUNT,
+    amountMinor: "100000",
+    balanceDate: "2026-11-15",
+    currency: "ARS",
+    provenance: "arqueo de noviembre",
+  };
+}
+
+function withdrawalBody() {
+  return {
+    withdrawalId: WITHDRAWAL,
+    partnerPartyId: PARTNER,
+    financialAccountId: ACCOUNT,
+    amountMinor: "15000",
+    withdrawalDate: "2026-12-09",
+    currency: "ARS",
+  };
+}
+
+function transferBody() {
+  return {
+    transferId: TRANSFER,
+    sourceAccountId: ACCOUNT,
+    destinationAccountId: OTHER,
+    amountMinor: "20000",
+    transferDate: "2026-12-09",
+    currency: "ARS",
+  };
+}
+
+function catalog(overrides: Partial<CatalogRead> = {}): CatalogRead {
+  return {
+    listCustomers: async () => [],
+    listSellers: async () => [],
+    listSuppliers: async () => [],
+    listPartners: async () => [],
+    listAccounts: async () => [],
+    listBalances: async () => [],
+    readConsolidatedCash: async () => "0",
+    resolveSeller: async (workspaceId, userId) =>
+      workspaceId === WORKSPACE && userId === USER
+        ? { outcome: "resolved", sellerId: "44444444-4444-4444-8444-444444444444" }
+        : { outcome: "absent" },
+    registerParty: async () => {
+      throw new Error("not used");
+    },
+    openFinancialAccount: async () => {
+      throw new Error("not used");
+    },
+    listConfirmedSales: async () => [],
+    confirmSale: async () => {
+      throw new Error("not used");
+    },
+    recordCollection: async () => {
+      throw new Error("not used");
+    },
+    listPendingSaleProposals: async () => [],
+    submitSaleProposal: async () => {
+      throw new Error("not used");
+    },
+    correctSaleProposal: async () => {
+      throw new Error("not used");
+    },
+    confirmSaleProposal: async () => {
+      throw new Error("not used");
+    },
+    rejectSaleProposal: async () => {
+      throw new Error("not used");
+    },
+    listConfirmedExpenses: async () => [],
+    confirmExpense: async () => {
+      throw new Error("not used");
+    },
+    recordPayment: async () => {
+      throw new Error("not used");
+    },
+    listOpeningBalances: async () => [],
+    listPartnerWithdrawals: async () => [],
+    listAccountTransfers: async () => [],
+    recordOpeningBalance: async () => {
+      throw new Error("not used");
+    },
+    recordPartnerWithdrawal: async () => {
+      throw new Error("not used");
+    },
+    recordAccountTransfer: async () => {
+      throw new Error("not used");
+    },
+    close: async () => {},
+    ...overrides,
+  };
+}
+
+function writeHeaders(session: { session: string; csrf: string }) {
+  return {
+    cookie: `${SESSION_COOKIE_NAME}=${session.session}; ${CSRF_COOKIE_NAME}=${session.csrf}`,
+    [CSRF_HEADER]: session.csrf,
+  };
+}
+
+async function boot(role: "ADMIN" | "OPERATOR" | "OWNER" | "SELLER", catalogRead: CatalogRead) {
+  if (app !== undefined) {
+    await app.close();
+    app = undefined;
+  }
+  if (observability !== undefined) {
+    await observability.shutdown();
+    observability = undefined;
+  }
+  const access = createInMemoryPreTenantAccess();
+  await seed(access, role);
+  const workos = new FakeWorkOSClient();
+  workos.registerCode("good", {
+    userId: "user_1",
+    email: "ada@example.com",
+    organizationId: "org_1",
+    sessionId: "sid_treasury_1",
+  });
+  observability = startObservability({
+    serviceName: "cpy-api",
+    environment: "test",
+    mode: "disabled",
+  });
+  const config = parseRuntimeConfig({
+    APP_ENV: "test",
+    SERVICE_NAME: "cpy-api",
+    HTTP_PORT: "0",
+  });
+  app = await createApiApp(config, observability, {
+    preTenant: access,
+    workosClient: workos,
+    catalog: catalogRead,
+  });
+  await app.init();
+  await app.getHttpAdapter().getInstance().ready();
+  const http = app.getHttpAdapter().getInstance();
+  const login = await http.inject({ method: "GET", url: "/auth/login" });
+  const state = cookieValue(login.headers, OAUTH_STATE_COOKIE);
+  const verifier = cookieValue(login.headers, PKCE_COOKIE);
+  const callback = await http.inject({
+    method: "GET",
+    url: `/auth/callback?code=good&state=${encodeURIComponent(state)}`,
+    headers: { cookie: `${OAUTH_STATE_COOKIE}=${state}; ${PKCE_COOKIE}=${verifier}` },
+  });
+  expect(callback.statusCode).toBe(200);
+  return {
+    http,
+    session: cookieValue(callback.headers, SESSION_COOKIE_NAME),
+    csrf: cookieValue(callback.headers, CSRF_COOKIE_NAME),
+  };
+}
+
+async function seed(
+  access: InMemoryPreTenantAccess,
+  role: "ADMIN" | "OPERATOR" | "OWNER" | "SELLER",
+) {
+  await access.insertWorkspace({ id: WORKSPACE, name: "Acme", workosOrganizationId: "org_1" });
+  await access.insertUser({
+    id: USER,
+    workosUserId: "user_1",
+    email: "ada@example.com",
+    name: "Ada",
+  });
+  await access.insertMembership({
+    userId: USER,
+    workspaceId: WORKSPACE,
+    role,
+    status: "ACTIVE",
+    authorizationVersion: 1,
+  });
+}
+
+function cookieValue(headers: Record<string, unknown>, name: string): string {
+  const raw = headers["set-cookie"];
+  const lines = Array.isArray(raw) ? raw.map(String) : typeof raw === "string" ? [raw] : [];
+  const line = lines.find((item) => item.startsWith(`${name}=`));
+  return line === undefined ? "" : (line.split(";")[0] ?? "").slice(name.length + 1);
+}

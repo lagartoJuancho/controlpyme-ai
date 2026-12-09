@@ -3,6 +3,9 @@ import type pg from "pg";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CommandInputError } from "./command-runtime.js";
 import {
+  listAccountTransfers,
+  listOpeningBalances,
+  listPartnerWithdrawals,
   recordAccountTransfer,
   recordOpeningBalance,
   recordPartnerWithdrawal,
@@ -19,6 +22,7 @@ const harness = vi.hoisted(() => ({
       values?: readonly unknown[],
     ) => Promise<{ rowCount: number | null; rows: unknown[] }>;
   } | null,
+  queries: [] as { text: string; values?: readonly unknown[] }[],
 }));
 
 vi.mock("./tenant-db-context.js", () => ({
@@ -60,8 +64,10 @@ const cash = {
 
 function scripted(steps: { match: string; rowCount?: number | null; rows?: unknown[] }[]) {
   let index = 0;
+  harness.queries = [];
   harness.client = {
-    query: async (text: string) => {
+    query: async (text: string, values?: readonly unknown[]) => {
+      harness.queries.push({ text, values });
       const step = steps[index];
       index += 1;
       if (step === undefined || !text.includes(step.match)) {
@@ -70,6 +76,12 @@ function scripted(steps: { match: string; rowCount?: number | null; rows?: unkno
       return { rowCount: step.rowCount === undefined ? 1 : step.rowCount, rows: step.rows ?? [] };
     },
   };
+}
+
+function membershipRoles(): readonly unknown[] | undefined {
+  const query = harness.queries.find((item) => item.text.includes("access.membership"));
+  const roles = query?.values?.[2];
+  return Array.isArray(roles) ? roles : undefined;
 }
 
 function opening(overrides: Partial<OpeningBalanceRecording> = {}): OpeningBalanceRecording {
@@ -191,7 +203,9 @@ describe("treasury position commands", () => {
       amountMinor: "100000",
       provenance: "arqueo",
       countedAsPeriodIncome: false,
+      balanceDate: "2026-12-01",
     });
+    expect(membershipRoles()).toEqual(["ADMIN", "OPERATOR"]);
   });
 
   it("rejects a second opening and a canje withdrawal", async () => {
@@ -224,6 +238,7 @@ describe("treasury position commands", () => {
     await expect(recordPartnerWithdrawal(pool, withdrawal())).rejects.toBeInstanceOf(
       TreasuryPositionError,
     );
+    expect(membershipRoles()).toEqual(["ADMIN", "OPERATOR"]);
   });
 
   it("writes both transfer legs when the accounts are included alike", async () => {
@@ -252,5 +267,85 @@ describe("treasury position commands", () => {
     expect(created.result.consolidatedUnchanged).toBe(false);
     expect(created.result.expenseGenerated).toBe(false);
     expect(created.result.sourceMovementId).not.toBe(created.result.destinationMovementId);
+    expect(membershipRoles()).toEqual(["ADMIN", "OPERATOR"]);
+  });
+
+  it("lists the recorded positions for the workspace", async () => {
+    scripted([
+      {
+        match: "FROM treasury.opening_balance",
+        rows: [
+          {
+            opening_balance_id: "00000000-0000-4000-8000-000000000080",
+            financial_account_id: accountId,
+            amount_minor: "100000",
+            currency: "ARS ",
+            balance_date: "2026-11-15",
+            provenance: "arqueo",
+          },
+        ],
+      },
+    ]);
+    await expect(listOpeningBalances(pool, workspaceId)).resolves.toEqual([
+      {
+        openingBalanceId: "00000000-0000-4000-8000-000000000080",
+        financialAccountId: accountId,
+        amountMinor: "100000",
+        currency: "ARS",
+        balanceDate: "2026-11-15",
+        provenance: "arqueo",
+        countedAsPeriodIncome: false,
+      },
+    ]);
+    expect(harness.queries[0]?.values).toEqual([workspaceId]);
+
+    scripted([
+      {
+        match: "FROM treasury.partner_withdrawal",
+        rows: [
+          {
+            withdrawal_id: "00000000-0000-4000-8000-000000000081",
+            partner_party_id: partnerPartyId,
+            financial_account_id: accountId,
+            amount_minor: "15000",
+            currency: "ARS",
+            withdrawal_date: "2026-12-09",
+            reference: null,
+          },
+        ],
+      },
+    ]);
+    const withdrawals = await listPartnerWithdrawals(pool, workspaceId);
+    expect(withdrawals[0]).toMatchObject({
+      cashMoved: true,
+      expenseGenerated: false,
+      payableCreated: false,
+      reference: null,
+    });
+
+    scripted([
+      {
+        match: "FROM treasury.account_transfer",
+        rows: [
+          {
+            transfer_id: "00000000-0000-4000-8000-000000000082",
+            source_account_id: accountId,
+            destination_account_id: otherAccountId,
+            amount_minor: "20000",
+            currency: "ARS",
+            transfer_date: "2026-12-09",
+            reference: "interna",
+            source_included: true,
+            destination_included: false,
+          },
+        ],
+      },
+    ]);
+    const transfers = await listAccountTransfers(pool, workspaceId);
+    expect(transfers[0]).toMatchObject({
+      consolidatedUnchanged: false,
+      expenseGenerated: false,
+      reference: "interna",
+    });
   });
 });

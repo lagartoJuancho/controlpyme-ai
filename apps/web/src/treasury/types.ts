@@ -1,0 +1,67 @@
+export type TreasuryRole = "ADMIN" | "OPERATOR" | "OWNER" | "SELLER";
+
+export type TreasurySession =
+  { status: "hidden" } | { status: "ready"; role: TreasuryRole; csrfToken: string };
+
+export type OpeningRow = {
+  openingBalanceId: string;
+  financialAccountId: string;
+  amountMinor: string;
+  currency: string;
+  balanceDate: string;
+  provenance: string;
+  countedAsPeriodIncome: false;
+};
+
+export type WithdrawalRow = {
+  withdrawalId: string;
+  partnerPartyId: string;
+  financialAccountId: string;
+  amountMinor: string;
+  currency: string;
+  withdrawalDate: string;
+  reference: string | null;
+};
+
+export type TransferRow = {
+  transferId: string;
+  sourceAccountId: string;
+  destinationAccountId: string;
+  amountMinor: string;
+  currency: string;
+  transferDate: string;
+  reference: string | null;
+  consolidatedUnchanged: boolean;
+};
+
+export type OpeningInput = {
+  openingBalanceId: string;
+  idempotencyKey: string;
+  financialAccountId: string;
+  amountMinor: string;
+  balanceDate: string;
+  currency: string;
+  provenance: string;
+};
+
+export type WithdrawalInput = {
+  withdrawalId: string;
+  idempotencyKey: string;
+  partnerPartyId: string;
+  financialAccountId: string;
+  amountMinor: string;
+  withdrawalDate: string;
+  currency: string;
+  reference?: string;
+};
+
+export type TransferInput = {
+  transferId: string;
+  idempotencyKey: string;
+  sourceAccountId: string;
+  destinationAccountId: string;
+  amountMinor: string;
+  transferDate: string;
+  currency: string;
+  reference?: string;
+};

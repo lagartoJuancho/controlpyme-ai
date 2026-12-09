@@ -339,6 +339,7 @@ function sampleCatalog(): CatalogRead {
     listCustomers: async () => [customer],
     listSellers: async () => [{ ...customer, displayName: "Luis", userId: null }],
     listSuppliers: async () => [],
+    listPartners: async () => [],
     listAccounts: async () => [account],
     listBalances: async () => [{ accountId: ACCOUNT, balanceMinor: "100000" }],
     readConsolidatedCash: async () => "100000",
@@ -374,6 +375,18 @@ function sampleCatalog(): CatalogRead {
       throw new Error("not used");
     },
     recordPayment: async () => {
+      throw new Error("not used");
+    },
+    listOpeningBalances: async () => [],
+    listPartnerWithdrawals: async () => [],
+    listAccountTransfers: async () => [],
+    recordOpeningBalance: async () => {
+      throw new Error("not used");
+    },
+    recordPartnerWithdrawal: async () => {
+      throw new Error("not used");
+    },
+    recordAccountTransfer: async () => {
       throw new Error("not used");
     },
     close: async () => {},

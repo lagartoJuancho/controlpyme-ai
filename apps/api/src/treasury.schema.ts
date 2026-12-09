@@ -1,0 +1,114 @@
+import { z } from "zod";
+
+const positiveMinor = z.string().regex(/^[1-9]\d{0,18}$/);
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const currency = z
+  .string()
+  .trim()
+  .regex(/^[A-Z]{3}$/);
+const note = z.string().trim().min(1).max(200);
+
+export const recordOpeningBodySchema = z
+  .object({
+    openingBalanceId: z.uuid(),
+    financialAccountId: z.uuid(),
+    amountMinor: positiveMinor,
+    balanceDate: day,
+    currency,
+    provenance: note,
+  })
+  .strict();
+
+export const recordWithdrawalBodySchema = z
+  .object({
+    withdrawalId: z.uuid(),
+    partnerPartyId: z.uuid(),
+    financialAccountId: z.uuid(),
+    amountMinor: positiveMinor,
+    withdrawalDate: day,
+    currency,
+    reference: note.optional(),
+  })
+  .strict();
+
+export const recordTransferBodySchema = z
+  .object({
+    transferId: z.uuid(),
+    sourceAccountId: z.uuid(),
+    destinationAccountId: z.uuid(),
+    amountMinor: positiveMinor,
+    transferDate: day,
+    currency,
+    reference: note.optional(),
+  })
+  .strict()
+  .refine((body) => body.sourceAccountId !== body.destinationAccountId);
+
+const openingSchema = z.object({
+  openingBalanceId: z.uuid(),
+  financialAccountId: z.uuid(),
+  amountMinor: z.string(),
+  currency: z.string(),
+  balanceDate: z.string(),
+  provenance: z.string(),
+  countedAsPeriodIncome: z.literal(false),
+});
+
+const withdrawalSchema = z.object({
+  withdrawalId: z.uuid(),
+  partnerPartyId: z.uuid(),
+  financialAccountId: z.uuid(),
+  amountMinor: z.string(),
+  currency: z.string(),
+  withdrawalDate: z.string(),
+  reference: z.string().nullable(),
+  cashMoved: z.literal(true),
+  expenseGenerated: z.literal(false),
+  payableCreated: z.literal(false),
+});
+
+const transferSchema = z.object({
+  transferId: z.uuid(),
+  sourceAccountId: z.uuid(),
+  destinationAccountId: z.uuid(),
+  amountMinor: z.string(),
+  currency: z.string(),
+  transferDate: z.string(),
+  reference: z.string().nullable(),
+  consolidatedUnchanged: z.boolean(),
+  expenseGenerated: z.literal(false),
+});
+
+export const openingsSchema = z.array(openingSchema);
+export const withdrawalsSchema = z.array(withdrawalSchema);
+export const transfersSchema = z.array(transferSchema);
+
+export const openingResponseSchema = z.object({
+  replayed: z.boolean(),
+  commandId: z.uuid(),
+  opening: openingSchema.extend({ cashMovementId: z.uuid() }),
+});
+
+export const withdrawalResponseSchema = z.object({
+  replayed: z.boolean(),
+  commandId: z.uuid(),
+  withdrawal: withdrawalSchema.extend({ cashMovementId: z.uuid() }),
+});
+
+export const transferResponseSchema = z.object({
+  replayed: z.boolean(),
+  commandId: z.uuid(),
+  transfer: transferSchema.extend({
+    sourceMovementId: z.uuid(),
+    destinationMovementId: z.uuid(),
+  }),
+});
+
+export const partnersSchema = z.array(
+  z.object({
+    partyId: z.uuid(),
+    displayName: z.string(),
+    taxId: z.string().nullable(),
+    status: z.enum(["active", "inactive"]),
+  }),
+);

@@ -27,6 +27,7 @@ import { createEmptyCatalog } from "./catalog-memory.js";
 import { CatalogSellerGateway } from "./catalog-seller.js";
 import { CATALOG, CatalogController } from "./catalog.controller.js";
 import { ExpensesController } from "./expenses.controller.js";
+import { TreasuryController } from "./treasury.controller.js";
 import { SalesController } from "./sales.controller.js";
 import { HealthController } from "./health.controller.js";
 import { CsrfGuard } from "./csrf.guard.js";
@@ -181,6 +182,7 @@ export class AppModule {
         CatalogController,
         SalesController,
         ExpensesController,
+        TreasuryController,
       ],
       providers: [
         { provide: RUNTIME_CONFIG, useValue: config },

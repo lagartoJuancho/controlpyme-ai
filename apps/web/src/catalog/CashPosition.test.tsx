@@ -85,6 +85,6 @@ describe("CashPosition", () => {
       cash: { status: "unauthorized" },
     };
     render(<CashPosition load={async () => denied} />);
-    expect(await screen.findAllByText("Tenés que iniciar sesión.")).toHaveLength(2);
+    expect(await screen.findAllByText("Tenés que iniciar sesión.")).toHaveLength(5);
   });
 });
