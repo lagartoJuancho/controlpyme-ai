@@ -81,6 +81,12 @@ export {
   tenantOwnedPrimaryKey,
   // Access identity schema tables (#65)
   accessSchema,
+  auditSchema,
+  commandAuditEvent,
+  commandProbe,
+  idempotencyRecord,
+  outboxMessage,
+  systemSchema,
   membership,
   membershipRoleEnum,
   membershipStatusEnum,
@@ -90,6 +96,14 @@ export {
   type LogicalSchemaName,
   type PlatformSchemaName,
 } from "./schema/index.js";
+export {
+  commandFingerprint,
+  CommandInputError,
+  executeCommand,
+  IdempotencyConflictError,
+  type CommandSpec,
+  type CommandSuccess,
+} from "./command-runtime.js";
 export { resolveHarnessConnectionString } from "./connection.js";
 export {
   readTenantContext,

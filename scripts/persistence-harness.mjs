@@ -91,7 +91,7 @@ try {
     "-v",
     "ON_ERROR_STOP=1",
     "-c",
-    "DROP SCHEMA IF EXISTS access CASCADE; DROP SCHEMA IF EXISTS persistence CASCADE; DROP SCHEMA IF EXISTS drizzle CASCADE;",
+    "DROP SCHEMA IF EXISTS access CASCADE; DROP SCHEMA IF EXISTS persistence CASCADE; DROP SCHEMA IF EXISTS system CASCADE; DROP SCHEMA IF EXISTS audit CASCADE; DROP SCHEMA IF EXISTS drizzle CASCADE;",
   ]);
 
   run(
@@ -128,7 +128,7 @@ try {
     "-v",
     "ON_ERROR_STOP=1",
     "-c",
-    "DROP SCHEMA IF EXISTS access CASCADE; DROP SCHEMA IF EXISTS persistence CASCADE; DROP SCHEMA IF EXISTS drizzle CASCADE;",
+    "DROP SCHEMA IF EXISTS access CASCADE; DROP SCHEMA IF EXISTS persistence CASCADE; DROP SCHEMA IF EXISTS system CASCADE; DROP SCHEMA IF EXISTS audit CASCADE; DROP SCHEMA IF EXISTS drizzle CASCADE;",
   ]);
 
   run("pnpm", ["--filter", "@controlpyme/persistence", "migrate"], { env: pgEnv });
@@ -331,6 +331,7 @@ try {
       "src/tenant-db-context.integration.test.ts",
       "src/pre-tenant-access.integration.test.ts",
       "src/rls-isolation.integration.test.ts",
+      "src/command-runtime.integration.test.ts",
     ],
     {
       env: {

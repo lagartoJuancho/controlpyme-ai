@@ -19,6 +19,14 @@ export {
   tenantOwnedPrimaryKey,
 } from "./tenant-owned.js";
 export {
+  auditSchema,
+  commandAuditEvent,
+  commandProbe,
+  idempotencyRecord,
+  outboxMessage,
+  systemSchema,
+} from "./command-runtime.js";
+export {
   accessSchema,
   membership,
   membershipRoleEnum,
