@@ -81,6 +81,14 @@ export {
   tenantOwnedPrimaryKey,
   // Access identity schema tables (#65)
   accessSchema,
+  company,
+  customer,
+  financialAccount,
+  organizationSchema,
+  partiesSchema,
+  party,
+  seller,
+  treasurySchema,
   auditSchema,
   commandAuditEvent,
   commandProbe,
@@ -96,6 +104,21 @@ export {
   type LogicalSchemaName,
   type PlatformSchemaName,
 } from "./schema/index.js";
+export {
+  MasterDataError,
+  openFinancialAccount,
+  readSellerAssociation,
+  registerCompany,
+  registerParty,
+  type CompanyProfile,
+  type CompanyRegistration,
+  type FinancialAccountKind,
+  type FinancialAccountOpening,
+  type FinancialAccountRecord,
+  type PartyRecord,
+  type PartyRegistration,
+  type SellerAssociation,
+} from "./master-data.js";
 export {
   commandFingerprint,
   CommandInputError,
