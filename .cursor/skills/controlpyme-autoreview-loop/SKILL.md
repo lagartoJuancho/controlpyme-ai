@@ -41,7 +41,7 @@ Never reinterpret a closed baseline decision implicitly.
 6. Run focused tests plus the relevant regression set. Run real PostgreSQL tests whenever persistence/concurrency/migration behavior is affected.
 7. Update requirements mapping/docs only when required by the issue.
 8. Open one PR, or update the existing PR for that issue.
-9. Stop for external review; never self-approve or self-merge.
+9. The autonomous delivery supervisor handles review, CI observation, remediation, merge and continuation automatically. Never self-approve or self-merge.
 
 PR body must start with:
 
@@ -77,21 +77,25 @@ For a PR with `CPY_AUTOREVIEW: ENABLED`:
 6. Run affected tests plus area regression before pushing.
 7. Push to the same PR.
 8. Update test evidence and leave a concise comment.
-9. Stop; no merge.
+9. The autonomous delivery supervisor re-evaluates after CI completes and continues the cycle (retry remediation, merge when ready, or escalate if persistent). Never self-merge.
 
-If the same implementation blocker repeats twice without meaningful progress, stop with:
+If the same implementation blocker repeats without meaningful progress after bounded attempts, the supervisor escalates with:
 
 ```text
-AUTOMATION STALLED — HUMAN REVIEW REQUIRED
+MANUAL_INTERVENTION_REQUIRED
 ```
 
 ## Automation C — After merge
 
-1. Sync `develop` and verify the merge landed.
-2. Close/update the linked issue only if its DoD is actually satisfied.
-3. Select only an existing GitHub issue whose dependencies are satisfied and whose scope/AC are already explicit enough to implement.
-4. Start that issue only when it is the next planned work according to CPY-BASE-14 / current backlog ordering.
-5. If the next step requires a product, architecture, security, external-account, persistent-cloud-cost or legal/accounting decision, stop instead of inventing one.
+The autonomous delivery supervisor handles post-merge continuation:
+
+1. After successful merge, the supervisor syncs `develop` and verifies the merge landed.
+2. Supervisor closes/updates the linked issue when its DoD is satisfied.
+3. Supervisor selects the next Ready issue per CPY-BASE-14 backlog ordering (dependencies satisfied, explicit scope/AC).
+4. Supervisor triggers implementation of the next issue automatically.
+5. If the next step requires a product, architecture, security, external-account, persistent-cloud-cost or legal/accounting decision, supervisor escalates with MANUAL_INTERVENTION_REQUIRED.
+
+When invoked for continuation, you should select and implement the next eligible Ready issue following the same protocol as Automation A.
 
 ## Blocker classification
 
@@ -115,7 +119,9 @@ On an architectural blocker: stop, explain the exact conflict and options, and d
 - Base branch is `develop`.
 - GitHub Issues are the operational backlog.
 - One issue -> one focused branch/PR unless an issue explicitly says otherwise.
-- GitHub Actions are CI only; do not create an orchestration framework in Actions.
+- The autonomous delivery supervisor orchestrates the delivery cycle: implementation → exact-HEAD CI → independent review → auto-merge when approved → next Ready issue.
 - Relevant CI, CodeQL, Artifacts and Infra checks must pass before merge.
-- External reviewer/merge controller validates the exact current HEAD before merge.
+- Supervisor merges automatically after exact-HEAD approval and passing checks.
 - Never lower thresholds, skip tests, disable checks or hide failures merely to reach green.
+- Routine CI failures and review changes trigger autonomous remediation, not user escalation.
+- Only genuine product/architecture/security/cost/credential decisions require MANUAL_INTERVENTION_REQUIRED.

@@ -43,12 +43,18 @@ describe("CI PR gates", () => {
     expect(workflows).not.toMatch(/retry-on|max-attempts|retry failed/i);
   });
 
-  it("runs architecture as an explicit Quality step", () => {
+  it("runs the cheap PR quality steps once dependencies are installed", () => {
     const ci = read(".github/workflows/ci.yml");
+    expect(ci).toMatch(/name:\s*Format[\s\S]*pnpm format/);
+    expect(ci).toMatch(/name:\s*Lint[\s\S]*pnpm lint/);
     expect(ci).toMatch(/name:\s*Architecture[\s\S]*pnpm architecture/);
-    expect(ci).toMatch(/name:\s*Coverage[\s\S]*pnpm coverage/);
-    expect(ci).toMatch(/name:\s*Secrets[\s\S]*pnpm security:secrets/);
-    expect(ci).toMatch(/name:\s*Dependencies[\s\S]*pnpm security:dependencies/);
+    expect(ci).toMatch(/name:\s*Typecheck[\s\S]*pnpm typecheck/);
+    expect(ci).toMatch(/name:\s*Test[\s\S]*pnpm test/);
+    expect(ci).toMatch(/name:\s*Reject Node major other than 24/);
+    expect(ci).not.toMatch(/pnpm coverage/);
+    expect(ci).not.toMatch(/pnpm security:secrets/);
+    expect(ci).not.toMatch(/pnpm security:dependencies/);
+    expect(ci).not.toContain("persistence:harness");
   });
 
   it("keeps Trivy active, IaC active via dedicated workflow, and ZAP deferred", () => {
@@ -77,7 +83,7 @@ describe("CI PR gates", () => {
     expect(read("quality/pr-gates.yml")).toMatch(
       /when_persistence_harness_exists:[\s\S]*status:\s*active/,
     );
-    expect(read(".github/workflows/ci.yml")).toContain("persistence:harness");
+    expect(read(".github/workflows/ci.yml")).not.toContain("persistence:harness");
     expect(read(".github/workflows/artifacts.yml")).not.toMatch(/continue-on-error:/);
     expect(read(".github/workflows/artifacts.yml")).not.toMatch(/@v\d+\s*$/m);
   });

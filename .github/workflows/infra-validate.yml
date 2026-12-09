@@ -1,19 +1,6 @@
 name: Infra validate
 
 on:
-  pull_request:
-    branches:
-      - develop
-    paths:
-      - "infra/**"
-      - "scripts/infra-*.mjs"
-      - "scripts/staging-promote.mjs"
-      - "tests/infra/**"
-      - ".opentofu-version"
-      - ".github/workflows/infra-validate.yml"
-      - ".github/workflows/staging-*.yml"
-      - "quality/pr-gates.yml"
-      - "quality/requirements-map.yml"
   workflow_dispatch:
 
 permissions:

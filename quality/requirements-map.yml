@@ -610,8 +610,29 @@ requirements:
       modules: [audit]
     verification:
       - type: audit-test
-        ref: planned/audit-event-append-only
+        ref: planned/audit-event-append-only-persistence
     status: PLANNED
+    notes: "AuditEvent contract types exist in #76; append-only persistence (no ordinary modification after insert) is not implemented"
+
+  - id: D-ARCH-077
+    source: CPY-BASE-13
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-006]
+    vertical_slices: []
+    implementation:
+      modules: [audit]
+      pr: "#76"
+      files:
+        - packages/contracts/src/audit/actor.ts
+        - packages/contracts/src/audit/audit-event.ts
+    verification:
+      - type: unit-test
+        ref: tests/contracts/audit/actor.test.ts
+      - type: unit-test
+        ref: tests/contracts/audit/audit-event.test.ts
+    status: PARTIAL
+    notes: "Contract carries actor id and an optional minimal actor snapshot; persistence of that historical snapshot is not implemented"
 
   - id: D-ARCH-078
     source: CPY-BASE-13
@@ -620,11 +641,19 @@ requirements:
     epics: [EP-14-006]
     vertical_slices: []
     implementation:
-      modules: [audit, command-runtime]
+      modules: [audit]
+      pr: "#76"
+      files:
+        - packages/contracts/src/audit/correlation.ts
+        - packages/contracts/src/audit/audit-event.ts
     verification:
-      - type: audit-test
-        ref: planned/command-correlation-causation-distinct
-    status: PLANNED
+      - type: unit-test
+        ref: tests/contracts/audit/correlation.test.ts
+      - type: unit-test
+        ref: tests/contracts/audit/audit-event.test.ts
+      - type: property-test
+        ref: tests/contracts/audit/audit-event.property.test.ts
+    status: IMPLEMENTED
 
   - id: D-ARCH-079
     source: CPY-BASE-13
@@ -634,10 +663,15 @@ requirements:
     vertical_slices: []
     implementation:
       modules: [audit]
+      pr: "#76"
+      files:
+        - packages/contracts/src/audit/ordinal.ts
     verification:
-      - type: audit-test
-        ref: planned/event-ordinal-ordering
-    status: PLANNED
+      - type: unit-test
+        ref: tests/contracts/audit/ordinal.test.ts
+      - type: property-test
+        ref: tests/contracts/audit/audit-event.property.test.ts
+    status: IMPLEMENTED
 
   - id: D-ARCH-080
     source: CPY-BASE-13
@@ -647,10 +681,65 @@ requirements:
     vertical_slices: []
     implementation:
       modules: [audit]
+      pr: "#76"
+      files:
+        - packages/contracts/src/audit/snapshot.ts
+        - packages/contracts/src/audit/json-value.ts
     verification:
-      - type: audit-test
-        ref: planned/semantic-before-after
-    status: PLANNED
+      - type: unit-test
+        ref: tests/contracts/audit/snapshot.test.ts
+    status: IMPLEMENTED
+
+  - id: D-ARCH-081
+    source: CPY-BASE-13
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-006]
+    vertical_slices: []
+    implementation:
+      modules: [audit]
+      pr: "#76"
+      files:
+        - packages/contracts/src/audit/snapshot.ts
+    verification:
+      - type: unit-test
+        ref: tests/contracts/audit/snapshot.test.ts
+    status: IMPLEMENTED
+
+  - id: D-ARCH-084
+    source: CPY-BASE-13
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-006]
+    vertical_slices: []
+    implementation:
+      modules: [audit]
+      pr: "#76"
+      files:
+        - packages/contracts/src/audit/rule-version.ts
+    verification:
+      - type: unit-test
+        ref: tests/contracts/audit/rule-version.test.ts
+    status: IMPLEMENTED
+
+  - id: D-ARCH-087
+    source: CPY-BASE-13
+    criticality: CRITICAL
+    milestone: M0
+    epics: [EP-14-006]
+    vertical_slices: []
+    implementation:
+      modules: [audit]
+      pr: "#76"
+      files:
+        - packages/contracts/src/audit/audit-event.ts
+    verification:
+      - type: unit-test
+        ref: tests/contracts/audit/audit-event.test.ts
+      - type: unit-test
+        ref: tests/contracts/audit/serialize.test.ts
+    status: IMPLEMENTED
+    notes: "FinancialAuditEvent and SecurityAuditEvent are distinct; telemetry domains rejected"
 
   - id: D-ARCH-088
     source: CPY-BASE-13
@@ -659,11 +748,97 @@ requirements:
     epics: [EP-14-006]
     vertical_slices: []
     implementation:
-      modules: [evidence, audit]
+      modules: [audit]
+      pr: "#76"
+      scope: "Contract-level only"
+      files:
+        - packages/contracts/src/audit/evidence.ts
+        - packages/contracts/src/audit/subject.ts
+        - packages/contracts/src/audit/rule-version.ts
     verification:
-      - type: integration-test
-        ref: planned/evidence-identity
-    status: PLANNED
+      - type: unit-test
+        ref: tests/contracts/audit/evidence.test.ts
+      - type: unit-test
+        ref: tests/contracts/audit/subject.test.ts
+      - type: unit-test
+        ref: tests/contracts/audit/rule-version.test.ts
+    status: PARTIAL
+    notes: "Evidence identity contracts implemented; persistence and storage pending"
+
+  - id: D-AUD-004
+    source: CPY-BASE-12
+    criticality: CRITICAL
+    milestone: M0
+    epics: [EP-14-006]
+    vertical_slices: []
+    implementation:
+      modules: [audit]
+      pr: "#76"
+      files:
+        - packages/contracts/src/audit/actor.ts
+        - packages/contracts/src/audit/audit-event.ts
+    verification:
+      - type: unit-test
+        ref: tests/contracts/audit/actor.test.ts
+      - type: unit-test
+        ref: tests/contracts/audit/audit-event.test.ts
+      - type: property-test
+        ref: tests/contracts/audit/audit-event.property.test.ts
+    status: IMPLEMENTED
+    notes: "HUMAN/SYSTEM/AI/EXTERNAL actor kinds; AI cannot be material confirmer"
+
+  - id: D-AUD-006
+    source: CPY-BASE-12
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-006]
+    vertical_slices: []
+    implementation:
+      modules: [audit]
+      pr: "#76"
+      files:
+        - packages/contracts/src/audit/channel.ts
+    verification:
+      - type: unit-test
+        ref: tests/contracts/audit/channel.test.ts
+    status: IMPLEMENTED
+
+  - id: D-AUD-015
+    source: CPY-BASE-12
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-006]
+    vertical_slices: []
+    implementation:
+      modules: [audit]
+      pr: "#76"
+      files:
+        - packages/contracts/src/audit/correlation.ts
+        - packages/contracts/src/audit/audit-event.ts
+    verification:
+      - type: unit-test
+        ref: tests/contracts/audit/correlation.test.ts
+      - type: unit-test
+        ref: tests/contracts/audit/audit-event.test.ts
+    status: IMPLEMENTED
+    notes: "Material FinancialAuditEvent requires correlation_id; derived requires causation_id"
+
+  - id: D-AUD-060
+    source: CPY-BASE-12
+    criticality: CRITICAL
+    milestone: M0
+    epics: [EP-14-006]
+    vertical_slices: []
+    implementation:
+      modules: [audit]
+      pr: "#76"
+      files:
+        - packages/contracts/src/audit/audit-event.ts
+    verification:
+      - type: unit-test
+        ref: tests/contracts/audit/audit-event.test.ts
+    status: IMPLEMENTED
+    notes: "FinancialAuditEvent ≠ SecurityAuditEvent; telemetry domains rejected"
 
   - id: D-ARCH-206
     source: CPY-BASE-13
@@ -1827,3 +2002,23 @@ requirements:
       smoke PASS, Option-D teardown, convergence NO_CHANGES). Full BASE-13 RC gate still depends
       on later browser/golden/RLS/migration/performance/integrity/backup and related gates.
       Not COVERED.
+
+  - id: D-DELIVERY-101
+    source: CPY-BASE-14
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-002]
+    vertical_slices: []
+    implementation:
+      modules: [platform]
+      issue: "#101"
+    verification:
+      - type: unit-test
+        ref: tests/delivery-v2/worker-loop.test.ts
+      - type: unit-test
+        ref: tests/delivery-v2/worker-delivery-complete.test.ts
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      Unit tests cover publish, exact-SHA review checkout, evidence-based final gates, the GitHub
+      squash merge SHA, and the DONE/NEXT_READY checkpoint lifecycle. Not COVERED: there is no live
+      GitHub merge evidence yet. Documentation is not test evidence.

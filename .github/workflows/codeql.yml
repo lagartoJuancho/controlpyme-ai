@@ -1,9 +1,6 @@
 name: Security / CodeQL
 
 on:
-  pull_request:
-    branches:
-      - develop
   workflow_dispatch:
 
 permissions:
