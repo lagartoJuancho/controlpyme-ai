@@ -1,19 +1,14 @@
 import { sql } from "drizzle-orm";
-import {
-  bigint,
-  check,
-  date,
-  pgSchema,
-  text,
-  timestamp,
-  uniqueIndex,
-  uuid,
-} from "drizzle-orm/pg-core";
+import { bigint, check, date, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { sale } from "./confirmed-sale.js";
 import { customer, financialAccount, treasurySchema } from "./master-data.js";
 import { currencyColumn } from "./money-columns.js";
+import { payment } from "./payment.js";
+import { reconciliationSchema } from "./reconciliation.js";
 import { tenantWorkspacePolicy } from "./rls.js";
 import { tenantOwnedForeignKey, tenantOwnedPrimaryKey } from "./tenant-owned.js";
+
+export { reconciliationSchema };
 
 /**
  * Collection, its cash movement, and the sale allocation (EP-14-010, VS-02).
@@ -22,8 +17,6 @@ import { tenantOwnedForeignKey, tenantOwnedPrimaryKey } from "./tenant-owned.js"
  * the collection is fully allocated and no cash movement is written.
  * Opening balances are not stored. A balance is the sum of confirmed movements.
  */
-
-export const reconciliationSchema = pgSchema("reconciliation");
 
 export const collection = treasurySchema
   .table(
@@ -70,7 +63,8 @@ export const cashMovement = treasurySchema
       workspaceId: uuid("workspace_id").notNull(),
       id: uuid("id").notNull(),
       financialAccountId: uuid("financial_account_id").notNull(),
-      collectionId: uuid("collection_id").notNull(),
+      collectionId: uuid("collection_id"),
+      paymentId: uuid("payment_id"),
       direction: text("direction").notNull(),
       currency: currencyColumn(),
       amountMinor: bigint("amount_minor", { mode: "bigint" }).notNull(),
@@ -95,8 +89,24 @@ export const cashMovement = treasurySchema
         foreignWorkspaceId: collection.workspaceId,
         foreignId: collection.id,
       }),
+      tenantOwnedForeignKey({
+        name: "cash_movement_payment_fk",
+        workspaceId: table.workspaceId,
+        parentId: table.paymentId,
+        foreignWorkspaceId: payment.workspaceId,
+        foreignId: payment.id,
+      }),
       uniqueIndex("cash_movement_collection_uq").on(table.workspaceId, table.collectionId),
+      uniqueIndex("cash_movement_payment_uq").on(table.workspaceId, table.paymentId),
       check("cash_movement_direction", sql`${table.direction} IN ('in', 'out')`),
+      check(
+        "cash_movement_one_source",
+        sql`(
+          (${table.collectionId} IS NOT NULL AND ${table.paymentId} IS NULL AND ${table.direction} = 'in')
+          OR
+          (${table.paymentId} IS NOT NULL AND ${table.collectionId} IS NULL AND ${table.direction} = 'out')
+        )`,
+      ),
       check("cash_movement_amount_positive", sql`${table.amountMinor} > 0`),
       tenantWorkspacePolicy("cash_movement_workspace"),
     ],
