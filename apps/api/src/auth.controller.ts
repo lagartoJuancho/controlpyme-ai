@@ -22,6 +22,7 @@ import type { ObservabilityRuntime } from "@controlpyme/observability";
 import {
   IdentityResolutionError,
   SessionService,
+  toActorView,
   WorkOSConfigurationError,
   type ActorContext,
   type IdentityResolutionService,
@@ -29,6 +30,11 @@ import {
 } from "@controlpyme/access";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { Actor } from "./actor.decorator.js";
+import {
+  CapabilityGuard,
+  RequestWorkspaceGuard,
+  RequireCapability,
+} from "./authorization.guard.js";
 import { SESSION_COOKIE_NAME, SessionGuard } from "./session.guard.js";
 import { OBSERVABILITY_RUNTIME } from "./tokens.js";
 
@@ -138,7 +144,7 @@ export class AuthController {
   }
 
   @Post("logout")
-  @UseGuards(SessionGuard)
+  @UseGuards(SessionGuard, RequestWorkspaceGuard)
   async logout(
     @Actor() actor: ActorContext,
     @Req() request: FastifyRequest,
@@ -156,15 +162,10 @@ export class AuthController {
   }
 
   @Get("me")
-  @UseGuards(SessionGuard)
+  @UseGuards(SessionGuard, CapabilityGuard)
+  @RequireCapability("session.use")
   async me(@Actor() actor: ActorContext) {
-    return {
-      userId: actor.userId,
-      workspaceId: actor.workspaceId,
-      role: actor.role,
-      membershipStatus: actor.membershipStatus,
-      authorizationVersion: actor.authorizationVersion,
-    };
+    return toActorView(actor);
   }
 
   private oauthCookieOptions() {

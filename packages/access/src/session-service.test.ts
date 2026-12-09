@@ -5,12 +5,15 @@ import {
   type InMemoryPreTenantAccess,
   type PreTenantMembership,
 } from "@controlpyme/persistence";
+import { authorize } from "./authorization.js";
 import type { ISellerAssociationValidator } from "./seller-association-validator.js";
+import type { ISellerScopeResolver } from "./seller-scope.js";
 import { SessionService } from "./session-service.js";
 
 const USER = "11111111-1111-4111-8111-111111111111";
 const OTHER_USER = "33333333-3333-4333-8333-333333333333";
 const WORKSPACE = "22222222-2222-4222-8222-222222222222";
+const SELLER = "44444444-4444-4444-8444-444444444444";
 const AUTH_TIME = new Date("2026-01-01T00:00:00.000Z");
 const HOUR = 60 * 60 * 1000;
 
@@ -168,6 +171,9 @@ describe("SessionService", () => {
         membershipStatus: "ACTIVE",
         authorizationVersion: 3,
         sessionId: created.sessionId,
+        capabilities: ["session.use"],
+        scopes: [{ kind: "workspace", workspaceId: WORKSPACE }],
+        authAssurance: { level: "session", authTime: AUTH_TIME },
       },
     });
     expect(access.listSessions()[0]?.lastActivityAt.toISOString()).toBe(now.toISOString());
@@ -382,6 +388,57 @@ describe("SessionService", () => {
       authorizationVersion: 1,
       authTime: AUTH_TIME,
     });
-    expect((await sessions.validateSession(withoutValidator.token)).valid).toBe(true);
+    const unresolved = await sessions.validateSession(withoutValidator.token);
+    expect(unresolved.valid).toBe(true);
+    if (unresolved.valid) {
+      expect(unresolved.context.capabilities).toEqual([]);
+      expect(authorize(unresolved.context, "session.use")).toEqual({
+        outcome: "unauthorized",
+        reason: "seller_scope_unresolved",
+      });
+    }
+  });
+
+  it("grants seller scope only when the resolver returns one seller id", async () => {
+    const access = createInMemoryPreTenantAccess();
+    await seed(access, { role: "SELLER" });
+    const resolved: ISellerScopeResolver = {
+      async resolveSellerScope() {
+        return { outcome: "resolved", sellerId: SELLER };
+      },
+    };
+    const ambiguous: ISellerScopeResolver = {
+      async resolveSellerScope() {
+        return { outcome: "ambiguous" };
+      },
+    };
+    const sessions = new SessionService(access, undefined, () => AUTH_TIME, resolved);
+    const created = await sessions.createSession({
+      userId: USER,
+      workspaceId: WORKSPACE,
+      authorizationVersion: 1,
+      authTime: AUTH_TIME,
+    });
+    const valid = await sessions.validateSession(created.token);
+    expect(valid.valid).toBe(true);
+    if (valid.valid) {
+      expect(valid.context.scopes).toEqual([
+        { kind: "seller", workspaceId: WORKSPACE, sellerId: SELLER },
+      ]);
+      expect(authorize(valid.context, "session.use", { sellerId: SELLER }).outcome).toBe("allow");
+      expect(authorize(valid.context, "access.membership.read")).toEqual({
+        outcome: "unauthorized",
+        reason: "missing_capability",
+      });
+    }
+    const denied = new SessionService(access, undefined, () => AUTH_TIME, ambiguous);
+    const ambiguousSession = await denied.validateSession(created.token);
+    expect(ambiguousSession.valid).toBe(true);
+    if (ambiguousSession.valid) {
+      expect(authorize(ambiguousSession.context, "session.use")).toEqual({
+        outcome: "unauthorized",
+        reason: "seller_scope_unresolved",
+      });
+    }
   });
 });

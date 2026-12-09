@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it } from "vitest";
 import { createHarnessPreTenantAccess, type PreTenantHandle } from "@controlpyme/persistence";
+import { authorize } from "./authorization.js";
 import { SessionService } from "./session-service.js";
 
 describe("SessionService PostgreSQL 18", () => {
@@ -93,6 +94,62 @@ describe("SessionService PostgreSQL 18", () => {
     );
     expect(stored?.externalSessionId).toBe("sid_db_1");
     expect(stored?.tokenHash).not.toContain(created.token);
+    if (valid.valid) {
+      expect(valid.context.capabilities).toEqual([
+        "session.use",
+        "access.membership.read",
+        "access.membership.mutate",
+      ]);
+      expect(valid.context.scopes).toEqual([
+        { kind: "workspace", workspaceId: active.workspaceId },
+      ]);
+      expect(authorize(valid.context, "sale.create")).toEqual({
+        outcome: "unauthorized",
+        reason: "unknown_capability",
+      });
+    }
+  });
+
+  it("denies seller scope when no Seller association is stored", async () => {
+    const db = createHarnessPreTenantAccess();
+    access = db;
+    await db.reset();
+    const userId = randomUUID();
+    const workspaceId = randomUUID();
+    await db.insertWorkspace({
+      id: workspaceId,
+      name: "Acme",
+      workosOrganizationId: `org_${workspaceId}`,
+    });
+    await db.insertUser({
+      id: userId,
+      workosUserId: `user_${userId}`,
+      email: "ada@example.com",
+      name: "Ada",
+    });
+    await db.insertMembership({
+      userId,
+      workspaceId,
+      role: "SELLER",
+      status: "ACTIVE",
+      authorizationVersion: 1,
+    });
+    const sessions = new SessionService(db);
+    const created = await sessions.createSession({
+      userId,
+      workspaceId,
+      authorizationVersion: 1,
+      authTime: new Date(),
+    });
+    const valid = await sessions.validateSession(created.token);
+    expect(valid.valid).toBe(true);
+    if (valid.valid) {
+      expect(valid.context.capabilities).toEqual([]);
+      expect(authorize(valid.context, "session.use")).toEqual({
+        outcome: "unauthorized",
+        reason: "seller_scope_unresolved",
+      });
+    }
   });
 
   it("invalidates a session when it is revoked, the membership is suspended, or the version changes", async () => {

@@ -227,7 +227,47 @@ describe("auth HTTP", () => {
       userId: USER,
       workspaceId: WORKSPACE,
       authorizationVersion: 3,
+      role: "ADMIN",
+      capabilities: ["session.use", "access.membership.read", "access.membership.mutate"],
+      authAssurance: { level: "session" },
     });
+
+    const conflict = await http.inject({
+      method: "GET",
+      url: "/auth/me",
+      headers: {
+        cookie: `${SESSION_COOKIE_NAME}=${session}`,
+        "x-workspace-id": "33333333-3333-4333-8333-333333333333",
+      },
+    });
+    expect(conflict.statusCode).toBe(403);
+
+    const malformed = await http.inject({
+      method: "GET",
+      url: "/auth/me?workspaceId=not-a-uuid",
+      headers: { cookie: `${SESSION_COOKIE_NAME}=${session}` },
+    });
+    expect(malformed.statusCode).toBe(422);
+
+    const ambiguous = await http.inject({
+      method: "GET",
+      url: `/auth/me?workspaceId=${WORKSPACE}`,
+      headers: {
+        cookie: `${SESSION_COOKIE_NAME}=${session}`,
+        "x-workspace-id": "33333333-3333-4333-8333-333333333333",
+      },
+    });
+    expect(ambiguous.statusCode).toBe(422);
+
+    const bound = await http.inject({
+      method: "GET",
+      url: `/auth/me?workspaceId=${WORKSPACE}`,
+      headers: {
+        cookie: `${SESSION_COOKIE_NAME}=${session}`,
+        "x-workspace-id": WORKSPACE,
+      },
+    });
+    expect(bound.statusCode).toBe(200);
 
     const missing = await http.inject({
       method: "POST",
