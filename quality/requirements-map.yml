@@ -281,12 +281,17 @@ requirements:
         ref: packages/persistence/src/expense-payment.integration.test.ts
       - type: postgresql-integration
         ref: packages/persistence/src/treasury-position.integration.test.ts
+      - type: postgresql-integration
+        ref: packages/persistence/src/catalog.integration.test.ts
+      - type: unit-test
+        ref: apps/api/src/catalog.controller.test.ts
     status: IMPLEMENTED_UNVERIFIED
     notes: >
       Account balance is the sum of confirmed cash movements, including opening
       balances, partner withdrawals and transfer legs. Consolidated cash sums
       only accounts with included_in_cash. Canje is excluded and has no movement.
-      An outgoing payment reduces the same balance.
+      An outgoing payment reduces the same balance. The catalog HTTP read uses
+      the ActorContext workspace and returns that same sum.
 
   - id: R-EXP-001
     source: CPY-BASE-03
@@ -1981,11 +1986,16 @@ requirements:
         ref: packages/access/src/seller-scope.test.ts
       - type: postgresql-integration
         ref: packages/access/src/session-service.integration.test.ts
+      - type: unit-test
+        ref: apps/api/src/catalog.controller.test.ts
+      - type: postgresql-integration
+        ref: packages/persistence/src/catalog.integration.test.ts
     status: IMPLEMENTED_UNVERIFIED
     notes: >
       SELLER scope is granted only for an ACTIVE membership when the resolver returns exactly
       one seller id. Absent, ambiguous, or invalid associations produce no capabilities.
-      FailClosedSellerScopeResolver stays absent until EP-14-008 stores the Seller association.
+      The API resolver reads parties.seller inside TenantDbContext. The default
+      FailClosedSellerScopeResolver stays absent when no resolver is injected.
       Independent security review is still open.
 
   - id: D-ARCH-252

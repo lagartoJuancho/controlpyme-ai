@@ -3,7 +3,6 @@ import type { RuntimeConfig, SecretReference } from "@controlpyme/config";
 import type { ObservabilityRuntime } from "@controlpyme/observability";
 import {
   createWorkOSClient,
-  FailClosedSellerValidator,
   FakeWorkOSClient,
   IdentityResolutionService,
   SessionService,
@@ -13,6 +12,8 @@ import {
 import {
   createInMemoryPreTenantAccess,
   createPreTenantAccess,
+  openCatalogRead,
+  type CatalogRead,
   type PreTenantHandle,
 } from "@controlpyme/persistence";
 import {
@@ -22,7 +23,11 @@ import {
   WORKOS_CLIENT,
 } from "./auth.controller.js";
 import { CapabilityGuard, RequestWorkspaceGuard } from "./authorization.guard.js";
+import { createEmptyCatalog } from "./catalog-memory.js";
+import { CatalogSellerGateway } from "./catalog-seller.js";
+import { CATALOG, CatalogController } from "./catalog.controller.js";
 import { HealthController } from "./health.controller.js";
+import { RoleGuard } from "./role.guard.js";
 import { SessionGuard } from "./session.guard.js";
 import { OBSERVABILITY_RUNTIME, RUNTIME_CONFIG } from "./tokens.js";
 
@@ -39,6 +44,7 @@ export type ApiAppOptions = {
   resolveSecret?: SecretResolver;
   preTenant?: PreTenantHandle;
   workosClient?: IWorkOSClient;
+  catalog?: CatalogRead;
 };
 
 export const PRE_TENANT = Symbol("PRE_TENANT");
@@ -98,6 +104,32 @@ export async function resolveWorkosClient(
   });
 }
 
+export async function resolveCatalog(
+  config: RuntimeConfig,
+  options: ApiAppOptions = {},
+): Promise<CatalogRead> {
+  if (options.catalog) {
+    return options.catalog;
+  }
+  if (!config.postgres) {
+    if (config.environment === "test" || options.preTenant !== undefined) {
+      return createEmptyCatalog();
+    }
+    throw new ApiConfigurationError("PostgreSQL configuration is required outside test");
+  }
+  const password = await resolveSecretValue(
+    config.postgres.password,
+    options.resolveSecret,
+    "PostgreSQL password secret reference cannot be resolved",
+  );
+  const user = encodeURIComponent(config.postgres.user);
+  const secret = encodeURIComponent(password);
+  const database = encodeURIComponent(config.postgres.database);
+  return openCatalogRead(
+    `postgresql://${user}:${secret}@${config.postgres.host}:${config.postgres.port}/${database}`,
+  );
+}
+
 export async function resolvePreTenant(
   config: RuntimeConfig,
   options: ApiAppOptions = {},
@@ -134,15 +166,18 @@ export class AppModule {
   ): Promise<DynamicModule> {
     const workosClient = await resolveWorkosClient(config, options);
     const preTenant = await resolvePreTenant(config, options);
-    const sessionService = new SessionService(preTenant, new FailClosedSellerValidator());
+    const catalog = await resolveCatalog(config, options);
+    const sellers = new CatalogSellerGateway(catalog);
+    const sessionService = new SessionService(preTenant, sellers, () => new Date(), sellers);
     const identity = new IdentityResolutionService(preTenant);
     return {
       module: AppModule,
-      controllers: [HealthController, AuthController],
+      controllers: [HealthController, AuthController, CatalogController],
       providers: [
         { provide: RUNTIME_CONFIG, useValue: config },
         { provide: OBSERVABILITY_RUNTIME, useValue: observability },
         { provide: PRE_TENANT, useValue: preTenant },
+        { provide: CATALOG, useValue: catalog },
         { provide: WORKOS_CLIENT, useValue: workosClient },
         { provide: IdentityResolutionService, useValue: identity },
         { provide: IDENTITY_RESOLVER, useValue: identity },
@@ -156,6 +191,7 @@ export class AppModule {
         SessionGuard,
         RequestWorkspaceGuard,
         CapabilityGuard,
+        RoleGuard,
       ],
     };
   }

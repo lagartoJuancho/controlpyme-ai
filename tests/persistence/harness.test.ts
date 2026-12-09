@@ -66,6 +66,7 @@ describe("persistence harness foundation", () => {
     expect(read("scripts/persistence-harness.mjs")).toContain(
       "treasury-position.integration.test.ts",
     );
+    expect(read("scripts/persistence-harness.mjs")).toContain("catalog.integration.test.ts");
   });
 
   it("keeps the PostgreSQL harness script out of the cheap PR workflow", () => {
