@@ -56,13 +56,14 @@ const confirmedSaleSchema = z.object({
   vatAmountMinor: z.string(),
   totalAmountMinor: z.string(),
   salesVatRate: z.literal("0.21"),
-  commissionRateSnapshot: z.null(),
+  commissionRateSnapshot: z.string().nullable(),
+  commissionAmountMinor: z.string().regex(/^\d+$/),
   invoicingState: z.literal("not_invoiced"),
   collectionState: z.enum(["pending", "partial", "collected"]),
   receivableId: z.uuid(),
   receivableOpenAmountMinor: z.string(),
   cashMoved: z.literal(false),
-  commissionGenerated: z.literal(false),
+  commissionGenerated: z.boolean(),
 });
 
 export const confirmedSalesSchema = z.array(confirmedSaleSchema);

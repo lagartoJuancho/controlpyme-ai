@@ -69,6 +69,11 @@ describe("operational dashboard", () => {
       },
       collectedAmountMinor: "90000",
       receivableOpenAmountMinor: "363500",
+      commissions: {
+        accruedAmountMinor: "10000",
+        paidAmountMinor: "4000",
+        pendingAmountMinor: "6000",
+      },
       economicExpenseAmountMinor: "18000",
       paidAmountMinor: "5000",
       payableOpenAmountMinor: "15100",
@@ -105,6 +110,8 @@ describe("operational dashboard", () => {
     expect(sql).toContain("collection_sale_allocation");
     expect(sql).toContain("payment_expense_allocation");
     expect(sql).toContain("cash_position_movement");
+    expect(sql).toContain("commission_cash_movement");
+    expect(sql).toContain("commissions.sale_commission");
     expect(sql).not.toContain("open_amount_minor");
   });
 
@@ -130,6 +137,11 @@ describe("operational dashboard", () => {
       },
       collectedAmountMinor: "60000",
       receivableOpenAmountMinor: "121500",
+      commissions: {
+        accruedAmountMinor: "10000",
+        paidAmountMinor: "0",
+        pendingAmountMinor: "10000",
+      },
     });
   });
 
@@ -228,6 +240,9 @@ function workspaceRow(): Record<string, string | null> {
     sales_net: "300000",
     sales_vat: "63000",
     sales_total: "363000",
+    commissions_accrued: "10000",
+    commissions_paid: "4000",
+    commissions_pending: "6000",
     collected: "90000",
     receivable_open: "363500",
     expense_economic: "18000",
@@ -247,6 +262,9 @@ function sellerRow(): Record<string, string | null> {
     sales_net: "100000",
     sales_vat: "21000",
     sales_total: "121000",
+    commissions_accrued: "10000",
+    commissions_paid: "0",
+    commissions_pending: "10000",
     collected: "60000",
     receivable_open: "121500",
     expense_economic: null,

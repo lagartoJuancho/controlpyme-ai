@@ -58,8 +58,14 @@ describe("Dashboard", () => {
       <Dashboard today={today} load={() => Promise.resolve({ status: "ok", data: seller() })} />,
     );
     expect(
-      await screen.findByText("Ves tus ventas y los cobros imputados a esas ventas."),
+      await screen.findByText(
+        "Ves tus ventas, los cobros imputados a esas ventas y tus comisiones.",
+      ),
     ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Ver comisiones" })).toHaveAttribute(
+      "href",
+      "/comisiones",
+    );
     expect(screen.queryByText("Gastos")).not.toBeInTheDocument();
     expect(screen.queryByText("IVA estimado")).not.toBeInTheDocument();
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
@@ -81,6 +87,11 @@ function workspace(from: string, to: string): OperationalDashboard {
     },
     collectedAmountMinor: empty ? "0" : "90000",
     receivableOpenAmountMinor: "363500",
+    commissions: {
+      accruedAmountMinor: empty ? "0" : "10000",
+      paidAmountMinor: empty ? "0" : "4000",
+      pendingAmountMinor: empty ? "0" : "6000",
+    },
     economicExpenseAmountMinor: empty ? "0" : "18000",
     paidAmountMinor: empty ? "0" : "5000",
     payableOpenAmountMinor: "15100",
@@ -129,5 +140,10 @@ function seller(): OperationalDashboard {
     },
     collectedAmountMinor: "60000",
     receivableOpenAmountMinor: "121500",
+    commissions: {
+      accruedAmountMinor: "10000",
+      paidAmountMinor: "0",
+      pendingAmountMinor: "10000",
+    },
   };
 }

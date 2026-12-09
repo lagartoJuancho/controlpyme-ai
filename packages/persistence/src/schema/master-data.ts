@@ -3,6 +3,7 @@ import {
   boolean,
   check,
   foreignKey,
+  numeric,
   pgSchema,
   text,
   timestamp,
@@ -118,6 +119,9 @@ export const seller = partiesSchema
       workspaceId: uuid("workspace_id").notNull(),
       partyId: uuid("party_id").notNull(),
       userId: uuid("user_id"),
+      // Percent of the confirmed sale net, 0 to 100, at most two decimal places.
+      // Zero is the default so an unconfigured seller does not accrue commission.
+      commissionRate: numeric("commission_rate", { mode: "string" }).notNull().default("0"),
     },
     (table) => [
       tenantOwnedPrimaryKey(table.workspaceId, table.partyId),
@@ -131,6 +135,10 @@ export const seller = partiesSchema
       uniqueIndex("seller_user_workspace_uq")
         .on(table.workspaceId, table.userId)
         .where(sql`${table.userId} IS NOT NULL`),
+      check(
+        "seller_commission_rate",
+        sql`${table.commissionRate} >= 0 AND ${table.commissionRate} <= 100`,
+      ),
       tenantWorkspacePolicy("seller_workspace"),
     ],
   )

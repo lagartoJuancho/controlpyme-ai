@@ -68,6 +68,7 @@ describe("persistence harness foundation", () => {
       "treasury-position.integration.test.ts",
     );
     expect(read("scripts/persistence-harness.mjs")).toContain("dashboard.integration.test.ts");
+    expect(read("scripts/persistence-harness.mjs")).toContain("commission.integration.test.ts");
     expect(read("scripts/persistence-harness.mjs")).toContain("catalog.integration.test.ts");
   });
 

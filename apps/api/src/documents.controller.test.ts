@@ -704,6 +704,7 @@ function confirmedSale(saleId: string) {
     receivableOpenAmountMinor: "121000",
     cashMoved: false as const,
     commissionGenerated: false as const,
+    commissionAmountMinor: "0",
   };
 }
 

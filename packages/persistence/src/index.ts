@@ -211,6 +211,19 @@ export {
   type RecordedPartnerWithdrawal,
 } from "./treasury-position.js";
 export {
+  CommissionError,
+  listSaleCommissions,
+  listSellerCommissionRates,
+  recordCommissionPayment,
+  setSellerCommissionRate,
+  type CommissionPaymentRecording,
+  type ListedSaleCommission,
+  type RecordedCommissionPayment,
+  type SellerCommissionRate,
+  type SellerCommissionRateChange,
+} from "./commission.js";
+export { commissionMinorFromNet, parseCommissionPercent } from "./commission-math.js";
+export {
   confirmSale,
   listConfirmedSales,
   readConfirmedSale,

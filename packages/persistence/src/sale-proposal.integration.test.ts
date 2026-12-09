@@ -110,6 +110,18 @@ describe.runIf(runIntegration)("sale proposal (PostgreSQL 18)", () => {
       [ids],
     );
     await pool.query(`DELETE FROM sales.sale_proposal WHERE workspace_id = ANY($1::uuid[])`, [ids]);
+    await pool.query(
+      `DELETE FROM treasury.commission_cash_movement WHERE workspace_id = ANY($1::uuid[])`,
+      [ids],
+    );
+    await pool.query(
+      `DELETE FROM commissions.commission_payment WHERE workspace_id = ANY($1::uuid[])`,
+      [ids],
+    );
+    await pool.query(
+      `DELETE FROM commissions.sale_commission WHERE workspace_id = ANY($1::uuid[])`,
+      [ids],
+    );
     await pool.query(`DELETE FROM sales.receivable WHERE workspace_id = ANY($1::uuid[])`, [ids]);
     await pool.query(`DELETE FROM sales.sale WHERE workspace_id = ANY($1::uuid[])`, [ids]);
     await pool.query(`DELETE FROM parties.customer WHERE workspace_id = ANY($1::uuid[])`, [ids]);
@@ -231,7 +243,9 @@ describe.runIf(runIntegration)("sale proposal (PostgreSQL 18)", () => {
       totalAmountMinor: "302500",
       invoicingState: "not_invoiced",
       cashMoved: false,
-      commissionRateSnapshot: null,
+      commissionRateSnapshot: "0",
+      commissionGenerated: false,
+      commissionAmountMinor: "0",
     });
     expect(await count(pool, "receivable", workspaceA)).toBe(1);
     expect(await count(pool, "sale", workspaceA)).toBe(1);

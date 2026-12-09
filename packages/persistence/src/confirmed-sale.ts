@@ -4,12 +4,13 @@
  * An active admin confirms a sale the seller closed. The caller enters the net
  * amount. VAT is the company profile rate (0.21), rounded half up to the minor
  * unit, and the total is net plus VAT. The same transaction writes the derived
- * receivable for that total. Cash does not move and no commission is generated.
- * There is no invoice.
+ * receivable for that total and freezes the seller commission percent. A percent
+ * above zero accrues a commission on the net. Cash does not move. There is no invoice.
  */
 import { randomUUID } from "node:crypto";
 import { assertIso4217CurrencyCode } from "@controlpyme/shared-kernel";
 import type pg from "pg";
+import { accrueSaleCommission } from "./commission.js";
 import { CommandInputError, executeCommand, type CommandSuccess } from "./command-runtime.js";
 import { withTenantDbContext } from "./tenant-db-context.js";
 
@@ -58,13 +59,14 @@ export type ConfirmedSale = {
   readonly vatAmountMinor: string;
   readonly totalAmountMinor: string;
   readonly salesVatRate: typeof DOCUMENTED_SALES_VAT_RATE;
-  readonly commissionRateSnapshot: null;
+  readonly commissionRateSnapshot: string | null;
   readonly invoicingState: "not_invoiced";
   readonly collectionState: "pending" | "partial" | "collected";
   readonly receivableId: string;
   readonly receivableOpenAmountMinor: string;
   readonly cashMoved: false;
-  readonly commissionGenerated: false;
+  readonly commissionGenerated: boolean;
+  readonly commissionAmountMinor: string;
 };
 
 type SaleRow = {
@@ -81,6 +83,8 @@ type SaleRow = {
   total_amount_minor: string;
   sales_vat_rate: string;
   commission_rate_snapshot: string | null;
+  commission_generated: boolean;
+  commission_amount_minor: string;
   invoicing_state: string;
   collection_state: string;
   receivable_id: string;
@@ -204,8 +208,8 @@ export async function writeConfirmedSale(
     throw new SaleError("customer must be an active customer in this workspace");
   }
 
-  const seller = await client.query(
-    `SELECT 1
+  const seller = await client.query<{ commission_rate: string }>(
+    `SELECT seller.commission_rate::text AS commission_rate
          FROM parties.seller AS seller
          JOIN parties.party AS party
            ON party.workspace_id = seller.workspace_id AND party.id = seller.party_id
@@ -214,8 +218,17 @@ export async function writeConfirmedSale(
            AND party.status = 'active'`,
     [input.workspaceId, input.sellerPartyId],
   );
-  if ((seller.rowCount ?? 0) !== 1) {
+  const sellerRate = seller.rows[0]?.commission_rate;
+  if ((seller.rowCount ?? 0) !== 1 || sellerRate === undefined) {
     throw new SaleError("seller must be an active seller in this workspace");
+  }
+  let commission: { percent: string; amount: bigint };
+  try {
+    commission = accrueSaleCommission({ net: input.net, commissionPercent: sellerRate });
+  } catch (error) {
+    throw new SaleError(
+      error instanceof Error ? error.message : "seller commission is not readable",
+    );
   }
 
   const vat = (input.net * 21n + 50n) / 100n;
@@ -237,6 +250,8 @@ export async function writeConfirmedSale(
     vat,
     total,
     receivableId,
+    commissionPercent: commission.percent,
+    commissionAmount: commission.amount,
   });
 
   await client.query(
@@ -249,7 +264,7 @@ export async function writeConfirmedSale(
            $1, $2, $3, $4, $5,
            $6, $7, $8, $9,
            $10, $11, $12, $13::numeric,
-           NULL, 'not_invoiced', 'pending'
+           $14::numeric, 'not_invoiced', 'pending'
          )`,
     [
       input.workspaceId,
@@ -265,6 +280,7 @@ export async function writeConfirmedSale(
       vat.toString(),
       total.toString(),
       DOCUMENTED_SALES_VAT_RATE,
+      commission.percent,
     ],
   );
   await client.query(
@@ -274,6 +290,21 @@ export async function writeConfirmedSale(
          ) VALUES ($1, $2, $3, $4, $5, 0, $5)`,
     [input.workspaceId, receivableId, input.saleId, input.currency, total.toString()],
   );
+  if (commission.amount > 0n) {
+    await client.query(
+      `INSERT INTO commissions.sale_commission (
+           workspace_id, id, sale_id, seller_party_id, currency, accrued_amount_minor
+         ) VALUES ($1, $2, $3, $4, $5, $6)`,
+      [
+        input.workspaceId,
+        randomUUID(),
+        input.saleId,
+        input.sellerPartyId,
+        input.currency,
+        commission.amount.toString(),
+      ],
+    );
+  }
   return confirmed;
 }
 
@@ -350,6 +381,8 @@ const SALE_SELECT = `SELECT
          sale.total_amount_minor::text AS total_amount_minor,
          sale.sales_vat_rate::text AS sales_vat_rate,
          sale.commission_rate_snapshot::text AS commission_rate_snapshot,
+         (commission.id IS NOT NULL) AS commission_generated,
+         COALESCE(commission.accrued_amount_minor, 0)::text AS commission_amount_minor,
          sale.invoicing_state,
          sale.collection_state,
          receivable.id::text AS receivable_id,
@@ -363,7 +396,10 @@ const SALE_SELECT = `SELECT
        FROM sales.sale AS sale
        JOIN sales.receivable AS receivable
          ON receivable.workspace_id = sale.workspace_id
-        AND receivable.sale_id = sale.id`;
+        AND receivable.sale_id = sale.id
+       LEFT JOIN commissions.sale_commission AS commission
+         ON commission.workspace_id = sale.workspace_id
+        AND commission.sale_id = sale.id`;
 
 function confirmedSale(input: {
   saleId: string;
@@ -378,6 +414,8 @@ function confirmedSale(input: {
   vat: bigint;
   total: bigint;
   receivableId: string;
+  commissionPercent: string;
+  commissionAmount: bigint;
 }): ConfirmedSale {
   return {
     saleId: input.saleId,
@@ -392,13 +430,14 @@ function confirmedSale(input: {
     vatAmountMinor: input.vat.toString(),
     totalAmountMinor: input.total.toString(),
     salesVatRate: DOCUMENTED_SALES_VAT_RATE,
-    commissionRateSnapshot: null,
+    commissionRateSnapshot: input.commissionPercent,
     invoicingState: "not_invoiced",
     collectionState: "pending",
     receivableId: input.receivableId,
     receivableOpenAmountMinor: input.total.toString(),
     cashMoved: false,
-    commissionGenerated: false,
+    commissionGenerated: input.commissionAmount > 0n,
+    commissionAmountMinor: input.commissionAmount.toString(),
   };
 }
 
@@ -407,7 +446,8 @@ function toConfirmedSale(row: SaleRow): ConfirmedSale {
   const allocated = BigInt(row.allocated_amount_minor);
   if (
     !isDocumentedVatRate(row.sales_vat_rate) ||
-    row.commission_rate_snapshot !== null ||
+    !isStoredCommissionPercent(row.commission_rate_snapshot) ||
+    row.commission_generated !== BigInt(row.commission_amount_minor) > 0n ||
     row.invoicing_state !== "not_invoiced" ||
     row.collection_state !== "pending" ||
     allocated < 0n ||
@@ -430,14 +470,22 @@ function toConfirmedSale(row: SaleRow): ConfirmedSale {
     vatAmountMinor: row.vat_amount_minor,
     totalAmountMinor: row.total_amount_minor,
     salesVatRate: DOCUMENTED_SALES_VAT_RATE,
-    commissionRateSnapshot: null,
+    commissionRateSnapshot: row.commission_rate_snapshot,
     invoicingState: "not_invoiced",
     collectionState,
     receivableId: row.receivable_id,
     receivableOpenAmountMinor: open.toString(),
     cashMoved: false,
-    commissionGenerated: false,
+    commissionGenerated: row.commission_generated,
+    commissionAmountMinor: row.commission_amount_minor,
   };
+}
+
+function isStoredCommissionPercent(value: string | null): boolean {
+  if (value === null) {
+    return true;
+  }
+  return /^(?:100(?:\.0{1,2})?|\d{1,2}(?:\.\d{1,2})?)$/.test(value);
 }
 
 function isDocumentedVatRate(value: string): boolean {

@@ -83,15 +83,21 @@ const claimed = { match: "INSERT INTO system.idempotency_record" };
 const admin = { match: "access.membership" };
 const company = { match: "organization.company", rows: [{ sales_vat_rate: "0.21" }] };
 const customer = { match: "parties.customer" };
-const seller = { match: "parties.seller" };
+const seller = { match: "parties.seller", rows: [{ commission_rate: "0" }] };
 const insertSale = { match: "INSERT INTO sales.sale" };
 const insertReceivable = { match: "INSERT INTO sales.receivable" };
 const audit = { match: "audit.command_audit_event" };
 const outbox = { match: "system.outbox_message" };
 const complete = { match: "UPDATE system.idempotency_record" };
 
-function ready(rate = "0.21"): Script[] {
-  return [claimed, admin, { ...company, rows: [{ sales_vat_rate: rate }] }, customer, seller];
+function ready(rate = "0.21", commissionPercent = "0"): Script[] {
+  return [
+    claimed,
+    admin,
+    { ...company, rows: [{ sales_vat_rate: rate }] },
+    customer,
+    { ...seller, rows: [{ commission_rate: commissionPercent }] },
+  ];
 }
 
 describe("confirmed sale migration", () => {
@@ -150,7 +156,7 @@ describe("confirmed sale command", () => {
     harness.client = null;
   });
 
-  it("stores net, half-up VAT and a receivable without cash or commission", async () => {
+  it("stores net, half-up VAT and a receivable, and accrues commission only above zero", async () => {
     scripted([...ready(), insertSale, insertReceivable, audit, outbox, complete]);
     const created = await confirmSale(pool, confirmation());
     expect(created.replayed).toBe(false);
@@ -160,12 +166,31 @@ describe("confirmed sale command", () => {
       vatAmountMinor: "69300",
       totalAmountMinor: "399300",
       salesVatRate: "0.21",
-      commissionRateSnapshot: null,
+      commissionRateSnapshot: "0",
       invoicingState: "not_invoiced",
       collectionState: "pending",
       receivableOpenAmountMinor: "399300",
       cashMoved: false,
       commissionGenerated: false,
+      commissionAmountMinor: "0",
+    });
+
+    scripted([
+      ...ready("0.21", "10"),
+      insertSale,
+      insertReceivable,
+      { match: "INSERT INTO commissions.sale_commission" },
+      audit,
+      outbox,
+      complete,
+    ]);
+    const accrued = await confirmSale(pool, confirmation({ netAmountMinor: "100000" }));
+    expect(accrued.result).toMatchObject({
+      netAmountMinor: "100000",
+      commissionRateSnapshot: "10",
+      commissionGenerated: true,
+      commissionAmountMinor: "10000",
+      cashMoved: false,
     });
 
     scripted([...ready("0.2100"), insertSale, insertReceivable, audit, outbox, complete]);
@@ -217,6 +242,8 @@ describe("confirmed sale reads", () => {
     total_amount_minor: "399300",
     sales_vat_rate: "0.21",
     commission_rate_snapshot: null,
+    commission_generated: false,
+    commission_amount_minor: "0",
     invoicing_state: "not_invoiced",
     collection_state: "pending",
     receivable_id: "00000000-0000-4000-8000-000000000040",
@@ -240,6 +267,8 @@ describe("confirmed sale reads", () => {
         currency: "ARS",
         cashMoved: false,
         commissionGenerated: false,
+        commissionAmountMinor: "0",
+        commissionRateSnapshot: null,
         receivableOpenAmountMinor: "399300",
       }),
     ]);
@@ -262,7 +291,7 @@ describe("confirmed sale reads", () => {
     scripted([
       {
         match: "FROM sales.sale",
-        rows: [{ ...row, commission_rate_snapshot: "0.05" }],
+        rows: [{ ...row, commission_rate_snapshot: "100.01" }],
       },
     ]);
     await expect(listConfirmedSales(pool, confirmation().workspaceId)).rejects.toBeInstanceOf(

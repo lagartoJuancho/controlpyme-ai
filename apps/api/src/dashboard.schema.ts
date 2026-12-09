@@ -36,6 +36,13 @@ const shared = {
   sales: salesSchema,
   collectedAmountMinor: minor,
   receivableOpenAmountMinor: signedMinor,
+  commissions: z
+    .object({
+      accruedAmountMinor: minor,
+      paidAmountMinor: minor,
+      pendingAmountMinor: minor,
+    })
+    .strict(),
 };
 
 export const dashboardQuerySchema = z
