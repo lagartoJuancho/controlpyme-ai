@@ -176,9 +176,24 @@ export {
   listConfirmedSales,
   readConfirmedSale,
   SaleError,
+  writeConfirmedSale,
   type ConfirmedSale,
   type SaleConfirmation,
 } from "./confirmed-sale.js";
+export {
+  confirmSaleProposal,
+  correctSaleProposal,
+  listPendingSaleProposals,
+  rejectSaleProposal,
+  SaleProposalError,
+  submitSaleProposal,
+  type ConfirmedSaleProposal,
+  type SaleProposal,
+  type SaleProposalCorrection,
+  type SaleProposalResolution,
+  type SaleProposalStatus,
+  type SaleProposalSubmission,
+} from "./sale-proposal.js";
 export {
   MasterDataError,
   openFinancialAccount,

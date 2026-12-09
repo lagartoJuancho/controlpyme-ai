@@ -356,6 +356,19 @@ function sampleCatalog(): CatalogRead {
     recordCollection: async () => {
       throw new Error("not used");
     },
+    listPendingSaleProposals: async () => [],
+    submitSaleProposal: async () => {
+      throw new Error("not used");
+    },
+    correctSaleProposal: async () => {
+      throw new Error("not used");
+    },
+    confirmSaleProposal: async () => {
+      throw new Error("not used");
+    },
+    rejectSaleProposal: async () => {
+      throw new Error("not used");
+    },
     close: async () => {},
   };
 }

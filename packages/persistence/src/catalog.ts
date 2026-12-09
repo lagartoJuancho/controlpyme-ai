@@ -21,6 +21,18 @@ import {
   type SaleConfirmation,
 } from "./confirmed-sale.js";
 import {
+  confirmSaleProposal as confirmSaleProposalCommand,
+  correctSaleProposal as correctSaleProposalCommand,
+  listPendingSaleProposals as listPendingSaleProposalsQuery,
+  rejectSaleProposal as rejectSaleProposalCommand,
+  submitSaleProposal as submitSaleProposalCommand,
+  type ConfirmedSaleProposal,
+  type SaleProposal,
+  type SaleProposalCorrection,
+  type SaleProposalResolution,
+  type SaleProposalSubmission,
+} from "./sale-proposal.js";
+import {
   openFinancialAccount as openFinancialAccountCommand,
   readSellerAssociation,
   registerParty as registerPartyCommand,
@@ -80,6 +92,13 @@ export type CatalogRead = {
   listConfirmedSales(workspaceId: string, actorId: string): Promise<readonly ConfirmedSale[]>;
   confirmSale(input: SaleConfirmation): Promise<CommandSuccess<ConfirmedSale>>;
   recordCollection(input: CollectionRecording): Promise<CommandSuccess<RecordedCollection>>;
+  listPendingSaleProposals(workspaceId: string, actorId: string): Promise<readonly SaleProposal[]>;
+  submitSaleProposal(input: SaleProposalSubmission): Promise<CommandSuccess<SaleProposal>>;
+  correctSaleProposal(input: SaleProposalCorrection): Promise<CommandSuccess<SaleProposal>>;
+  confirmSaleProposal(
+    input: SaleProposalResolution,
+  ): Promise<CommandSuccess<ConfirmedSaleProposal>>;
+  rejectSaleProposal(input: SaleProposalResolution): Promise<CommandSuccess<SaleProposal>>;
   close(): Promise<void>;
 };
 
@@ -233,6 +252,12 @@ export function openCatalogRead(connectionString: string): CatalogRead {
       listConfirmedSalesQuery(pool, workspaceId, actorId),
     confirmSale: (input) => confirmSaleCommand(pool, input),
     recordCollection: (input) => recordCollectionCommand(pool, input),
+    listPendingSaleProposals: (workspaceId, actorId) =>
+      listPendingSaleProposalsQuery(pool, workspaceId, actorId),
+    submitSaleProposal: (input) => submitSaleProposalCommand(pool, input),
+    correctSaleProposal: (input) => correctSaleProposalCommand(pool, input),
+    confirmSaleProposal: (input) => confirmSaleProposalCommand(pool, input),
+    rejectSaleProposal: (input) => rejectSaleProposalCommand(pool, input),
     close: () => pool.end(),
   };
 }

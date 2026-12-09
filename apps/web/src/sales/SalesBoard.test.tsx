@@ -3,11 +3,18 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { beforeEach, describe, expect, it } from "vitest";
 import type { CatalogAccount, CatalogParty, CatalogSeller, LoadResult } from "../catalog/types.js";
 import { SalesBoard } from "./SalesBoard.js";
-import type { CollectionInput, ConfirmedSaleRow, SalesSession } from "./types.js";
+import type {
+  CollectionInput,
+  ConfirmedSaleRow,
+  ProposalInput,
+  SaleProposalRow,
+  SalesSession,
+} from "./types.js";
 
 const CUSTOMER = "55555555-5555-4555-8555-555555555555";
 const SELLER = "44444444-4444-4444-8444-444444444444";
 const SALE = "88888888-8888-4888-8888-888888888888";
+const PROPOSAL = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
 const CASH = "66666666-6666-4666-8666-666666666666";
 const CANJE = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 
@@ -54,8 +61,29 @@ const sale: ConfirmedSaleRow = {
 
 const ok = async <T,>(data: T): Promise<LoadResult<T>> => ({ status: "ok", data });
 const session =
-  (role: "ADMIN" | "SELLER"): (() => Promise<SalesSession>) =>
-  async () => ({ status: "ready", role, csrfToken: "csrf" });
+  (role: "ADMIN" | "SELLER", sellerPartyId?: string): (() => Promise<SalesSession>) =>
+  async () => ({
+    status: "ready",
+    role,
+    csrfToken: "csrf",
+    ...(sellerPartyId === undefined ? {} : { sellerPartyId }),
+  });
+
+const proposal: SaleProposalRow = {
+  proposalId: PROPOSAL,
+  status: "pending_review",
+  currentVersion: 2,
+  confirmedSaleId: null,
+  createdByUserId: "11111111-1111-4111-8111-111111111111",
+  customerPartyId: CUSTOMER,
+  sellerPartyId: SELLER,
+  description: "Portón",
+  saleDate: "2026-12-09",
+  dueDate: "2026-12-20",
+  expectedCashDate: "2026-12-20",
+  currency: "ARS",
+  netAmountMinor: "100000",
+};
 
 describe("sales board", () => {
   beforeEach(() => {
@@ -67,6 +95,7 @@ describe("sales board", () => {
     render(
       <SalesBoard
         loadSales={() => ok([])}
+        loadProposals={() => ok([])}
         loadCustomers={() => ok([customer])}
         loadSellers={() => ok([seller])}
         loadAccounts={() => ok([])}
@@ -107,10 +136,11 @@ describe("sales board", () => {
     render(
       <SalesBoard
         loadSales={() => ok([sale])}
+        loadProposals={() => ok([])}
         loadCustomers={() => ok([customer])}
         loadSellers={() => ok([seller])}
         loadAccounts={() => ok([cash, canje])}
-        session={session("SELLER")}
+        session={session("SELLER", SELLER)}
         confirmSale={async () => "error"}
         recordCollection={async (_csrf, input) => {
           saved.push(input);
@@ -150,6 +180,7 @@ describe("sales board", () => {
     render(
       <SalesBoard
         loadSales={() => ok([sale])}
+        loadProposals={() => ok([])}
         loadCustomers={() => ok([customer])}
         loadSellers={() => ok([seller])}
         loadAccounts={() => ok([canje])}
@@ -180,5 +211,77 @@ describe("sales board", () => {
     fireEvent.submit(form);
     await waitFor(() => expect(saved).toHaveLength(1));
     expect(saved[0]?.allocations[0]?.amountMinor).toBe(saved[0]?.amountMinor);
+  });
+
+  it("lets a seller load a sale and an admin confirm or reject the pending draft", async () => {
+    const submitted: ProposalInput[] = [];
+    render(
+      <SalesBoard
+        loadSales={() => ok([])}
+        loadProposals={() => ok([])}
+        loadCustomers={() => ok([customer])}
+        loadSellers={() => ok([seller])}
+        loadAccounts={() => ok([])}
+        session={session("SELLER", SELLER)}
+        submitProposal={async (_csrf, input) => {
+          submitted.push(input);
+          return "ok";
+        }}
+      />,
+    );
+    const form = await screen.findByRole("group", { name: "Cargar venta" });
+    expect(within(form).queryByRole("combobox", { name: "Vendedor" })).not.toBeInTheDocument();
+    expect(within(form).getByText("Vendedor: Luis")).toBeInTheDocument();
+    fireEvent.change(within(form).getByRole("combobox", { name: "Cliente" }), {
+      target: { value: CUSTOMER },
+    });
+    fireEvent.change(within(form).getByRole("textbox", { name: "Descripción" }), {
+      target: { value: "Portón" },
+    });
+    fireEvent.change(within(form).getByRole("textbox", { name: "Neto" }), {
+      target: { value: "1.000,00" },
+    });
+    fireEvent.submit(form);
+    await waitFor(() => expect(submitted).toHaveLength(1));
+    expect(submitted[0]).toMatchObject({
+      sellerPartyId: SELLER,
+      customerPartyId: CUSTOMER,
+      netAmountMinor: "100000",
+      currency: "ARS",
+    });
+    cleanup();
+
+    const confirmed: Array<{ proposalId: string; expectedVersion: number }> = [];
+    const rejected: string[] = [];
+    render(
+      <SalesBoard
+        loadSales={() => ok([])}
+        loadProposals={() => ok([proposal])}
+        loadCustomers={() => ok([customer])}
+        loadSellers={() => ok([seller])}
+        loadAccounts={() => ok([])}
+        session={session("ADMIN")}
+        confirmProposal={async (_csrf, input) => {
+          confirmed.push({ proposalId: input.proposalId, expectedVersion: input.expectedVersion });
+          return "error";
+        }}
+        rejectProposal={async (_csrf, input) => {
+          rejected.push(input.idempotencyKey);
+          return "ok";
+        }}
+      />,
+    );
+    expect(
+      await screen.findByRole("heading", { name: "Borradores pendientes" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Portón/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar borrador" }));
+    await waitFor(() => expect(confirmed).toHaveLength(1));
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar borrador" }));
+    await waitFor(() => expect(confirmed).toHaveLength(2));
+    expect(confirmed[0]).toEqual({ proposalId: PROPOSAL, expectedVersion: 2 });
+    expect(confirmed[1]).toEqual(confirmed[0]);
+    fireEvent.click(screen.getByRole("button", { name: "Rechazar borrador" }));
+    await waitFor(() => expect(rejected).toHaveLength(1));
   });
 });

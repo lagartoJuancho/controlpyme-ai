@@ -102,3 +102,51 @@ export const recordCollectionResponseSchema = z.object({
   commandId: z.uuid(),
   collection: recordedCollectionSchema,
 });
+
+const proposalDraftSchema = z
+  .object({
+    customerPartyId: z.uuid(),
+    sellerPartyId: z.uuid(),
+    description: z.string().trim().min(1).max(500),
+    saleDate: day,
+    dueDate: day,
+    expectedCashDate: day,
+    currency,
+    netAmountMinor: minor,
+  })
+  .strict();
+
+export const submitSaleProposalBodySchema = proposalDraftSchema
+  .extend({ proposalId: z.uuid() })
+  .strict();
+
+export const saleProposalVersionBodySchema = proposalDraftSchema
+  .extend({ expectedVersion: z.number().int().positive() })
+  .strict();
+
+export const saleProposalResolutionBodySchema = z
+  .object({ expectedVersion: z.number().int().positive() })
+  .strict();
+
+const saleProposalSchema = proposalDraftSchema.extend({
+  proposalId: z.uuid(),
+  status: z.enum(["pending_review", "accepted", "corrected_and_accepted", "rejected"]),
+  currentVersion: z.number().int().positive(),
+  confirmedSaleId: z.uuid().nullable(),
+  createdByUserId: z.uuid(),
+});
+
+export const saleProposalsSchema = z.array(saleProposalSchema);
+
+export const saleProposalResponseSchema = z.object({
+  replayed: z.boolean(),
+  commandId: z.uuid(),
+  proposal: saleProposalSchema,
+});
+
+export const confirmedSaleProposalResponseSchema = z.object({
+  replayed: z.boolean(),
+  commandId: z.uuid(),
+  proposal: saleProposalSchema,
+  sale: confirmedSaleSchema,
+});

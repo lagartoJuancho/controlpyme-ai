@@ -43,4 +43,44 @@ export type CollectionInput = {
 export type SalesRole = "ADMIN" | "OPERATOR" | "OWNER" | "SELLER";
 
 export type SalesSession =
-  { status: "hidden" } | { status: "ready"; role: SalesRole; csrfToken: string };
+  | { status: "hidden" }
+  | { status: "ready"; role: SalesRole; csrfToken: string; sellerPartyId?: string };
+
+export type SaleProposalRow = {
+  proposalId: string;
+  status: "pending_review" | "accepted" | "corrected_and_accepted" | "rejected";
+  currentVersion: number;
+  confirmedSaleId: string | null;
+  createdByUserId: string;
+  customerPartyId: string;
+  sellerPartyId: string;
+  description: string;
+  saleDate: string;
+  dueDate: string;
+  expectedCashDate: string;
+  currency: string;
+  netAmountMinor: string;
+};
+
+export type ProposalInput = {
+  proposalId: string;
+  idempotencyKey: string;
+  customerPartyId: string;
+  sellerPartyId: string;
+  description: string;
+  saleDate: string;
+  dueDate: string;
+  expectedCashDate: string;
+  currency: string;
+  netAmountMinor: string;
+};
+
+export type ProposalCorrectionInput = ProposalInput & {
+  expectedVersion: number;
+};
+
+export type ProposalResolutionInput = {
+  proposalId: string;
+  idempotencyKey: string;
+  expectedVersion: number;
+};

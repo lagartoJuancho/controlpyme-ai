@@ -24,7 +24,13 @@ export {
   collectionSaleAllocation,
   reconciliationSchema,
 } from "./collection.js";
-export { receivable, sale, salesSchema } from "./confirmed-sale.js";
+export {
+  receivable,
+  sale,
+  saleProposal,
+  saleProposalVersion,
+  salesSchema,
+} from "./confirmed-sale.js";
 export { expense, expensesSchema, payable } from "./expense.js";
 export {
   company,

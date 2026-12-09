@@ -2,7 +2,11 @@ import type { CatalogAccount, CatalogParty, CatalogSeller, LoadResult } from "..
 import type {
   CollectionInput,
   ConfirmedSaleRow,
+  ProposalCorrectionInput,
+  ProposalInput,
+  ProposalResolutionInput,
   SaleInput,
+  SaleProposalRow,
   SalesRole,
   SalesSession,
 } from "./types.js";
@@ -31,6 +35,10 @@ export function loadSales(): Promise<LoadResult<ConfirmedSaleRow[]>> {
   return getJson("/sales");
 }
 
+export function loadSaleProposals(): Promise<LoadResult<SaleProposalRow[]>> {
+  return getJson("/sales/proposals");
+}
+
 export function loadSaleCustomers(): Promise<LoadResult<CatalogParty[]>> {
   return getJson("/catalog/customers");
 }
@@ -49,10 +57,20 @@ export async function loadSalesSession(): Promise<SalesSession> {
     if (!response.ok) {
       return { status: "hidden" };
     }
-    const body = (await response.json()) as { role?: unknown; csrfToken?: unknown };
+    const body = (await response.json()) as {
+      role?: unknown;
+      csrfToken?: unknown;
+      scopes?: unknown;
+    };
     const role = body.role;
+    const sellerId = sellerPartyId(body.scopes);
     if (isSalesRole(role) && typeof body.csrfToken === "string" && body.csrfToken.length > 0) {
-      return { status: "ready", role, csrfToken: body.csrfToken };
+      return {
+        status: "ready",
+        role,
+        csrfToken: body.csrfToken,
+        ...(sellerId === undefined ? {} : { sellerPartyId: sellerId }),
+      };
     }
     return { status: "hidden" };
   } catch {
@@ -65,9 +83,61 @@ export function confirmSale(csrfToken: string, input: SaleInput): Promise<SalesO
   return postCommand("/sales", csrfToken, idempotencyKey, body);
 }
 
+export function submitSaleProposal(csrfToken: string, input: ProposalInput): Promise<SalesOutcome> {
+  const { idempotencyKey, ...body } = input;
+  return postCommand("/sales/proposals", csrfToken, idempotencyKey, body);
+}
+
+export function correctSaleProposal(
+  csrfToken: string,
+  input: ProposalCorrectionInput,
+): Promise<SalesOutcome> {
+  const { proposalId, idempotencyKey, ...body } = input;
+  return postCommand(`/sales/proposals/${proposalId}/corrections`, csrfToken, idempotencyKey, body);
+}
+
+export function confirmSaleProposal(
+  csrfToken: string,
+  input: ProposalResolutionInput,
+): Promise<SalesOutcome> {
+  const { proposalId, idempotencyKey, expectedVersion } = input;
+  return postCommand(`/sales/proposals/${proposalId}/confirm`, csrfToken, idempotencyKey, {
+    expectedVersion,
+  });
+}
+
+export function rejectSaleProposal(
+  csrfToken: string,
+  input: ProposalResolutionInput,
+): Promise<SalesOutcome> {
+  const { proposalId, idempotencyKey, expectedVersion } = input;
+  return postCommand(`/sales/proposals/${proposalId}/reject`, csrfToken, idempotencyKey, {
+    expectedVersion,
+  });
+}
+
 export function recordCollection(csrfToken: string, input: CollectionInput): Promise<SalesOutcome> {
   const { idempotencyKey, ...body } = input;
   return postCommand("/sales/collections", csrfToken, idempotencyKey, body);
+}
+
+function sellerPartyId(scopes: unknown): string | undefined {
+  if (!Array.isArray(scopes)) {
+    return undefined;
+  }
+  for (const scope of scopes) {
+    if (
+      scope !== null &&
+      typeof scope === "object" &&
+      "kind" in scope &&
+      scope.kind === "seller" &&
+      "sellerId" in scope &&
+      typeof scope.sellerId === "string"
+    ) {
+      return scope.sellerId;
+    }
+  }
+  return undefined;
 }
 
 function isSalesRole(role: unknown): role is SalesRole {

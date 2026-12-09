@@ -3,8 +3,10 @@ import {
   bigint,
   check,
   date,
+  integer,
   numeric,
   pgSchema,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -112,6 +114,105 @@ export const receivable = salesSchema
         sql`${table.collectedAmountMinor} = 0 AND ${table.openAmountMinor} = ${table.originalAmountMinor}`,
       ),
       tenantWorkspacePolicy("receivable_workspace"),
+    ],
+  )
+  .enableRLS();
+
+/**
+ * Sale proposal (D-STATE-002, D-DOM-004, ST-AI-001…004).
+ * A proposal is not a sale. It stores the net the seller or admin entered.
+ * VAT, the receivable and cash appear only when an admin confirms the current
+ * version, which creates a separate confirmed sale.
+ */
+export const saleProposal = salesSchema
+  .table(
+    "sale_proposal",
+    {
+      workspaceId: uuid("workspace_id").notNull(),
+      id: uuid("id").notNull(),
+      status: text("status").notNull(),
+      currentVersion: integer("current_version").notNull(),
+      confirmedSaleId: uuid("confirmed_sale_id"),
+      createdByUserId: uuid("created_by_user_id").notNull(),
+      createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
+        .notNull()
+        .defaultNow(),
+    },
+    (table) => [
+      tenantOwnedPrimaryKey(table.workspaceId, table.id),
+      tenantOwnedForeignKey({
+        name: "sale_proposal_confirmed_sale_fk",
+        workspaceId: table.workspaceId,
+        parentId: table.confirmedSaleId,
+        foreignWorkspaceId: sale.workspaceId,
+        foreignId: sale.id,
+      }),
+      check("sale_proposal_version_positive", sql`${table.currentVersion} >= 1`),
+      check(
+        "sale_proposal_status",
+        sql`${table.status} IN ('pending_review', 'accepted', 'corrected_and_accepted', 'rejected')`,
+      ),
+      check(
+        "sale_proposal_confirm_link",
+        sql`(
+          ${table.status} IN ('accepted', 'corrected_and_accepted')
+          AND ${table.confirmedSaleId} IS NOT NULL
+        ) OR (
+          ${table.status} IN ('pending_review', 'rejected')
+          AND ${table.confirmedSaleId} IS NULL
+        )`,
+      ),
+      tenantWorkspacePolicy("sale_proposal_workspace"),
+    ],
+  )
+  .enableRLS();
+
+export const saleProposalVersion = salesSchema
+  .table(
+    "sale_proposal_version",
+    {
+      workspaceId: uuid("workspace_id").notNull(),
+      proposalId: uuid("proposal_id").notNull(),
+      version: integer("version").notNull(),
+      customerPartyId: uuid("customer_party_id").notNull(),
+      sellerPartyId: uuid("seller_party_id").notNull(),
+      description: text("description").notNull(),
+      saleDate: date("sale_date", { mode: "string" }).notNull(),
+      dueDate: date("due_date", { mode: "string" }).notNull(),
+      expectedCashDate: date("expected_cash_date", { mode: "string" }).notNull(),
+      currency: currencyColumn(),
+      netAmountMinor: amountMinorColumn("net_amount_minor"),
+      actorUserId: uuid("actor_user_id").notNull(),
+      createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
+        .notNull()
+        .defaultNow(),
+    },
+    (table) => [
+      primaryKey({ columns: [table.workspaceId, table.proposalId, table.version] }),
+      tenantOwnedForeignKey({
+        name: "sale_proposal_version_proposal_fk",
+        workspaceId: table.workspaceId,
+        parentId: table.proposalId,
+        foreignWorkspaceId: saleProposal.workspaceId,
+        foreignId: saleProposal.id,
+      }),
+      tenantOwnedForeignKey({
+        name: "sale_proposal_version_customer_fk",
+        workspaceId: table.workspaceId,
+        parentId: table.customerPartyId,
+        foreignWorkspaceId: customer.workspaceId,
+        foreignId: customer.partyId,
+      }),
+      tenantOwnedForeignKey({
+        name: "sale_proposal_version_seller_fk",
+        workspaceId: table.workspaceId,
+        parentId: table.sellerPartyId,
+        foreignWorkspaceId: seller.workspaceId,
+        foreignId: seller.partyId,
+      }),
+      check("sale_proposal_version_positive", sql`${table.version} >= 1`),
+      check("sale_proposal_net_positive", sql`${table.netAmountMinor} > 0`),
+      tenantWorkspacePolicy("sale_proposal_version_workspace"),
     ],
   )
   .enableRLS();
