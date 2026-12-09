@@ -70,6 +70,9 @@ export function createEmptyCatalog(): CatalogRead {
     discardDocumentReview: async () => {
       throw new Error("catalog writes are unavailable");
     },
+    readOperationalDashboard: async () => {
+      throw new Error("catalog writes are unavailable");
+    },
     close: async () => {},
   };
 }

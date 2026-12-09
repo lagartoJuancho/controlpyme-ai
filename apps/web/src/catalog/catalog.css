@@ -133,3 +133,87 @@
   border: 1px solid #d4d2cc;
   color: #4a4a4a;
 }
+
+.dashboard-range {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1rem;
+  align-items: end;
+  margin: 0 0 1.5rem;
+}
+
+.dashboard-range button,
+.dashboard-range input {
+  font: inherit;
+}
+
+.dashboard-range button {
+  padding: 0.45rem 0.75rem;
+  border: 1px solid #1b1b1b;
+  background: #fff;
+  cursor: pointer;
+}
+
+.dashboard-range label {
+  display: block;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #6b6b6b;
+}
+
+.dashboard-range input {
+  display: block;
+  margin-top: 0.3rem;
+  padding: 0.4rem 0.5rem;
+  border: 1px solid #d4d2cc;
+  background: #fff;
+}
+
+.dashboard-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 0.75rem;
+  margin: 0 0 1.5rem;
+}
+
+.dashboard-card {
+  margin: 0;
+  padding: 1rem 1.1rem;
+  background: #fff;
+  border: 1px solid #d4d2cc;
+}
+
+.dashboard-card h2 {
+  margin: 0;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #6b6b6b;
+}
+
+.dashboard-card p {
+  margin: 0.45rem 0 0;
+}
+
+.dashboard-amount,
+.dashboard-count {
+  font-size: 1.5rem;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.03em;
+}
+
+.dashboard-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.dashboard-estimate {
+  margin-top: 1.5rem;
+  background: #f7f3e8;
+  border-style: dashed;
+}

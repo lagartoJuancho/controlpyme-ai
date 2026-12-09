@@ -2945,3 +2945,27 @@ requirements:
       Unit tests cover publish, exact-SHA review checkout, evidence-based final gates, the GitHub
       squash merge SHA, and the DONE/NEXT_READY checkpoint lifecycle. Not COVERED: there is no live
       GitHub merge evidence yet. Documentation is not test evidence.
+
+  - id: D-FIN-005
+    source: CPY-MASTER-SOURCE
+    criticality: MATERIAL
+    milestone: M1
+    epics: [EP-14-024]
+    vertical_slices: [VS-12]
+    implementation:
+      modules: [persistence, api, web]
+      issue: "#75"
+    verification:
+      - type: unit-test
+        ref: packages/persistence/src/dashboard.test.ts
+      - type: postgresql
+        ref: packages/persistence/src/dashboard.integration.test.ts
+      - type: component
+        ref: apps/web/src/dashboard/Dashboard.test.tsx
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      The dashboard estimates VAT as the VAT of confirmed sales, which are still uninvoiced,
+      minus the VAT of received invoice A expenses. The screen labels that debit as potential
+      and says it is not a confirmed tax obligation. Issued invoices do not exist yet, so there
+      is no documented debit. Commissions, overdue receivables, committed cash and forecast stay
+      out of this slice. Not COVERED.

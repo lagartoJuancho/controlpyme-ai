@@ -19,7 +19,7 @@ describe("Router", () => {
     await waitFor(() => {
       expect(screen.getByRole("heading", { name: /Inicio/i })).toBeInTheDocument();
     });
-    expect(screen.getByText(/Panel de situación general/i)).toBeInTheDocument();
+    expect(screen.getByText(/Situación de la empresa/i)).toBeInTheDocument();
   });
 
   it("renders the Revisión page", async () => {

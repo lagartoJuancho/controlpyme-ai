@@ -26,6 +26,7 @@ import { CapabilityGuard, RequestWorkspaceGuard } from "./authorization.guard.js
 import { createEmptyCatalog } from "./catalog-memory.js";
 import { CatalogSellerGateway } from "./catalog-seller.js";
 import { CATALOG, CatalogController } from "./catalog.controller.js";
+import { DashboardController } from "./dashboard.controller.js";
 import { DocumentsController } from "./documents.controller.js";
 import { ExpensesController } from "./expenses.controller.js";
 import { TreasuryController } from "./treasury.controller.js";
@@ -181,6 +182,7 @@ export class AppModule {
         HealthController,
         AuthController,
         CatalogController,
+        DashboardController,
         SalesController,
         ExpensesController,
         TreasuryController,

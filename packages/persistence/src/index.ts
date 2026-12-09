@@ -139,6 +139,13 @@ export {
   type CatalogSeller,
 } from "./catalog.js";
 export {
+  DashboardReadError,
+  readOperationalDashboard,
+  type DashboardCashAccount,
+  type OperationalDashboard,
+  type OperationalDashboardQuery,
+} from "./dashboard.js";
+export {
   CollectionError,
   readAccountBalance,
   readConsolidatedCash,
