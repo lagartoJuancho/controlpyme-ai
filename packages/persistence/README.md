@@ -96,7 +96,8 @@ Technical fixture `persistence.concurrency_probe` proves the primitives against 
 ## Scope
 
 - Connection client, migration apply, explicit SQL helper, harness probe, tenant-safe key fixtures, Money/rate column helpers + probe, concurrency locking primitives + probe.
-- **No** product tables, RLS, Auth, Commands, tax/commission business rules, or RDS.
+- **No** product tables, Auth commands, tax/commission business rules, or RDS.
+- Foundation RLS (#68) covers the access identity tables and the tenancy fixtures. Probe tables are not tenant data.
 
 ## Boundaries
 

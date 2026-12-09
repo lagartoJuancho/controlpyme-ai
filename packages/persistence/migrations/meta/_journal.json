@@ -43,6 +43,13 @@
       "when": 1789600000000,
       "tag": "0005_session",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796813973230,
+      "tag": "0006_rls_policies",
+      "breakpoints": true
     }
   ]
 }

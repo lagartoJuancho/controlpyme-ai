@@ -18,11 +18,11 @@ describe("logical schema and ownership conventions", () => {
     expect(isPlatformSchemaName("persistence")).toBe(true);
   });
 
-  it("documents tenant-owned key conventions without claiming RLS/TenantDbContext", () => {
+  it("documents tenant-owned key conventions and foundation RLS", () => {
     expect(TENANT_OWNED_OWNERSHIP.workspaceColumn).toBe("workspace_id");
     expect(TENANT_OWNED_OWNERSHIP.primaryKey).toEqual(["workspace_id", "id"]);
     expect(TENANT_OWNED_OWNERSHIP.idIsNotAuthorization).toBe(true);
-    expect(TENANT_OWNED_OWNERSHIP.rls).toBe("deferred-to-EP-14-004");
+    expect(TENANT_OWNED_OWNERSHIP.rls).toBe("forced-workspace-policy");
     expect(TENANT_OWNED_OWNERSHIP.tenantDbContext).toBe("deferred-to-EP-14-004");
   });
 });

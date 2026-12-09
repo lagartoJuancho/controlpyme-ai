@@ -161,6 +161,22 @@ describe("pre-tenant SQL adapter", () => {
 
     expect(db.calls.some((call) => call.text.includes('access."user"'))).toBe(true);
     expect(db.calls.some((call) => call.text.includes("DELETE FROM access.session"))).toBe(true);
+    const operational = db.calls.slice(0, 10).map((call) => call.text);
+    expect(operational.some((text) => text.includes("lookup_membership"))).toBe(true);
+    expect(operational.some((text) => text.includes("insert_session"))).toBe(true);
+    expect(operational.some((text) => text.includes("lookup_session_by_token_hash"))).toBe(true);
+    expect(operational.some((text) => text.includes("touch_session"))).toBe(true);
+    expect(operational.some((text) => text.includes("revoke_session"))).toBe(true);
+    expect(operational.some((text) => text.includes("revoke_sessions_for_user"))).toBe(true);
+    expect(operational.some((text) => text.includes("delete_expired_sessions"))).toBe(true);
+    expect(operational.some((text) => text.includes("lookup_user_by_workos_user_id"))).toBe(true);
+    expect(
+      operational.some((text) => text.includes("lookup_workspace_by_workos_organization_id")),
+    ).toBe(true);
+    expect(operational.some((text) => /FROM access\.session\b/.test(text))).toBe(false);
+    expect(operational.some((text) => text.includes("INSERT INTO access.session"))).toBe(false);
+    expect(operational.some((text) => text.includes("UPDATE access.session"))).toBe(false);
+    expect(operational.some((text) => text.includes("FROM access.membership"))).toBe(false);
     await access.close();
     await access.close();
   });

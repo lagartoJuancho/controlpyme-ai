@@ -330,6 +330,7 @@ try {
       "src/membership-mutations.integration.test.ts",
       "src/tenant-db-context.integration.test.ts",
       "src/pre-tenant-access.integration.test.ts",
+      "src/rls-isolation.integration.test.ts",
     ],
     {
       env: {

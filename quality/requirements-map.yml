@@ -1628,6 +1628,77 @@ requirements:
       WorkOS Organization callbacks and synchronization logic remain EP-14-004 continuation scope.
       Membership, roles, capabilities and authorization_version remain in PostgreSQL per baseline.
 
+  - id: D-ARCH-248
+    source: CPY-BASE-13
+    criticality: CRITICAL
+    milestone: M0
+    epics: [EP-14-004]
+    vertical_slices: []
+    implementation:
+      modules: [persistence]
+      issue: "#68"
+    verification:
+      - type: postgresql-integration
+        ref: packages/persistence/src/rls-isolation.integration.test.ts
+      - type: migration-test
+        ref: packages/persistence/migrations/0006_rls_policies.sql
+      - type: unit-test
+        ref: packages/persistence/src/rls-policies.test.ts
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      Foundation tables access.workspace, access.user, access.membership, access.session,
+      persistence.tenancy_parent and persistence.tenancy_child enable and force row level
+      security. Policies compare the row's workspace (or workspace id, or a membership of
+      the user) with current_setting('app.workspace_id', true). A missing or empty setting
+      matches no rows and rejects writes. RLS does not grant product capabilities.
+      Independent security review is still open.
+
+  - id: D-ARCH-249
+    source: CPY-BASE-13
+    criticality: CRITICAL
+    milestone: M0
+    epics: [EP-14-004]
+    vertical_slices: []
+    implementation:
+      modules: [persistence]
+      issue: "#67, #68"
+    verification:
+      - type: postgresql-integration
+        ref: packages/persistence/src/rls-isolation.integration.test.ts
+      - type: runtime-role-setup
+        ref: packages/persistence/runtime-role-setup.sql
+      - type: unit-test
+        ref: packages/persistence/src/runtime-role-setup.test.ts
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      controlpyme_runtime stays NOSUPERUSER, NOBYPASSRLS, and owns no access or persistence
+      table. The pre-tenant functions are owned by controlpyme_auth_definer (NOLOGIN,
+      BYPASSRLS). That role is not granted to the runtime role and has no privilege on
+      tenancy fixtures. The runtime role receives EXECUTE only on the fixed functions.
+
+  - id: D-ARCH-276
+    source: CPY-BASE-13
+    criticality: CRITICAL
+    milestone: M0
+    epics: [EP-14-004]
+    vertical_slices: []
+    implementation:
+      modules: [persistence]
+      issue: "#68"
+    verification:
+      - type: postgresql-integration
+        ref: packages/persistence/src/rls-isolation.integration.test.ts
+      - type: unit-test
+        ref: packages/persistence/src/rls-policies.test.ts
+      - type: postgresql-integration
+        ref: scripts/persistence-harness.mjs
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      The persistence harness runs rls-isolation.integration.test.ts as controlpyme_runtime.
+      The suite omits application workspace filters and covers read, insert, update, delete,
+      a missing setting, a reused pool connection, and the pre-tenant session functions.
+      Status stays IMPLEMENTED_UNVERIFIED until independent security review.
+
   - id: D-ARCH-411
     source: CPY-BASE-13
     criticality: CRITICAL
@@ -1666,8 +1737,8 @@ requirements:
       POSTGRES_PASSWORD_SECRET_REF from @controlpyme/config (D-ARCH-264, D-ARCH-358). Resolving
       that reference is production provisioning and is out of scope for #67; until then
       password authentication for the role fails closed. Harness checks prove the password
-      hash stays null and TCP password login is rejected. RLS policies (#68), ActorContext
-      (#66) and Membership Commands (#86) remain continuation scope. Reads before a workspace
+      hash stays null and TCP password login is rejected. RLS policies are #68 (D-ARCH-248).
+      ActorContext (#66) is implemented. Membership Commands are #86. Reads before a workspace
       exists use the pre-tenant primitive in packages/persistence/src/pre-tenant-access.ts (#65).
       That path does not set a workspace variable and is not an INV-SEC-032 exception for
       packages/access.
@@ -1684,12 +1755,16 @@ requirements:
     verification:
       - type: postgresql-integration
         ref: packages/persistence/src/tenant-db-context.integration.test.ts
+      - type: postgresql-integration
+        ref: packages/persistence/src/rls-isolation.integration.test.ts
     status: COVERED
     notes: >
       Pool leakage protection verified: SET LOCAL app.workspace_id and app.actor_id are
       transaction-scoped and automatically cleared by PostgreSQL on COMMIT/ROLLBACK. Released
       connections never inherit tenant context from previous operations. Integration tests prove
-      sequential operations with different tenants do not leak context.
+      sequential operations with different tenants do not leak context. The RLS suite repeats
+      that proof as controlpyme_runtime: after workspace A, the next transaction on the same
+      connection with no setting sees no foundation rows, and workspace B sees only B.
 
   - id: INV-SEC-032
     source: CPY-BASE-13
@@ -1713,14 +1788,17 @@ requirements:
         ref: packages/persistence/src/pre-tenant-access.test.ts
       - type: postgresql-integration
         ref: packages/persistence/src/pre-tenant-access.integration.test.ts
+      - type: postgresql-integration
+        ref: packages/persistence/src/rls-isolation.integration.test.ts
     status: COVERED
     notes: >
       Tenant-owned database access uses withTenantDbContext, enforced by the
       no-direct-tenant-db-access rule. packages/access and apps/api do not import pg or
       drizzle-orm. Session lookup and WorkOS identity resolution use the pre-tenant primitive
       inside packages/persistence (#65). That primitive does not set a workspace variable.
-      The allowlist is not widened to packages/access. Integration tests prove tenant context
-      on the tenant-scoped path and the absence of a workspace setting on the pre-tenant path.
+      Under RLS it calls fixed functions (one token hash, one external id, or one membership).
+      The runtime role cannot SELECT foundation tables through those calls when no workspace
+      is set. The allowlist is not widened to packages/access.
 
   - id: INV-SEC-033
     source: CPY-BASE-13
@@ -1750,7 +1828,8 @@ requirements:
       connection acquisition. Direct HTTP parameter mapping is explicitly forbidden in type
       documentation. #66 rejects a caller-supplied workspace id unless it equals the ActorContext
       workspace, and financial commands still have to pass that context into TenantDbContext.
-      Jobs are not implemented. RLS remains #68. Status stays IMPLEMENTED_UNVERIFIED.
+      Jobs are not implemented. RLS (#68) filters rows for the setting; it does not choose
+      which workspace is trusted. Status stays IMPLEMENTED_UNVERIFIED.
 
   - id: D-ARCH-341
     source: CPY-BASE-13

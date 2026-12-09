@@ -8,8 +8,8 @@
  *
  * Baseline: D-ARCH-411, INV-SEC-031/032/033, C-ARCH-003.
  *
- * This foundation supports future RLS policies (#68); it does NOT implement ActorContext,
- * WorkOS sessions, or authorization logic (#65, #66).
+ * RLS (#68) reads app.workspace_id from this transaction. This wrapper does not
+ * implement ActorContext, WorkOS sessions, or authorization logic (#65, #66).
  *
  * Pre-tenant seam: work that runs before a workspace is known (session lookup by token
  * hash, identity resolution from an IdP id) must not invent a workspaceId and must not
