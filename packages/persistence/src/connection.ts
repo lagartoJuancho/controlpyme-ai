@@ -1,6 +1,13 @@
 /**
- * Test/local harness connection resolution.
- * Production password authority remains secret references via @controlpyme/config (later wiring).
+ * Test/local harness connection resolution only.
+ *
+ * Outside tests the application pool user is `controlpyme_runtime` and the password is the
+ * SecretReference `POSTGRES_PASSWORD_SECRET_REF` (`PostgresRuntimeConfig.password` in
+ * @controlpyme/config). That package rejects raw `POSTGRES_PASSWORD` and `DATABASE_URL`.
+ * Resolving the reference (D-ARCH-264 / D-ARCH-358) and applying it to the role are
+ * production provisioning, out of scope for #67. Do not use this helper for that pool:
+ * `controlpyme_runtime` is created with PASSWORD NULL and password authentication fails
+ * closed until a secret adapter exists.
  */
 export function resolveHarnessConnectionString(env: NodeJS.ProcessEnv = process.env): string {
   const fromUrl = env.DATABASE_URL?.trim();

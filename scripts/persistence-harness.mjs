@@ -155,6 +155,163 @@ try {
     throw new Error(`expected harness probe insert, got: ${probe.stdout}`);
   }
 
+  run("docker", [
+    "compose",
+    "-p",
+    project,
+    ...composeFiles,
+    "exec",
+    "-T",
+    "postgres",
+    "psql",
+    "-U",
+    "controlpyme",
+    "-d",
+    "controlpyme",
+    "-v",
+    "ON_ERROR_STOP=1",
+    "-f",
+    "/repo/packages/persistence/runtime-role-setup.sql",
+  ]);
+
+  const roleAttrs = run("docker", [
+    "compose",
+    "-p",
+    project,
+    ...composeFiles,
+    "exec",
+    "-T",
+    "postgres",
+    "psql",
+    "-U",
+    "controlpyme",
+    "-d",
+    "controlpyme",
+    "-v",
+    "ON_ERROR_STOP=1",
+    "-tAc",
+    "SELECT rolsuper, rolcreatedb, rolcreaterole, rolbypassrls FROM pg_roles WHERE rolname = 'controlpyme_runtime';",
+  ]);
+  const attrs = roleAttrs.stdout
+    .trim()
+    .split("|")
+    .map((s) => s.trim());
+  if (attrs[0] !== "f" || attrs[1] !== "f" || attrs[2] !== "f" || attrs[3] !== "f") {
+    throw new Error(
+      `controlpyme_runtime must be NOSUPERUSER, NOCREATEDB, NOCREATEROLE, NOBYPASSRLS; got: ${roleAttrs.stdout}`,
+    );
+  }
+
+  const ownership = run("docker", [
+    "compose",
+    "-p",
+    project,
+    ...composeFiles,
+    "exec",
+    "-T",
+    "postgres",
+    "psql",
+    "-U",
+    "controlpyme",
+    "-d",
+    "controlpyme",
+    "-v",
+    "ON_ERROR_STOP=1",
+    "-tAc",
+    "SELECT COUNT(*) FROM pg_tables WHERE schemaname IN ('access', 'persistence') AND tableowner = 'controlpyme_runtime';",
+  ]);
+  const ownedCount = parseInt(ownership.stdout.trim(), 10);
+  if (ownedCount !== 0) {
+    throw new Error(
+      `controlpyme_runtime must NOT own any tenant tables; found ${ownedCount} owned tables`,
+    );
+  }
+
+  const passwordState = run("docker", [
+    "compose",
+    "-p",
+    project,
+    ...composeFiles,
+    "exec",
+    "-T",
+    "postgres",
+    "psql",
+    "-U",
+    "controlpyme",
+    "-d",
+    "controlpyme",
+    "-v",
+    "ON_ERROR_STOP=1",
+    "-tAc",
+    "SELECT rolpassword IS NULL FROM pg_authid WHERE rolname = 'controlpyme_runtime';",
+  ]);
+  if (passwordState.stdout.trim() !== "t") {
+    throw new Error(
+      `controlpyme_runtime must keep PASSWORD NULL so the credential stays a SecretReference outside this repo; got: ${passwordState.stdout}`,
+    );
+  }
+
+  // 127.0.0.1 is trust in the official image. Use the container address so pg_hba
+  // selects scram-sha-256 and a missing password cannot authenticate.
+  const runtimeHost = run("docker", [
+    "compose",
+    "-p",
+    project,
+    ...composeFiles,
+    "exec",
+    "-T",
+    "postgres",
+    "hostname",
+    "-i",
+  ])
+    .stdout.trim()
+    .split(/\s+/)[0];
+  if (!runtimeHost || runtimeHost === "127.0.0.1") {
+    throw new Error(
+      `refusing to probe runtime password auth via loopback trust; hostname -i returned: ${runtimeHost}`,
+    );
+  }
+
+  const passwordLogin = spawnSync(
+    "docker",
+    [
+      "compose",
+      "-p",
+      project,
+      ...composeFiles,
+      "exec",
+      "-T",
+      "-e",
+      "PGPASSWORD=",
+      "postgres",
+      "psql",
+      "-w",
+      `host=${runtimeHost} port=5432 dbname=controlpyme user=controlpyme_runtime`,
+      "-c",
+      "SELECT 1",
+    ],
+    {
+      cwd: repoRoot,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
+  const passwordLoginOutput = `${passwordLogin.stdout ?? ""}\n${passwordLogin.stderr ?? ""}`;
+  if (passwordLogin.status === 0) {
+    throw new Error(
+      `controlpyme_runtime password authentication must fail closed while PASSWORD NULL; got: ${passwordLoginOutput}`,
+    );
+  }
+  if (
+    !/password authentication failed|no password supplied|fe_sendauth/i.test(passwordLoginOutput)
+  ) {
+    throw new Error(
+      `expected TCP password authentication failure for controlpyme_runtime; got: ${passwordLoginOutput}`,
+    );
+  }
+
+  console.log("runtime_role_attributes_verified");
+
   run(
     "pnpm",
     [
@@ -163,11 +320,15 @@ try {
       "exec",
       "vitest",
       "run",
+      // Shared harness database: file-level parallelism lets one suite's beforeEach
+      // delete rows another suite just inserted (access.user / access.workspace FKs).
+      "--no-file-parallelism",
       "src/tenancy.integration.test.ts",
       "src/money.integration.test.ts",
       "src/concurrency.integration.test.ts",
       "src/access-identity.integration.test.ts",
       "src/membership-mutations.integration.test.ts",
+      "src/tenant-db-context.integration.test.ts",
     ],
     {
       env: {

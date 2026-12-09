@@ -1442,6 +1442,124 @@ requirements:
       WorkOS Organization callbacks and synchronization logic remain EP-14-004 continuation scope.
       Membership, roles, capabilities and authorization_version remain in PostgreSQL per baseline.
 
+  - id: D-ARCH-411
+    source: CPY-BASE-13
+    criticality: CRITICAL
+    milestone: M0
+    epics: [EP-14-004]
+    vertical_slices: []
+    implementation:
+      modules: [persistence]
+      issue: "#67"
+    verification:
+      - type: postgresql-integration
+        ref: packages/persistence/src/tenant-db-context.integration.test.ts
+      - type: unit-test
+        ref: packages/persistence/src/tenant-db-context.test.ts
+      - type: architecture-test
+        ref: packages/persistence/README.md
+      - type: runtime-role-setup
+        ref: packages/persistence/runtime-role-setup.sql
+      - type: postgresql-integration
+        ref: scripts/persistence-harness.mjs
+      - type: architecture-test
+        ref: tests/architecture/tenant-db-access.test.ts
+      - type: architecture-test
+        ref: dependency-cruiser.cjs
+    status: COVERED
+    notes: >
+      TenantDbContext wraps all tenant-scoped PostgreSQL access with transaction-scoped SET LOCAL
+      app.workspace_id (mandatory) and app.actor_id (optional). Integration tests verify pool
+      leakage protection (SET LOCAL cleared on transaction end), concurrent tenant isolation,
+      rollback behavior, and fail-closed validation. Runtime role setup script creates
+      controlpyme_runtime and is executed by harness with assertions proving NOSUPERUSER,
+      NOCREATEDB, NOCREATEROLE, NOBYPASSRLS, and non-ownership of tenant tables. Architecture
+      boundary guard (no-direct-tenant-db-access) prevents direct pool/drizzle access outside
+      persistence/migration/test internals. The role is created with PASSWORD NULL. Outside
+      tests the pool user is controlpyme_runtime and the password is the SecretReference
+      POSTGRES_PASSWORD_SECRET_REF from @controlpyme/config (D-ARCH-264, D-ARCH-358). Resolving
+      that reference is production provisioning and is out of scope for #67; until then
+      password authentication for the role fails closed. Harness checks prove the password
+      hash stays null and TCP password login is rejected. RLS policies (#68), ActorContext
+      (#66), WorkOS sessions (#65), and Membership Commands (#86) remain continuation scope.
+      Reads before a workspace exists are a future system-scoped primitive inside
+      packages/persistence, not an INV-SEC-032 exception for packages/access.
+
+  - id: INV-SEC-031
+    source: CPY-BASE-13
+    criticality: CRITICAL
+    milestone: M0
+    epics: [EP-14-004]
+    vertical_slices: []
+    implementation:
+      modules: [persistence]
+      issue: "#67"
+    verification:
+      - type: postgresql-integration
+        ref: packages/persistence/src/tenant-db-context.integration.test.ts
+    status: COVERED
+    notes: >
+      Pool leakage protection verified: SET LOCAL app.workspace_id and app.actor_id are
+      transaction-scoped and automatically cleared by PostgreSQL on COMMIT/ROLLBACK. Released
+      connections never inherit tenant context from previous operations. Integration tests prove
+      sequential operations with different tenants do not leak context.
+
+  - id: INV-SEC-032
+    source: CPY-BASE-13
+    criticality: CRITICAL
+    milestone: M0
+    epics: [EP-14-004]
+    vertical_slices: []
+    implementation:
+      modules: [persistence]
+      issue: "#67"
+    verification:
+      - type: architecture-test
+        ref: packages/persistence/README.md
+      - type: postgresql-integration
+        ref: packages/persistence/src/tenant-db-context.integration.test.ts
+      - type: architecture-test
+        ref: tests/architecture/tenant-db-access.test.ts
+      - type: architecture-test
+        ref: dependency-cruiser.cjs
+    status: COVERED
+    notes: >
+      All tenant-owned database access MUST use withTenantDbContext (documented in README and
+      enforced by architecture boundary guard). Executable no-direct-tenant-db-access rule in
+      dependency-cruiser.cjs prevents direct pg/drizzle imports outside approved
+      persistence/migration/test internals. The same allowlist already includes
+      packages/persistence/src, so a future system-scoped primitive for access before a
+      workspace is known can import pg without exempting packages/access. That primitive is
+      not part of #67. Integration tests prove transaction lifecycle and tenant context
+      establishment.
+
+  - id: INV-SEC-033
+    source: CPY-BASE-13
+    criticality: CRITICAL
+    milestone: M0
+    epics: [EP-14-004]
+    vertical_slices: []
+    implementation:
+      modules: [persistence]
+      issue: "#67"
+    verification:
+      - type: unit-test
+        ref: packages/persistence/src/tenant-db-context.test.ts
+      - type: postgresql-integration
+        ref: packages/persistence/src/tenant-db-context.integration.test.ts
+      - type: architecture-test
+        ref: packages/persistence/src/tenant-db-context.ts
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      TenantContext workspace_id must be non-empty and come from validated/authorized source.
+      #67 validates TenantContext shape (non-empty workspace_id/actor_id) and documents the
+      trusted-source contract. Unit/integration tests verify fail-closed behavior before pool
+      connection acquisition. Direct HTTP parameter mapping is explicitly forbidden in type
+      documentation. However, the full authority chain (workspace_id comes from ActorContext/job
+      authority, not unvalidated HTTP params) cannot be proven until #66 integrates ActorContext
+      and capabilities runtime. Conservative status: IMPLEMENTED_UNVERIFIED until #66 closes the
+      authority-source gap.
+
   - id: D-ARCH-341
     source: CPY-BASE-13
     criticality: MATERIAL

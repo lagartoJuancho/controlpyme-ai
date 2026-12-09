@@ -84,6 +84,12 @@ export {
 } from "./schema/index.js";
 export { resolveHarnessConnectionString } from "./connection.js";
 export {
+  readTenantContext,
+  type TenantContext,
+  type TenantDbContextOptions,
+  withTenantDbContext,
+} from "./tenant-db-context.js";
+export {
   checkDestructiveMigrations,
   readElevatedReviews,
   scanMigrationForDestructiveOperations,
