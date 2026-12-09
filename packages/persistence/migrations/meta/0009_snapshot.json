@@ -1,0 +1,1801 @@
+{
+  "id": "58250efb-1820-4d5e-b83d-c8e0d5653d36",
+  "prevId": "9ae78f0c-9250-4fe0-8186-fd7987f03cbc",
+  "version": "7",
+  "dialect": "postgresql",
+  "tables": {
+    "audit.command_audit_event": {
+      "name": "command_audit_event",
+      "schema": "audit",
+      "columns": {
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "command_id": {
+          "name": "command_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "correlation_id": {
+          "name": "correlation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "causation_id": {
+          "name": "causation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "actor_id": {
+          "name": "actor_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "action": {
+          "name": "action",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "subject_type": {
+          "name": "subject_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "subject_id": {
+          "name": "subject_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "recorded_at": {
+          "name": "recorded_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "command_audit_event_workspace_id_id_pk": {
+          "name": "command_audit_event_workspace_id_id_pk",
+          "columns": ["workspace_id", "id"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {
+        "command_audit_event_workspace": {
+          "name": "command_audit_event_workspace",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": ["public"],
+          "using": "workspace_id = NULLIF(current_setting('app.workspace_id', true), '')::uuid",
+          "withCheck": "workspace_id = NULLIF(current_setting('app.workspace_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {},
+      "isRLSEnabled": true
+    },
+    "system.command_probe": {
+      "name": "command_probe",
+      "schema": "system",
+      "columns": {
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "label": {
+          "name": "label",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "command_probe_workspace_id_id_pk": {
+          "name": "command_probe_workspace_id_id_pk",
+          "columns": ["workspace_id", "id"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {
+        "command_probe_workspace": {
+          "name": "command_probe_workspace",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": ["public"],
+          "using": "workspace_id = NULLIF(current_setting('app.workspace_id', true), '')::uuid",
+          "withCheck": "workspace_id = NULLIF(current_setting('app.workspace_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {},
+      "isRLSEnabled": true
+    },
+    "organization.company": {
+      "name": "company",
+      "schema": "organization",
+      "columns": {
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "legal_name": {
+          "name": "legal_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "legal_form": {
+          "name": "legal_form",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "tax_condition": {
+          "name": "tax_condition",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sales_vat_rate": {
+          "name": "sales_vat_rate",
+          "type": "numeric",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "issues_invoice_a": {
+          "name": "issues_invoice_a",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "issues_invoice_b": {
+          "name": "issues_invoice_b",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "receives_invoice_type": {
+          "name": "receives_invoice_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "supplier_vat_computable": {
+          "name": "supplier_vat_computable",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "company_workspace_fk": {
+          "name": "company_workspace_fk",
+          "tableFrom": "company",
+          "tableTo": "workspace",
+          "schemaTo": "access",
+          "columnsFrom": ["workspace_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {
+        "company_workspace": {
+          "name": "company_workspace",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": ["public"],
+          "using": "workspace_id = NULLIF(current_setting('app.workspace_id', true), '')::uuid",
+          "withCheck": "workspace_id = NULLIF(current_setting('app.workspace_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {
+        "company_legal_form_srl": {
+          "name": "company_legal_form_srl",
+          "value": "\"organization\".\"company\".\"legal_form\" = 'srl'"
+        },
+        "company_tax_condition_ri": {
+          "name": "company_tax_condition_ri",
+          "value": "\"organization\".\"company\".\"tax_condition\" = 'responsable_inscripto'"
+        },
+        "company_sales_vat_rate": {
+          "name": "company_sales_vat_rate",
+          "value": "\"organization\".\"company\".\"sales_vat_rate\" = 0.21"
+        },
+        "company_issues_invoice_a": {
+          "name": "company_issues_invoice_a",
+          "value": "\"organization\".\"company\".\"issues_invoice_a\" = true"
+        },
+        "company_issues_invoice_b": {
+          "name": "company_issues_invoice_b",
+          "value": "\"organization\".\"company\".\"issues_invoice_b\" = true"
+        },
+        "company_receives_invoice_c": {
+          "name": "company_receives_invoice_c",
+          "value": "\"organization\".\"company\".\"receives_invoice_type\" = 'C'"
+        },
+        "company_supplier_vat_not_computable": {
+          "name": "company_supplier_vat_not_computable",
+          "value": "\"organization\".\"company\".\"supplier_vat_computable\" = false"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "persistence.concurrency_probe": {
+      "name": "concurrency_probe",
+      "schema": "persistence",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "label": {
+          "name": "label",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "row_version": {
+          "name": "row_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "parties.customer": {
+      "name": "customer",
+      "schema": "parties",
+      "columns": {
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "party_id": {
+          "name": "party_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "customer_party_fk": {
+          "name": "customer_party_fk",
+          "tableFrom": "customer",
+          "tableTo": "party",
+          "schemaTo": "parties",
+          "columnsFrom": ["workspace_id", "party_id"],
+          "columnsTo": ["workspace_id", "id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "customer_workspace_id_party_id_pk": {
+          "name": "customer_workspace_id_party_id_pk",
+          "columns": ["workspace_id", "party_id"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {
+        "customer_workspace": {
+          "name": "customer_workspace",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": ["public"],
+          "using": "workspace_id = NULLIF(current_setting('app.workspace_id', true), '')::uuid",
+          "withCheck": "workspace_id = NULLIF(current_setting('app.workspace_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {},
+      "isRLSEnabled": true
+    },
+    "treasury.financial_account": {
+      "name": "financial_account",
+      "schema": "treasury",
+      "columns": {
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "currency": {
+          "name": "currency",
+          "type": "char(3)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "included_in_cash": {
+          "name": "included_in_cash",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "moves_cash": {
+          "name": "moves_cash",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'active'"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "financial_account_name_workspace_uq": {
+          "name": "financial_account_name_workspace_uq",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "name",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "financial_account_workspace_fk": {
+          "name": "financial_account_workspace_fk",
+          "tableFrom": "financial_account",
+          "tableTo": "workspace",
+          "schemaTo": "access",
+          "columnsFrom": ["workspace_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "financial_account_workspace_id_id_pk": {
+          "name": "financial_account_workspace_id_id_pk",
+          "columns": ["workspace_id", "id"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {
+        "financial_account_workspace": {
+          "name": "financial_account_workspace",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": ["public"],
+          "using": "workspace_id = NULLIF(current_setting('app.workspace_id', true), '')::uuid",
+          "withCheck": "workspace_id = NULLIF(current_setting('app.workspace_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {
+        "financial_account_kind_check": {
+          "name": "financial_account_kind_check",
+          "value": "\"treasury\".\"financial_account\".\"kind\" IN ('bank', 'cash', 'canje')"
+        },
+        "financial_account_status_check": {
+          "name": "financial_account_status_check",
+          "value": "\"treasury\".\"financial_account\".\"status\" IN ('active', 'inactive')"
+        },
+        "financial_account_cash_participation": {
+          "name": "financial_account_cash_participation",
+          "value": "(\n          (\"treasury\".\"financial_account\".\"kind\" IN ('bank', 'cash') AND \"treasury\".\"financial_account\".\"moves_cash\" = true)\n          OR\n          (\"treasury\".\"financial_account\".\"kind\" = 'canje' AND \"treasury\".\"financial_account\".\"moves_cash\" = false AND \"treasury\".\"financial_account\".\"included_in_cash\" = false)\n        )"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "persistence.harness_probe": {
+      "name": "harness_probe",
+      "schema": "persistence",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "bigint",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "type": "always",
+            "name": "harness_probe_id_seq",
+            "schema": "persistence",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "9223372036854775807",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "note": {
+          "name": "note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "system.idempotency_record": {
+      "name": "idempotency_record",
+      "schema": "system",
+      "columns": {
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "scope": {
+          "name": "scope",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "idempotency_key": {
+          "name": "idempotency_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "fingerprint": {
+          "name": "fingerprint",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "command_id": {
+          "name": "command_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "correlation_id": {
+          "name": "correlation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "causation_id": {
+          "name": "causation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "result": {
+          "name": "result",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "idempotency_record_workspace_id_scope_idempotency_key_pk": {
+          "name": "idempotency_record_workspace_id_scope_idempotency_key_pk",
+          "columns": ["workspace_id", "scope", "idempotency_key"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {
+        "idempotency_record_workspace": {
+          "name": "idempotency_record_workspace",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": ["public"],
+          "using": "workspace_id = NULLIF(current_setting('app.workspace_id', true), '')::uuid",
+          "withCheck": "workspace_id = NULLIF(current_setting('app.workspace_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {
+        "idempotency_record_status_check": {
+          "name": "idempotency_record_status_check",
+          "value": "\"system\".\"idempotency_record\".\"status\" IN ('started', 'completed')"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "access.membership": {
+      "name": "membership",
+      "schema": "access",
+      "columns": {
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "role": {
+          "name": "role",
+          "type": "membership_role",
+          "typeSchema": "access",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "status": {
+          "name": "status",
+          "type": "membership_status",
+          "typeSchema": "access",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'INVITED'"
+        },
+        "authorization_version": {
+          "name": "authorization_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "membership_workspace_idx": {
+          "name": "membership_workspace_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "membership_user_idx": {
+          "name": "membership_user_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "membership_workspace_id_workspace_id_fk": {
+          "name": "membership_workspace_id_workspace_id_fk",
+          "tableFrom": "membership",
+          "tableTo": "workspace",
+          "schemaTo": "access",
+          "columnsFrom": ["workspace_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "membership_user_id_user_id_fk": {
+          "name": "membership_user_id_user_id_fk",
+          "tableFrom": "membership",
+          "tableTo": "user",
+          "schemaTo": "access",
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "membership_workspace_id_user_id_pk": {
+          "name": "membership_workspace_id_user_id_pk",
+          "columns": ["workspace_id", "user_id"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {
+        "membership_workspace": {
+          "name": "membership_workspace",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": ["public"],
+          "using": "workspace_id = NULLIF(current_setting('app.workspace_id', true), '')::uuid",
+          "withCheck": "workspace_id = NULLIF(current_setting('app.workspace_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {},
+      "isRLSEnabled": true
+    },
+    "persistence.money_rate_probe": {
+      "name": "money_rate_probe",
+      "schema": "persistence",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "bigint",
+          "primaryKey": true,
+          "notNull": true,
+          "identity": {
+            "type": "always",
+            "name": "money_rate_probe_id_seq",
+            "schema": "persistence",
+            "increment": "1",
+            "startWith": "1",
+            "minValue": "1",
+            "maxValue": "9223372036854775807",
+            "cache": "1",
+            "cycle": false
+          }
+        },
+        "amount_minor": {
+          "name": "amount_minor",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "currency": {
+          "name": "currency",
+          "type": "char(3)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "rate": {
+          "name": "rate",
+          "type": "numeric",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "system.outbox_message": {
+      "name": "outbox_message",
+      "schema": "system",
+      "columns": {
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "command_id": {
+          "name": "command_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "message_type": {
+          "name": "message_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "payload": {
+          "name": "payload",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "outbox_message_workspace_id_id_pk": {
+          "name": "outbox_message_workspace_id_id_pk",
+          "columns": ["workspace_id", "id"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {
+        "outbox_message_workspace": {
+          "name": "outbox_message_workspace",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": ["public"],
+          "using": "workspace_id = NULLIF(current_setting('app.workspace_id', true), '')::uuid",
+          "withCheck": "workspace_id = NULLIF(current_setting('app.workspace_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {},
+      "isRLSEnabled": true
+    },
+    "parties.party": {
+      "name": "party",
+      "schema": "parties",
+      "columns": {
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "display_name": {
+          "name": "display_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "tax_id": {
+          "name": "tax_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'active'"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "party_tax_id_workspace_uq": {
+          "name": "party_tax_id_workspace_uq",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "tax_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"parties\".\"party\".\"tax_id\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "party_workspace_fk": {
+          "name": "party_workspace_fk",
+          "tableFrom": "party",
+          "tableTo": "workspace",
+          "schemaTo": "access",
+          "columnsFrom": ["workspace_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "party_workspace_id_id_pk": {
+          "name": "party_workspace_id_id_pk",
+          "columns": ["workspace_id", "id"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {
+        "party_workspace": {
+          "name": "party_workspace",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": ["public"],
+          "using": "workspace_id = NULLIF(current_setting('app.workspace_id', true), '')::uuid",
+          "withCheck": "workspace_id = NULLIF(current_setting('app.workspace_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {
+        "party_status_check": {
+          "name": "party_status_check",
+          "value": "\"parties\".\"party\".\"status\" IN ('active', 'inactive')"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "sales.receivable": {
+      "name": "receivable",
+      "schema": "sales",
+      "columns": {
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sale_id": {
+          "name": "sale_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "currency": {
+          "name": "currency",
+          "type": "char(3)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "original_amount_minor": {
+          "name": "original_amount_minor",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "collected_amount_minor": {
+          "name": "collected_amount_minor",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "open_amount_minor": {
+          "name": "open_amount_minor",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "receivable_sale_workspace_uq": {
+          "name": "receivable_sale_workspace_uq",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "sale_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "receivable_sale_fk": {
+          "name": "receivable_sale_fk",
+          "tableFrom": "receivable",
+          "tableTo": "sale",
+          "schemaTo": "sales",
+          "columnsFrom": ["workspace_id", "sale_id"],
+          "columnsTo": ["workspace_id", "id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "receivable_workspace_id_id_pk": {
+          "name": "receivable_workspace_id_id_pk",
+          "columns": ["workspace_id", "id"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {
+        "receivable_workspace": {
+          "name": "receivable_workspace",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": ["public"],
+          "using": "workspace_id = NULLIF(current_setting('app.workspace_id', true), '')::uuid",
+          "withCheck": "workspace_id = NULLIF(current_setting('app.workspace_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {
+        "receivable_original_positive": {
+          "name": "receivable_original_positive",
+          "value": "\"sales\".\"receivable\".\"original_amount_minor\" > 0"
+        },
+        "receivable_uncollected": {
+          "name": "receivable_uncollected",
+          "value": "\"sales\".\"receivable\".\"collected_amount_minor\" = 0 AND \"sales\".\"receivable\".\"open_amount_minor\" = \"sales\".\"receivable\".\"original_amount_minor\""
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "sales.sale": {
+      "name": "sale",
+      "schema": "sales",
+      "columns": {
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "customer_party_id": {
+          "name": "customer_party_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "seller_party_id": {
+          "name": "seller_party_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "description": {
+          "name": "description",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sale_date": {
+          "name": "sale_date",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "due_date": {
+          "name": "due_date",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "expected_cash_date": {
+          "name": "expected_cash_date",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "currency": {
+          "name": "currency",
+          "type": "char(3)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "net_amount_minor": {
+          "name": "net_amount_minor",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "vat_amount_minor": {
+          "name": "vat_amount_minor",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "total_amount_minor": {
+          "name": "total_amount_minor",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sales_vat_rate": {
+          "name": "sales_vat_rate",
+          "type": "numeric",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "commission_rate_snapshot": {
+          "name": "commission_rate_snapshot",
+          "type": "numeric",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "invoicing_state": {
+          "name": "invoicing_state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "collection_state": {
+          "name": "collection_state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "sale_customer_fk": {
+          "name": "sale_customer_fk",
+          "tableFrom": "sale",
+          "tableTo": "customer",
+          "schemaTo": "parties",
+          "columnsFrom": ["workspace_id", "customer_party_id"],
+          "columnsTo": ["workspace_id", "party_id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "sale_seller_fk": {
+          "name": "sale_seller_fk",
+          "tableFrom": "sale",
+          "tableTo": "seller",
+          "schemaTo": "parties",
+          "columnsFrom": ["workspace_id", "seller_party_id"],
+          "columnsTo": ["workspace_id", "party_id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "sale_workspace_id_id_pk": {
+          "name": "sale_workspace_id_id_pk",
+          "columns": ["workspace_id", "id"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {
+        "sale_workspace": {
+          "name": "sale_workspace",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": ["public"],
+          "using": "workspace_id = NULLIF(current_setting('app.workspace_id', true), '')::uuid",
+          "withCheck": "workspace_id = NULLIF(current_setting('app.workspace_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {
+        "sale_net_positive": {
+          "name": "sale_net_positive",
+          "value": "\"sales\".\"sale\".\"net_amount_minor\" > 0"
+        },
+        "sale_vat_non_negative": {
+          "name": "sale_vat_non_negative",
+          "value": "\"sales\".\"sale\".\"vat_amount_minor\" >= 0"
+        },
+        "sale_total_is_net_plus_vat": {
+          "name": "sale_total_is_net_plus_vat",
+          "value": "\"sales\".\"sale\".\"total_amount_minor\" = \"sales\".\"sale\".\"net_amount_minor\" + \"sales\".\"sale\".\"vat_amount_minor\""
+        },
+        "sale_sales_vat_rate": {
+          "name": "sale_sales_vat_rate",
+          "value": "\"sales\".\"sale\".\"sales_vat_rate\" = 0.21"
+        },
+        "sale_not_invoiced": {
+          "name": "sale_not_invoiced",
+          "value": "\"sales\".\"sale\".\"invoicing_state\" = 'not_invoiced'"
+        },
+        "sale_collection_pending": {
+          "name": "sale_collection_pending",
+          "value": "\"sales\".\"sale\".\"collection_state\" = 'pending'"
+        }
+      },
+      "isRLSEnabled": true
+    },
+    "parties.seller": {
+      "name": "seller",
+      "schema": "parties",
+      "columns": {
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "party_id": {
+          "name": "party_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "seller_user_workspace_uq": {
+          "name": "seller_user_workspace_uq",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"parties\".\"seller\".\"user_id\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "seller_party_fk": {
+          "name": "seller_party_fk",
+          "tableFrom": "seller",
+          "tableTo": "party",
+          "schemaTo": "parties",
+          "columnsFrom": ["workspace_id", "party_id"],
+          "columnsTo": ["workspace_id", "id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "seller_workspace_id_party_id_pk": {
+          "name": "seller_workspace_id_party_id_pk",
+          "columns": ["workspace_id", "party_id"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {
+        "seller_workspace": {
+          "name": "seller_workspace",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": ["public"],
+          "using": "workspace_id = NULLIF(current_setting('app.workspace_id', true), '')::uuid",
+          "withCheck": "workspace_id = NULLIF(current_setting('app.workspace_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {},
+      "isRLSEnabled": true
+    },
+    "access.session": {
+      "name": "session",
+      "schema": "access",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "token_hash": {
+          "name": "token_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "external_session_id": {
+          "name": "external_session_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "auth_time": {
+          "name": "auth_time",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "authorization_version": {
+          "name": "authorization_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "last_activity_at": {
+          "name": "last_activity_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "expires_at": {
+          "name": "expires_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "revoked_at": {
+          "name": "revoked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "session_token_hash_idx": {
+          "name": "session_token_hash_idx",
+          "columns": [
+            {
+              "expression": "token_hash",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "session_user_idx": {
+          "name": "session_user_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "session_workspace_idx": {
+          "name": "session_workspace_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "session_expires_at_idx": {
+          "name": "session_expires_at_idx",
+          "columns": [
+            {
+              "expression": "expires_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "session_user_id_user_id_fk": {
+          "name": "session_user_id_user_id_fk",
+          "tableFrom": "session",
+          "tableTo": "user",
+          "schemaTo": "access",
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "session_workspace_id_workspace_id_fk": {
+          "name": "session_workspace_id_workspace_id_fk",
+          "tableFrom": "session",
+          "tableTo": "workspace",
+          "schemaTo": "access",
+          "columnsFrom": ["workspace_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "session_token_hash_unique": {
+          "name": "session_token_hash_unique",
+          "nullsNotDistinct": false,
+          "columns": ["token_hash"]
+        }
+      },
+      "policies": {
+        "session_workspace": {
+          "name": "session_workspace",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": ["public"],
+          "using": "workspace_id = NULLIF(current_setting('app.workspace_id', true), '')::uuid",
+          "withCheck": "workspace_id = NULLIF(current_setting('app.workspace_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {},
+      "isRLSEnabled": true
+    },
+    "persistence.tenancy_child": {
+      "name": "tenancy_child",
+      "schema": "persistence",
+      "columns": {
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "parent_id": {
+          "name": "parent_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "tenancy_child_workspace_parent_idx": {
+          "name": "tenancy_child_workspace_parent_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "parent_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "tenancy_child_parent_workspace_fk": {
+          "name": "tenancy_child_parent_workspace_fk",
+          "tableFrom": "tenancy_child",
+          "tableTo": "tenancy_parent",
+          "schemaTo": "persistence",
+          "columnsFrom": ["workspace_id", "parent_id"],
+          "columnsTo": ["workspace_id", "id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "tenancy_child_workspace_id_id_pk": {
+          "name": "tenancy_child_workspace_id_id_pk",
+          "columns": ["workspace_id", "id"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {
+        "tenancy_child_workspace": {
+          "name": "tenancy_child_workspace",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": ["public"],
+          "using": "workspace_id = NULLIF(current_setting('app.workspace_id', true), '')::uuid",
+          "withCheck": "workspace_id = NULLIF(current_setting('app.workspace_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {},
+      "isRLSEnabled": true
+    },
+    "persistence.tenancy_parent": {
+      "name": "tenancy_parent",
+      "schema": "persistence",
+      "columns": {
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "label": {
+          "name": "label",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "tenancy_parent_workspace_idx": {
+          "name": "tenancy_parent_workspace_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "tenancy_parent_workspace_id_id_pk": {
+          "name": "tenancy_parent_workspace_id_id_pk",
+          "columns": ["workspace_id", "id"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {
+        "tenancy_parent_workspace": {
+          "name": "tenancy_parent_workspace",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": ["public"],
+          "using": "workspace_id = NULLIF(current_setting('app.workspace_id', true), '')::uuid",
+          "withCheck": "workspace_id = NULLIF(current_setting('app.workspace_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {},
+      "isRLSEnabled": true
+    },
+    "access.user": {
+      "name": "user",
+      "schema": "access",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "workos_user_id": {
+          "name": "workos_user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "email": {
+          "name": "email",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "user_workos_user_id_unique": {
+          "name": "user_workos_user_id_unique",
+          "nullsNotDistinct": false,
+          "columns": ["workos_user_id"]
+        }
+      },
+      "policies": {
+        "user_visible_in_current_workspace": {
+          "name": "user_visible_in_current_workspace",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": ["public"],
+          "using": "EXISTS (\n    SELECT 1 FROM access.membership AS membership_rls\n    WHERE membership_rls.user_id = id\n      AND membership_rls.workspace_id = NULLIF(current_setting('app.workspace_id', true), '')::uuid\n  )",
+          "withCheck": "EXISTS (\n      SELECT 1 FROM access.membership AS membership_rls\n      WHERE membership_rls.user_id = id\n        AND membership_rls.workspace_id = NULLIF(current_setting('app.workspace_id', true), '')::uuid\n    )"
+        }
+      },
+      "checkConstraints": {},
+      "isRLSEnabled": true
+    },
+    "access.workspace": {
+      "name": "workspace",
+      "schema": "access",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "workos_organization_id": {
+          "name": "workos_organization_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "workspace_workos_organization_id_unique": {
+          "name": "workspace_workos_organization_id_unique",
+          "nullsNotDistinct": false,
+          "columns": ["workos_organization_id"]
+        }
+      },
+      "policies": {
+        "workspace_current_tenant": {
+          "name": "workspace_current_tenant",
+          "as": "PERMISSIVE",
+          "for": "ALL",
+          "to": ["public"],
+          "using": "id = NULLIF(current_setting('app.workspace_id', true), '')::uuid",
+          "withCheck": "id = NULLIF(current_setting('app.workspace_id', true), '')::uuid"
+        }
+      },
+      "checkConstraints": {},
+      "isRLSEnabled": true
+    }
+  },
+  "enums": {
+    "access.membership_role": {
+      "name": "membership_role",
+      "schema": "access",
+      "values": ["ADMIN", "OPERATOR", "SELLER", "OWNER"]
+    },
+    "access.membership_status": {
+      "name": "membership_status",
+      "schema": "access",
+      "values": ["INVITED", "ACTIVE", "SUSPENDED", "DEACTIVATED"]
+    }
+  },
+  "schemas": {
+    "access": "access",
+    "audit": "audit",
+    "organization": "organization",
+    "parties": "parties",
+    "persistence": "persistence",
+    "sales": "sales",
+    "system": "system",
+    "treasury": "treasury"
+  },
+  "sequences": {},
+  "roles": {},
+  "policies": {},
+  "views": {},
+  "_meta": {
+    "columns": {},
+    "schemas": {},
+    "tables": {}
+  }
+}

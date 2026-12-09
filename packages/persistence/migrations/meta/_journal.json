@@ -64,6 +64,13 @@
       "when": 1796815942923,
       "tag": "0008_master_data",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796816734074,
+      "tag": "0009_confirmed_sale",
+      "breakpoints": true
     }
   ]
 }

@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "PostgreSQL 18 persistence foundation (Drizzle + pg). Ownership: platform. No product tables; Domain must not import this package.",
+  "description": "PostgreSQL 18 persistence (Drizzle + pg). Ownership: platform. Domain must not import this package.",
   "exports": {
     ".": {
       "types": "./src/index.ts",

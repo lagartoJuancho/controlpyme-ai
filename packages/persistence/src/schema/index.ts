@@ -18,6 +18,7 @@ export {
   tenantOwnedForeignKey,
   tenantOwnedPrimaryKey,
 } from "./tenant-owned.js";
+export { receivable, sale, salesSchema } from "./confirmed-sale.js";
 export {
   company,
   customer,

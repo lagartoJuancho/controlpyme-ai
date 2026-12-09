@@ -87,6 +87,9 @@ export {
   organizationSchema,
   partiesSchema,
   party,
+  receivable,
+  sale,
+  salesSchema,
   seller,
   treasurySchema,
   auditSchema,
@@ -104,6 +107,14 @@ export {
   type LogicalSchemaName,
   type PlatformSchemaName,
 } from "./schema/index.js";
+export {
+  confirmSale,
+  listConfirmedSales,
+  readConfirmedSale,
+  SaleError,
+  type ConfirmedSale,
+  type SaleConfirmation,
+} from "./confirmed-sale.js";
 export {
   MasterDataError,
   openFinancialAccount,
