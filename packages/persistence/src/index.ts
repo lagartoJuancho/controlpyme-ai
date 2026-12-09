@@ -90,6 +90,11 @@ export {
   organizationSchema,
   partiesSchema,
   party,
+  accountTransfer,
+  cashPositionMovement,
+  openingBalance,
+  partner,
+  partnerWithdrawal,
   expense,
   expensesSchema,
   payable,
@@ -139,6 +144,18 @@ export {
   type PaymentRecording,
   type RecordedPayment,
 } from "./payment.js";
+export {
+  recordAccountTransfer,
+  recordOpeningBalance,
+  recordPartnerWithdrawal,
+  TreasuryPositionError,
+  type AccountTransferRecording,
+  type OpeningBalanceRecording,
+  type PartnerWithdrawalRecording,
+  type RecordedAccountTransfer,
+  type RecordedOpeningBalance,
+  type RecordedPartnerWithdrawal,
+} from "./treasury-position.js";
 export {
   confirmSale,
   listConfirmedSales,

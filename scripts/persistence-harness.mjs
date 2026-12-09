@@ -336,6 +336,7 @@ try {
       "src/confirmed-sale.integration.test.ts",
       "src/collection.integration.test.ts",
       "src/expense-payment.integration.test.ts",
+      "src/treasury-position.integration.test.ts",
     ],
     {
       env: {

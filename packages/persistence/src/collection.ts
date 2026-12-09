@@ -372,10 +372,17 @@ export async function readAccountBalance(
     async (client) => {
       const result = await client.query<{ balance_minor: string }>(
         `SELECT COALESCE(SUM(
-           CASE WHEN direction = 'in' THEN amount_minor ELSE -amount_minor END
+           CASE WHEN movement.direction = 'in' THEN movement.amount_minor ELSE -movement.amount_minor END
          ), 0)::text AS balance_minor
-         FROM treasury.cash_movement
-         WHERE workspace_id = $1 AND financial_account_id = $2`,
+         FROM (
+           SELECT direction, amount_minor
+           FROM treasury.cash_movement
+           WHERE workspace_id = $1 AND financial_account_id = $2
+           UNION ALL
+           SELECT direction, amount_minor
+           FROM treasury.cash_position_movement
+           WHERE workspace_id = $1 AND financial_account_id = $2
+         ) AS movement`,
         [workspaceId, accountId],
       );
       return result.rows[0]?.balance_minor ?? "0";
@@ -393,7 +400,13 @@ export async function readConsolidatedCash(pool: pg.Pool, workspaceId: string): 
         `SELECT COALESCE(SUM(
            CASE WHEN movement.direction = 'in' THEN movement.amount_minor ELSE -movement.amount_minor END
          ), 0)::text AS balance_minor
-         FROM treasury.cash_movement AS movement
+         FROM (
+           SELECT workspace_id, financial_account_id, direction, amount_minor
+           FROM treasury.cash_movement
+           UNION ALL
+           SELECT workspace_id, financial_account_id, direction, amount_minor
+           FROM treasury.cash_position_movement
+         ) AS movement
          JOIN treasury.financial_account AS account
            ON account.workspace_id = movement.workspace_id
           AND account.id = movement.financial_account_id

@@ -279,12 +279,14 @@ requirements:
         ref: packages/persistence/src/collection.integration.test.ts
       - type: postgresql-integration
         ref: packages/persistence/src/expense-payment.integration.test.ts
+      - type: postgresql-integration
+        ref: packages/persistence/src/treasury-position.integration.test.ts
     status: IMPLEMENTED_UNVERIFIED
     notes: >
-      Account balance is the sum of confirmed cash movements. There is no opening
-      balance in this slice. Consolidated cash sums only accounts with
-      included_in_cash. Canje is excluded and has no movement. An outgoing
-      payment reduces the same balance.
+      Account balance is the sum of confirmed cash movements, including opening
+      balances, partner withdrawals and transfer legs. Consolidated cash sums
+      only accounts with included_in_cash. Canje is excluded and has no movement.
+      An outgoing payment reduces the same balance.
 
   - id: R-EXP-001
     source: CPY-BASE-03
@@ -416,6 +418,102 @@ requirements:
     notes: >
       Allocations cannot exceed the payment or the open payable. R-PAY-006 is
       the same open-balance guard.
+
+  - id: R-CASH-002
+    source: CPY-BASE-03
+    criticality: CRITICAL
+    milestone: M2
+    epics: [EP-14-010, EP-14-013]
+    vertical_slices: [VS-05]
+    implementation:
+      modules: [persistence]
+      issue: "EP-14-013"
+    verification:
+      - type: postgresql-integration
+        ref: packages/persistence/src/treasury-position.integration.test.ts
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      The account balance at a cutoff is the recorded opening balance plus later
+      confirmed ins and outs. The caller supplies the amount, date and provenance.
+      Independent security review is still open.
+
+  - id: R-CASH-007
+    source: CPY-BASE-03
+    criticality: CRITICAL
+    milestone: M2
+    epics: [EP-14-013]
+    vertical_slices: [VS-05]
+    implementation:
+      modules: [persistence]
+      issue: "EP-14-013"
+    verification:
+      - type: unit-test
+        ref: packages/persistence/src/treasury-position.test.ts
+      - type: postgresql-integration
+        ref: packages/persistence/src/treasury-position.integration.test.ts
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      An active admin records one opening balance per bank or cash account.
+      It stores the date, the entered amount and the provenance. It is not
+      period income and it does not create a sale or an expense.
+
+  - id: R-PARTNER-001
+    source: CPY-BASE-03
+    criticality: CRITICAL
+    milestone: M2
+    epics: [EP-14-013]
+    vertical_slices: [VS-05]
+    implementation:
+      modules: [persistence]
+      issue: "EP-14-013"
+    verification:
+      - type: unit-test
+        ref: packages/persistence/src/treasury-position.test.ts
+      - type: postgresql-integration
+        ref: packages/persistence/src/treasury-position.integration.test.ts
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      An active admin records a partner withdrawal. It writes one outgoing cash
+      movement. It does not create an expense or a payable. Capital contributions
+      stay outside the MVP.
+
+  - id: R-TRF-001
+    source: CPY-BASE-03
+    criticality: CRITICAL
+    milestone: M2
+    epics: [EP-14-013]
+    vertical_slices: [VS-05]
+    implementation:
+      modules: [persistence]
+      issue: "EP-14-013"
+    verification:
+      - type: postgresql-integration
+        ref: packages/persistence/src/treasury-position.integration.test.ts
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      A transfer between two included accounts, or two excluded accounts, leaves
+      consolidated cash unchanged. A transfer that crosses the included boundary
+      changes consolidated cash by the amount that enters or leaves it.
+
+  - id: R-TRF-002
+    source: CPY-BASE-03
+    criticality: CRITICAL
+    milestone: M2
+    epics: [EP-14-013]
+    vertical_slices: [VS-05]
+    implementation:
+      modules: [persistence]
+      issue: "EP-14-013"
+    verification:
+      - type: unit-test
+        ref: packages/persistence/src/treasury-position.test.ts
+      - type: postgresql-integration
+        ref: packages/persistence/src/treasury-position.integration.test.ts
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      One command writes the transfer, the outgoing movement and the incoming
+      movement. A transfer cannot use one account for both sides. Bank fees are
+      not folded into the amount.
 
   - id: D-ARCH-300
     source: CPY-BASE-13

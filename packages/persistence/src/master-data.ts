@@ -49,6 +49,7 @@ export type PartyRegistration = CommandIdentity & {
   readonly customer: boolean;
   readonly seller: boolean;
   readonly supplier?: boolean;
+  readonly partner?: boolean;
   readonly sellerUserId?: string;
 };
 
@@ -59,6 +60,7 @@ export type PartyRecord = {
   readonly customer: boolean;
   readonly seller: boolean;
   readonly supplier: boolean;
+  readonly partner: boolean;
   readonly sellerUserId: string | null;
 };
 
@@ -123,8 +125,9 @@ export async function registerParty(
   const displayName = requireText(input.displayName, "displayName");
   const taxId = optionalText(input.taxId, "taxId");
   const supplier = input.supplier === true;
-  if (input.customer !== true && input.seller !== true && !supplier) {
-    throw new CommandInputError("a party needs a customer, seller, or supplier role");
+  const partner = input.partner === true;
+  if (input.customer !== true && input.seller !== true && !supplier && !partner) {
+    throw new CommandInputError("a party needs a customer, seller, supplier, or partner role");
   }
   if (input.seller !== true && input.sellerUserId !== undefined) {
     throw new CommandInputError("sellerUserId requires the seller role");
@@ -138,6 +141,7 @@ export async function registerParty(
     customer: input.customer,
     seller: input.seller,
     supplier,
+    partner,
     sellerUserId,
   };
   return executeCommand(
@@ -184,6 +188,12 @@ export async function registerParty(
           `INSERT INTO parties.supplier (workspace_id, party_id) VALUES ($1, $2)`,
           [input.workspaceId, input.partyId],
         );
+      }
+      if (partner) {
+        await client.query(`INSERT INTO parties.partner (workspace_id, party_id) VALUES ($1, $2)`, [
+          input.workspaceId,
+          input.partyId,
+        ]);
       }
       return record;
     },

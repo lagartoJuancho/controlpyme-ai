@@ -16,8 +16,7 @@ import { tenantWorkspacePolicy } from "./rls.js";
 
 /**
  * Minimal EP-14-008 master data.
- * Party roles are Customer, Seller and Supplier. A party may hold more than one.
- * Partner is absent.
+ * Party roles are Customer, Seller, Supplier and Partner. A party may hold more than one.
  * Financial accounts are bank, cash, or canje. Canje cancels a receivable later
  * without moving cash and is excluded from the cash total.
  * The company row records the documented fiscal profile; it does not issue invoices.
@@ -154,6 +153,27 @@ export const supplier = partiesSchema
         foreignId: party.id,
       }),
       tenantWorkspacePolicy("supplier_workspace"),
+    ],
+  )
+  .enableRLS();
+
+export const partner = partiesSchema
+  .table(
+    "partner",
+    {
+      workspaceId: uuid("workspace_id").notNull(),
+      partyId: uuid("party_id").notNull(),
+    },
+    (table) => [
+      tenantOwnedPrimaryKey(table.workspaceId, table.partyId),
+      tenantOwnedForeignKey({
+        name: "partner_party_fk",
+        workspaceId: table.workspaceId,
+        parentId: table.partyId,
+        foreignWorkspaceId: party.workspaceId,
+        foreignId: party.id,
+      }),
+      tenantWorkspacePolicy("partner_workspace"),
     ],
   )
   .enableRLS();
