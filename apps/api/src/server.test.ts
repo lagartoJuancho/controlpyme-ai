@@ -191,9 +191,9 @@ describe("API HTTP shell", () => {
     expect(JSON.stringify(body)).not.toMatch(/postgres|workspace|tenant|sale|expense|treasury/i);
   });
 
-  it("returns a standard 404 for unknown and financial paths", async () => {
+  it("returns a standard 404 for unknown paths and asks for a session on expenses", async () => {
     runtime = await startApi(testShellEnv);
-    for (const path of ["/missing", "/api/v1", "/api/v1/sales", "/expenses", "/treasury"]) {
+    for (const path of ["/missing", "/api/v1", "/api/v1/sales", "/treasury"]) {
       const response = await fetch(`${runtime.url}${path}`);
       expect(response.status).toBe(404);
       const body = await jsonOf(response);
@@ -201,6 +201,9 @@ describe("API HTTP shell", () => {
       expect(body).not.toHaveProperty("sale");
       expect(body).not.toHaveProperty("workspace_id");
     }
+    const expenses = await fetch(`${runtime.url}/expenses`);
+    expect(expenses.status).toBe(401);
+    expect(await jsonOf(expenses)).not.toHaveProperty("expense");
   });
 });
 

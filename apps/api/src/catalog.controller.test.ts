@@ -369,6 +369,13 @@ function sampleCatalog(): CatalogRead {
     rejectSaleProposal: async () => {
       throw new Error("not used");
     },
+    listConfirmedExpenses: async () => [],
+    confirmExpense: async () => {
+      throw new Error("not used");
+    },
+    recordPayment: async () => {
+      throw new Error("not used");
+    },
     close: async () => {},
   };
 }

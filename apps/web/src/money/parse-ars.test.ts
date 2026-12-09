@@ -13,6 +13,8 @@ describe("parseArsToMinor", () => {
     expect(parseArsToMinor("")).toBeUndefined();
     expect(parseArsToMinor("0")).toBeUndefined();
     expect(parseArsToMinor("0,00")).toBeUndefined();
+    expect(parseArsToMinor("0", { allowZero: true })).toBe("0");
+    expect(parseArsToMinor("0,00", { allowZero: true })).toBe("0");
     expect(parseArsToMinor("1.000.50")).toBeUndefined();
     expect(parseArsToMinor("10,5")).toBeUndefined();
   });
