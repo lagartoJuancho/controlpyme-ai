@@ -250,6 +250,35 @@ describe.runIf(runIntegration)("partner treasury (PostgreSQL 18)", () => {
     expect(await count(pool, "treasury.cash_position_movement", workspaceA)).toBe(7);
   });
 
+  it("lets an operator store the opening date that was submitted", async () => {
+    const accountId = randomUUID();
+    await openFinancialAccount(
+      runtime,
+      identity(workspaceA, adminUser, "operator-account", {
+        accountId,
+        name: "Caja operador",
+        kind: "cash",
+        currency: "ARS",
+        includedInCash: true,
+        movesCash: true,
+      }),
+    );
+    const recorded = await recordOpeningBalance(runtime, {
+      ...opening(
+        workspaceA,
+        operatorUser,
+        "operator-open",
+        accountId,
+        "25000",
+        "arqueo del operador",
+      ),
+      balanceDate: "2026-11-15",
+    });
+    expect(recorded.result.balanceDate).toBe("2026-11-15");
+    expect(recorded.result.countedAsPeriodIncome).toBe(false);
+    expect(await readAccountBalance(runtime, workspaceA, accountId)).toBe("25000");
+  });
+
   it("hides another workspace from the runtime role", async () => {
     const client = await pool.connect();
     try {
@@ -259,7 +288,7 @@ describe.runIf(runIntegration)("partner treasury (PostgreSQL 18)", () => {
         const withdrawals = await query.query(`SELECT 1 FROM treasury.partner_withdrawal`);
         return (openings.rowCount ?? 0) + (transfers.rowCount ?? 0) + (withdrawals.rowCount ?? 0);
       });
-      expect(visible).toBe(5);
+      expect(visible).toBe(6);
       const hidden = await asRuntime(client, null, async (query) => {
         const openings = await query.query(`SELECT 1 FROM treasury.opening_balance`);
         const movements = await query.query(`SELECT 1 FROM treasury.cash_position_movement`);

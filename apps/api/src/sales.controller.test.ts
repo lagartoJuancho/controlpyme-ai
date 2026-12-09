@@ -512,6 +512,7 @@ function catalog(overrides: Partial<CatalogRead> = {}): CatalogRead {
     listCustomers: async () => [],
     listSellers: async () => [],
     listSuppliers: async () => [],
+    listPartners: async () => [],
     listAccounts: async () => [],
     listBalances: async () => [],
     readConsolidatedCash: async () => "0",
@@ -550,6 +551,18 @@ function catalog(overrides: Partial<CatalogRead> = {}): CatalogRead {
       throw new Error("not used");
     },
     recordPayment: async () => {
+      throw new Error("not used");
+    },
+    listOpeningBalances: async () => [],
+    listPartnerWithdrawals: async () => [],
+    listAccountTransfers: async () => [],
+    recordOpeningBalance: async () => {
+      throw new Error("not used");
+    },
+    recordPartnerWithdrawal: async () => {
+      throw new Error("not used");
+    },
+    recordAccountTransfer: async () => {
       throw new Error("not used");
     },
     close: async () => {},

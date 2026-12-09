@@ -1,11 +1,12 @@
 /**
  * Opening balances, partner withdrawals and account transfers (EP-14-013).
  *
- * An active admin records one opening balance per cash account, with an explicit
- * date and provenance. That movement is not period income. An active admin
- * records a partner withdrawal: one outgoing movement, no expense and no payable.
- * An active admin or operator transfers between two own accounts: one outgoing
- * and one incoming movement in the same commit. Consolidated cash changes only
+ * An active admin or operator records one opening balance per cash account, with
+ * the date and provenance they submit. That movement is not period income. An
+ * active admin or operator records a partner withdrawal: one outgoing movement,
+ * no expense and no payable. An active admin or operator transfers between two
+ * own accounts: one outgoing and one incoming movement in the same commit.
+ * Consolidated cash changes only
  * when one account is excluded from the cash total. Capital contributions,
  * bank fees, commissions and cash adjustments are absent.
  */
@@ -13,6 +14,7 @@ import { randomUUID } from "node:crypto";
 import { assertIso4217CurrencyCode } from "@controlpyme/shared-kernel";
 import type pg from "pg";
 import { CommandInputError, executeCommand, type CommandSuccess } from "./command-runtime.js";
+import { withTenantDbContext } from "./tenant-db-context.js";
 
 const MAX_MINOR = 9223372036854775807n;
 const MAX_TEXT = 200;
@@ -143,7 +145,7 @@ export async function recordOpeningBalance(
         client,
         input.workspaceId,
         actorId,
-        ["ADMIN"],
+        ["ADMIN", "OPERATOR"],
         "record an opening balance",
       );
       const account = await readCashAccount(client, input.workspaceId, financialAccountId);
@@ -222,7 +224,7 @@ export async function recordPartnerWithdrawal(
         client,
         input.workspaceId,
         actorId,
-        ["ADMIN"],
+        ["ADMIN", "OPERATOR"],
         "record a partner withdrawal",
       );
       const partner = await client.query(
@@ -367,6 +369,180 @@ export async function recordAccountTransfer(
         consolidatedUnchanged: source.includedInCash === destination.includedInCash,
         expenseGenerated: false,
       };
+    },
+  );
+}
+
+export type ListedOpeningBalance = {
+  readonly openingBalanceId: string;
+  readonly financialAccountId: string;
+  readonly amountMinor: string;
+  readonly currency: string;
+  readonly balanceDate: string;
+  readonly provenance: string;
+  readonly countedAsPeriodIncome: false;
+};
+
+export type ListedPartnerWithdrawal = {
+  readonly withdrawalId: string;
+  readonly partnerPartyId: string;
+  readonly financialAccountId: string;
+  readonly amountMinor: string;
+  readonly currency: string;
+  readonly withdrawalDate: string;
+  readonly reference: string | null;
+  readonly cashMoved: true;
+  readonly expenseGenerated: false;
+  readonly payableCreated: false;
+};
+
+export type ListedAccountTransfer = {
+  readonly transferId: string;
+  readonly sourceAccountId: string;
+  readonly destinationAccountId: string;
+  readonly amountMinor: string;
+  readonly currency: string;
+  readonly transferDate: string;
+  readonly reference: string | null;
+  readonly consolidatedUnchanged: boolean;
+  readonly expenseGenerated: false;
+};
+
+export async function listOpeningBalances(
+  pool: pg.Pool,
+  workspaceId: string,
+): Promise<ListedOpeningBalance[]> {
+  return withTenantDbContext(
+    pool,
+    { tenantContext: { workspaceId }, readOnly: true },
+    async (client) => {
+      const result = await client.query<{
+        opening_balance_id: string;
+        financial_account_id: string;
+        amount_minor: string;
+        currency: string;
+        balance_date: string;
+        provenance: string;
+      }>(
+        `SELECT id::text AS opening_balance_id,
+                financial_account_id::text AS financial_account_id,
+                amount_minor::text AS amount_minor,
+                currency,
+                balance_date::text AS balance_date,
+                provenance
+         FROM treasury.opening_balance
+         WHERE workspace_id = $1
+         ORDER BY balance_date, id`,
+        [workspaceId],
+      );
+      return result.rows.map((row) => ({
+        openingBalanceId: row.opening_balance_id,
+        financialAccountId: row.financial_account_id,
+        amountMinor: row.amount_minor,
+        currency: row.currency.trim(),
+        balanceDate: row.balance_date,
+        provenance: row.provenance,
+        countedAsPeriodIncome: false,
+      }));
+    },
+  );
+}
+
+export async function listPartnerWithdrawals(
+  pool: pg.Pool,
+  workspaceId: string,
+): Promise<ListedPartnerWithdrawal[]> {
+  return withTenantDbContext(
+    pool,
+    { tenantContext: { workspaceId }, readOnly: true },
+    async (client) => {
+      const result = await client.query<{
+        withdrawal_id: string;
+        partner_party_id: string;
+        financial_account_id: string;
+        amount_minor: string;
+        currency: string;
+        withdrawal_date: string;
+        reference: string | null;
+      }>(
+        `SELECT id::text AS withdrawal_id,
+                partner_party_id::text AS partner_party_id,
+                financial_account_id::text AS financial_account_id,
+                amount_minor::text AS amount_minor,
+                currency,
+                withdrawal_date::text AS withdrawal_date,
+                reference
+         FROM treasury.partner_withdrawal
+         WHERE workspace_id = $1
+         ORDER BY withdrawal_date, id`,
+        [workspaceId],
+      );
+      return result.rows.map((row) => ({
+        withdrawalId: row.withdrawal_id,
+        partnerPartyId: row.partner_party_id,
+        financialAccountId: row.financial_account_id,
+        amountMinor: row.amount_minor,
+        currency: row.currency.trim(),
+        withdrawalDate: row.withdrawal_date,
+        reference: row.reference,
+        cashMoved: true,
+        expenseGenerated: false,
+        payableCreated: false,
+      }));
+    },
+  );
+}
+
+export async function listAccountTransfers(
+  pool: pg.Pool,
+  workspaceId: string,
+): Promise<ListedAccountTransfer[]> {
+  return withTenantDbContext(
+    pool,
+    { tenantContext: { workspaceId }, readOnly: true },
+    async (client) => {
+      const result = await client.query<{
+        transfer_id: string;
+        source_account_id: string;
+        destination_account_id: string;
+        amount_minor: string;
+        currency: string;
+        transfer_date: string;
+        reference: string | null;
+        source_included: boolean;
+        destination_included: boolean;
+      }>(
+        `SELECT transfer.id::text AS transfer_id,
+                transfer.source_account_id::text AS source_account_id,
+                transfer.destination_account_id::text AS destination_account_id,
+                transfer.amount_minor::text AS amount_minor,
+                transfer.currency,
+                transfer.transfer_date::text AS transfer_date,
+                transfer.reference,
+                source.included_in_cash AS source_included,
+                destination.included_in_cash AS destination_included
+         FROM treasury.account_transfer AS transfer
+         JOIN treasury.financial_account AS source
+           ON source.workspace_id = transfer.workspace_id
+          AND source.id = transfer.source_account_id
+         JOIN treasury.financial_account AS destination
+           ON destination.workspace_id = transfer.workspace_id
+          AND destination.id = transfer.destination_account_id
+         WHERE transfer.workspace_id = $1
+         ORDER BY transfer.transfer_date, transfer.id`,
+        [workspaceId],
+      );
+      return result.rows.map((row) => ({
+        transferId: row.transfer_id,
+        sourceAccountId: row.source_account_id,
+        destinationAccountId: row.destination_account_id,
+        amountMinor: row.amount_minor,
+        currency: row.currency.trim(),
+        transferDate: row.transfer_date,
+        reference: row.reference,
+        consolidatedUnchanged: row.source_included === row.destination_included,
+        expenseGenerated: false,
+      }));
     },
   );
 }

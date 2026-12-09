@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { formatArsMinor } from "../money/format-ars.js";
 import "./catalog.css";
+import { TreasuryPanel } from "../treasury/TreasuryPanel.js";
 import { AccountCreateForm } from "./CreateForms.js";
 import { createAccount, loadCashPosition, loadWriteSession, type WriteSession } from "./load.js";
 import { loadMessage } from "./messages.js";
@@ -69,9 +70,9 @@ export function CashPosition({
           <AccountTable accounts={view.accounts} balances={view.balances} />
         </section>
       ) : null}
+      <TreasuryPanel />
       <p className="catalog-note">
-        Los saldos salen de los movimientos confirmados. Transferencias y retiros se cargan en el
-        paso siguiente.
+        Los saldos salen de los movimientos confirmados. El canje no entra en estos movimientos.
       </p>
     </div>
   );

@@ -54,6 +54,23 @@ import {
   type PaymentRecording,
   type RecordedPayment,
 } from "./payment.js";
+import {
+  listAccountTransfers as listAccountTransfersQuery,
+  listOpeningBalances as listOpeningBalancesQuery,
+  listPartnerWithdrawals as listPartnerWithdrawalsQuery,
+  recordAccountTransfer as recordAccountTransferCommand,
+  recordOpeningBalance as recordOpeningBalanceCommand,
+  recordPartnerWithdrawal as recordPartnerWithdrawalCommand,
+  type AccountTransferRecording,
+  type ListedAccountTransfer,
+  type ListedOpeningBalance,
+  type ListedPartnerWithdrawal,
+  type OpeningBalanceRecording,
+  type PartnerWithdrawalRecording,
+  type RecordedAccountTransfer,
+  type RecordedOpeningBalance,
+  type RecordedPartnerWithdrawal,
+} from "./treasury-position.js";
 import { withTenantDbContext } from "./tenant-db-context.js";
 
 export class CatalogReadError extends Error {
@@ -114,6 +131,19 @@ export type CatalogRead = {
   listConfirmedExpenses(workspaceId: string, actorId: string): Promise<readonly ConfirmedExpense[]>;
   confirmExpense(input: ExpenseConfirmation): Promise<CommandSuccess<ConfirmedExpense>>;
   recordPayment(input: PaymentRecording): Promise<CommandSuccess<RecordedPayment>>;
+  listPartners(workspaceId: string): Promise<CatalogParty[]>;
+  listOpeningBalances(workspaceId: string): Promise<readonly ListedOpeningBalance[]>;
+  listPartnerWithdrawals(workspaceId: string): Promise<readonly ListedPartnerWithdrawal[]>;
+  listAccountTransfers(workspaceId: string): Promise<readonly ListedAccountTransfer[]>;
+  recordOpeningBalance(
+    input: OpeningBalanceRecording,
+  ): Promise<CommandSuccess<RecordedOpeningBalance>>;
+  recordPartnerWithdrawal(
+    input: PartnerWithdrawalRecording,
+  ): Promise<CommandSuccess<RecordedPartnerWithdrawal>>;
+  recordAccountTransfer(
+    input: AccountTransferRecording,
+  ): Promise<CommandSuccess<RecordedAccountTransfer>>;
   close(): Promise<void>;
 };
 
@@ -172,6 +202,19 @@ export async function listSellers(pool: pg.Pool, workspaceId: string): Promise<C
       );
       return result.rows.map(sellerFrom);
     },
+  );
+}
+
+export async function listPartners(pool: pg.Pool, workspaceId: string): Promise<CatalogParty[]> {
+  return readParties(
+    pool,
+    workspaceId,
+    `${PARTY_SQL}
+     FROM parties.partner AS role
+     JOIN parties.party AS party
+       ON party.workspace_id = role.workspace_id AND party.id = role.party_id
+     WHERE role.workspace_id = $1
+     ORDER BY party.display_name, party.id`,
   );
 }
 
@@ -257,6 +300,7 @@ export function openCatalogRead(connectionString: string): CatalogRead {
     listCustomers: (workspaceId) => listCustomers(pool, workspaceId),
     listSellers: (workspaceId) => listSellers(pool, workspaceId),
     listSuppliers: (workspaceId) => listSuppliers(pool, workspaceId),
+    listPartners: (workspaceId) => listPartners(pool, workspaceId),
     listAccounts: (workspaceId) => listAccounts(pool, workspaceId),
     listBalances: (workspaceId) => listBalances(pool, workspaceId),
     readConsolidatedCash: (workspaceId) => readConsolidatedCash(pool, workspaceId),
@@ -277,6 +321,12 @@ export function openCatalogRead(connectionString: string): CatalogRead {
       listConfirmedExpensesQuery(pool, workspaceId, actorId),
     confirmExpense: (input) => confirmExpenseCommand(pool, input),
     recordPayment: (input) => recordPaymentCommand(pool, input),
+    listOpeningBalances: (workspaceId) => listOpeningBalancesQuery(pool, workspaceId),
+    listPartnerWithdrawals: (workspaceId) => listPartnerWithdrawalsQuery(pool, workspaceId),
+    listAccountTransfers: (workspaceId) => listAccountTransfersQuery(pool, workspaceId),
+    recordOpeningBalance: (input) => recordOpeningBalanceCommand(pool, input),
+    recordPartnerWithdrawal: (input) => recordPartnerWithdrawalCommand(pool, input),
+    recordAccountTransfer: (input) => recordAccountTransferCommand(pool, input),
     close: () => pool.end(),
   };
 }

@@ -503,16 +503,21 @@ requirements:
     epics: [EP-14-010, EP-14-013]
     vertical_slices: [VS-05]
     implementation:
-      modules: [persistence]
+      modules: [persistence, api, web]
       issue: "EP-14-013"
     verification:
       - type: postgresql-integration
         ref: packages/persistence/src/treasury-position.integration.test.ts
+      - type: unit-test
+        ref: apps/api/src/treasury.controller.test.ts
+      - type: unit-test
+        ref: apps/web/src/treasury/TreasuryPanel.test.tsx
     status: IMPLEMENTED_UNVERIFIED
     notes: >
       The account balance at a cutoff is the recorded opening balance plus later
       confirmed ins and outs. The caller supplies the amount, date and provenance.
-      Independent security review is still open.
+      HTTP stores the date that was submitted. Independent security review is
+      still open.
 
   - id: R-CASH-007
     source: CPY-BASE-03
@@ -521,18 +526,23 @@ requirements:
     epics: [EP-14-013]
     vertical_slices: [VS-05]
     implementation:
-      modules: [persistence]
+      modules: [persistence, api, web]
       issue: "EP-14-013"
     verification:
       - type: unit-test
         ref: packages/persistence/src/treasury-position.test.ts
       - type: postgresql-integration
         ref: packages/persistence/src/treasury-position.integration.test.ts
+      - type: unit-test
+        ref: apps/api/src/treasury.controller.test.ts
+      - type: unit-test
+        ref: apps/web/src/treasury/TreasuryPanel.test.tsx
     status: IMPLEMENTED_UNVERIFIED
     notes: >
-      An active admin records one opening balance per bank or cash account.
-      It stores the date, the entered amount and the provenance. It is not
-      period income and it does not create a sale or an expense.
+      An active admin or operator records one opening balance per bank or cash
+      account. It stores the submitted date, the entered amount and the provenance.
+      It is not period income and it does not create a sale or an expense. Seller
+      and owner can read it and cannot write it.
 
   - id: R-PARTNER-001
     source: CPY-BASE-03
@@ -541,18 +551,23 @@ requirements:
     epics: [EP-14-013]
     vertical_slices: [VS-05]
     implementation:
-      modules: [persistence]
+      modules: [persistence, api, web]
       issue: "EP-14-013"
     verification:
       - type: unit-test
         ref: packages/persistence/src/treasury-position.test.ts
       - type: postgresql-integration
         ref: packages/persistence/src/treasury-position.integration.test.ts
+      - type: unit-test
+        ref: apps/api/src/treasury.controller.test.ts
+      - type: unit-test
+        ref: apps/web/src/treasury/TreasuryPanel.test.tsx
     status: IMPLEMENTED_UNVERIFIED
     notes: >
-      An active admin records a partner withdrawal. It writes one outgoing cash
-      movement. It does not create an expense or a payable. Capital contributions
-      stay outside the MVP.
+      An active admin or operator records a partner withdrawal. It writes one
+      outgoing cash movement. It does not create an expense or a payable. Capital
+      contributions stay outside the MVP. Seller and owner can read it and cannot
+      write it.
 
   - id: R-TRF-001
     source: CPY-BASE-03
@@ -561,16 +576,19 @@ requirements:
     epics: [EP-14-013]
     vertical_slices: [VS-05]
     implementation:
-      modules: [persistence]
+      modules: [persistence, api, web]
       issue: "EP-14-013"
     verification:
       - type: postgresql-integration
         ref: packages/persistence/src/treasury-position.integration.test.ts
+      - type: unit-test
+        ref: apps/api/src/treasury.controller.test.ts
     status: IMPLEMENTED_UNVERIFIED
     notes: >
       A transfer between two included accounts, or two excluded accounts, leaves
       consolidated cash unchanged. A transfer that crosses the included boundary
-      changes consolidated cash by the amount that enters or leaves it.
+      changes consolidated cash by the amount that enters or leaves it. HTTP
+      records both legs for an admin or an operator.
 
   - id: R-TRF-002
     source: CPY-BASE-03
@@ -579,18 +597,22 @@ requirements:
     epics: [EP-14-013]
     vertical_slices: [VS-05]
     implementation:
-      modules: [persistence]
+      modules: [persistence, api, web]
       issue: "EP-14-013"
     verification:
       - type: unit-test
         ref: packages/persistence/src/treasury-position.test.ts
       - type: postgresql-integration
         ref: packages/persistence/src/treasury-position.integration.test.ts
+      - type: unit-test
+        ref: apps/api/src/treasury.controller.test.ts
+      - type: unit-test
+        ref: apps/web/src/treasury/TreasuryPanel.test.tsx
     status: IMPLEMENTED_UNVERIFIED
     notes: >
       One command writes the transfer, the outgoing movement and the incoming
       movement. A transfer cannot use one account for both sides. Bank fees are
-      not folded into the amount.
+      not folded into the amount. HTTP rejects the same account before the command.
 
   - id: D-ARCH-300
     source: CPY-BASE-13
@@ -1081,8 +1103,8 @@ requirements:
       payload raises a conflict and does not run the handler. HTTP Idempotency-Key is
       wired for party and account creates, confirmed sale and collection, sale
       proposal submit, correction, confirmation and rejection, expense confirmation
-      and payment. Opening balance, partner withdrawal and transfer still need
-      that header. Independent security review is still open.
+      and payment, opening balance, partner withdrawal and account transfer.
+      Independent security review is still open.
 
   - id: D-ARCH-058
     source: CPY-BASE-13
@@ -1105,12 +1127,16 @@ requirements:
         ref: apps/api/src/expenses.controller.test.ts
       - type: unit-test
         ref: apps/web/src/expenses/ExpenseBoard.test.tsx
+      - type: unit-test
+        ref: apps/api/src/treasury.controller.test.ts
+      - type: unit-test
+        ref: apps/web/src/treasury/TreasuryPanel.test.tsx
     status: IMPLEMENTED_UNVERIFIED
     notes: >
       A catalog create, a confirmed sale, a collection, a sale proposal, an
-      expense and a payment send Idempotency-Key. The same key and the same
-      payload replay. The same key and a different payload respond 409. Opening
-      balance, withdrawal and transfer are not on HTTP yet. Independent security
+      expense, a payment, an opening balance, a partner withdrawal and an account
+      transfer send Idempotency-Key. The same key and the same payload replay.
+      The same key and a different payload respond 409. Independent security
       review is still open.
 
   - id: D-ARCH-065

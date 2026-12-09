@@ -204,6 +204,9 @@ describe("API HTTP shell", () => {
     const expenses = await fetch(`${runtime.url}/expenses`);
     expect(expenses.status).toBe(401);
     expect(await jsonOf(expenses)).not.toHaveProperty("expense");
+    const openings = await fetch(`${runtime.url}/treasury/openings`);
+    expect(openings.status).toBe(401);
+    expect(await jsonOf(openings)).not.toHaveProperty("opening");
   });
 });
 

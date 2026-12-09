@@ -6,6 +6,7 @@ export function createEmptyCatalog(): CatalogRead {
     listCustomers: async () => [],
     listSellers: async () => [],
     listSuppliers: async () => [],
+    listPartners: async () => [],
     listAccounts: async () => [],
     listBalances: async () => [],
     readConsolidatedCash: async () => "0",
@@ -41,6 +42,18 @@ export function createEmptyCatalog(): CatalogRead {
       throw new Error("catalog writes are unavailable");
     },
     recordPayment: async () => {
+      throw new Error("catalog writes are unavailable");
+    },
+    listOpeningBalances: async () => [],
+    listPartnerWithdrawals: async () => [],
+    listAccountTransfers: async () => [],
+    recordOpeningBalance: async () => {
+      throw new Error("catalog writes are unavailable");
+    },
+    recordPartnerWithdrawal: async () => {
+      throw new Error("catalog writes are unavailable");
+    },
+    recordAccountTransfer: async () => {
       throw new Error("catalog writes are unavailable");
     },
     close: async () => {},
