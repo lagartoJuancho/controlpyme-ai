@@ -329,6 +329,7 @@ try {
       "src/access-identity.integration.test.ts",
       "src/membership-mutations.integration.test.ts",
       "src/tenant-db-context.integration.test.ts",
+      "src/pre-tenant-access.integration.test.ts",
     ],
     {
       env: {

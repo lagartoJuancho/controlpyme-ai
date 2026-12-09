@@ -11,6 +11,7 @@ export const productionTypeScriptRoots = [
   "packages/shared-kernel",
   "packages/config",
   "packages/observability",
+  "packages/access",
   "apps/scheduler",
   "apps/api",
   "apps/worker",

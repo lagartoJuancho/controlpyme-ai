@@ -7,7 +7,12 @@ import {
   type ObservabilityMode,
   type ObservabilityRuntime,
 } from "@controlpyme/observability";
-import { AppModule } from "./app.module.js";
+import {
+  AppModule,
+  resolvePreTenant,
+  resolveWorkosClient,
+  type ApiAppOptions,
+} from "./app.module.js";
 
 export type ApiRuntime = {
   readonly app: NestFastifyApplication;
@@ -24,27 +29,38 @@ function telemetryMode(config: RuntimeConfig): ObservabilityMode {
 export async function createApiApp(
   config: RuntimeConfig,
   observability: ObservabilityRuntime,
+  options?: ApiAppOptions,
 ): Promise<NestFastifyApplication> {
-  const app = await NestFactory.create<NestFastifyApplication>(
-    AppModule.register(config, observability),
-    new FastifyAdapter({ logger: false }),
-    { abortOnError: false, logger: false },
-  );
-
-  // Register @fastify/cookie for session cookies
-  await app.register(import("@fastify/cookie"));
-
-  return app;
+  const workosClient = await resolveWorkosClient(config, options);
+  const preTenant = await resolvePreTenant(config, options);
+  try {
+    const app = await NestFactory.create<NestFastifyApplication>(
+      AppModule.register(config, observability, { ...options, workosClient, preTenant }),
+      new FastifyAdapter({ logger: false }),
+      { abortOnError: false, logger: false },
+    );
+    await app.register(import("@fastify/cookie"));
+    app
+      .getHttpAdapter()
+      .getInstance()
+      .addHook("onClose", async () => {
+        await preTenant.close();
+      });
+    return app;
+  } catch (error) {
+    await preTenant.close();
+    throw error;
+  }
 }
 
-export async function startApi(env: EnvSource): Promise<ApiRuntime> {
+export async function startApi(env: EnvSource, options?: ApiAppOptions): Promise<ApiRuntime> {
   const config = parseRuntimeConfig(env);
   const observability = startObservability({
     serviceName: config.serviceName,
     environment: config.environment,
     mode: telemetryMode(config),
   });
-  const app = await createApiApp(config, observability);
+  const app = await createApiApp(config, observability, options);
   await app.listen({
     host: config.http.host,
     port: config.http.port,

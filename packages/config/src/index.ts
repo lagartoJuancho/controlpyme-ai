@@ -29,5 +29,6 @@ export {
   type LogLevel,
   type PostgresRuntimeConfig,
   type RuntimeConfig,
+  type WorkOSRuntimeConfig,
   type TelemetryMode,
 } from "./types.js";

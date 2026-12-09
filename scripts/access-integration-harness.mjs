@@ -128,7 +128,9 @@ try {
       "exec",
       "vitest",
       "run",
+      "--no-file-parallelism",
       "src/session-service.integration.test.ts",
+      "src/identity-resolution.integration.test.ts",
     ],
     {
       env: pgEnv,

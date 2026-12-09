@@ -22,6 +22,7 @@ run("pnpm", ["check"]);
 
 if (withPersistence) {
   run("pnpm", ["persistence:harness"]);
+  run("node", ["./scripts/access-integration-harness.mjs"]);
 }
 
 console.log(`\nverify_local_ok persistence=${withPersistence ? "yes" : "no"}`);

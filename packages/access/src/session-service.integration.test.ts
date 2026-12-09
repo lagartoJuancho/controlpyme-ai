@@ -1,333 +1,157 @@
-/**
- * Session service integration tests with real PostgreSQL 18.
- * Gated with CI_INTEGRATION_TESTS=true environment variable.
- * Issue #65.
- */
-
-import { describe, it, expect, beforeEach } from "vitest";
-import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
-import { eq } from "drizzle-orm";
-import pg from "pg";
-import { membership, session, user, workspace } from "@controlpyme/persistence";
+import { createHash, randomUUID } from "node:crypto";
+import { afterEach, describe, expect, it } from "vitest";
+import { createHarnessPreTenantAccess, type PreTenantHandle } from "@controlpyme/persistence";
 import { SessionService } from "./session-service.js";
-import type { CreateSessionParams } from "./types.js";
-import { resolveHarnessConnectionString } from "@controlpyme/persistence";
 
-const TEST_DATABASE_URL = resolveHarnessConnectionString();
+describe("SessionService PostgreSQL 18", () => {
+  let access: PreTenantHandle | undefined;
 
-describe("SessionService", () => {
-  let db: NodePgDatabase<any>;
-  let pool: pg.Pool;
-  let service: SessionService;
-
-  const testWorkspaceId = "11111111-1111-1111-1111-111111111111";
-  const testUserId = "22222222-2222-2222-2222-222222222222";
-
-  beforeEach(async () => {
-    pool = new pg.Pool({ connectionString: TEST_DATABASE_URL });
-    db = drizzle(pool);
-    service = new SessionService(db);
-
-    // Clean up
-    await db.delete(session);
-    await db.delete(membership);
-    await db.delete(user);
-    await db.delete(workspace);
-
-    // Setup test workspace and user
-    await db.insert(workspace).values({
-      id: testWorkspaceId,
-      name: "Test Workspace",
-      workosOrganizationId: "org_test",
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    });
-
-    await db.insert(user).values({
-      id: testUserId,
-      workosUserId: "user_test",
-      email: "test@example.com",
-      name: "Test User",
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    });
+  afterEach(async () => {
+    await access?.close();
+    access = undefined;
   });
 
-  describe("createSession", () => {
-    it("creates session for ACTIVE membership", async () => {
-      // Setup ACTIVE membership
-      await db.insert(membership).values({
-        workspaceId: testWorkspaceId,
-        userId: testUserId,
-        role: "ADMIN",
-        status: "ACTIVE",
-        authorizationVersion: 1,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      });
+  async function seed(status: "INVITED" | "ACTIVE" | "SUSPENDED" | "DEACTIVATED" = "ACTIVE") {
+    const db = createHarnessPreTenantAccess();
+    access = db;
+    await db.reset();
+    const userId = randomUUID();
+    const workspaceId = randomUUID();
+    await db.insertWorkspace({
+      id: workspaceId,
+      name: "Acme",
+      workosOrganizationId: `org_${workspaceId}`,
+    });
+    await db.insertUser({
+      id: userId,
+      workosUserId: `user_${userId}`,
+      email: "ada@example.com",
+      name: "Ada",
+    });
+    await db.insertMembership({
+      userId,
+      workspaceId,
+      role: "ADMIN",
+      status,
+      authorizationVersion: 2,
+    });
+    return { db, userId, workspaceId, sessions: new SessionService(db) };
+  }
 
-      const params: CreateSessionParams = {
-        userId: testUserId,
-        workspaceId: testWorkspaceId,
+  it("creates a session only for an ACTIVE membership and stores the hash", async () => {
+    const invited = await seed("INVITED");
+    await expect(
+      invited.sessions.createSession({
+        userId: invited.userId,
+        workspaceId: invited.workspaceId,
+        authorizationVersion: 2,
+        authTime: new Date(),
+      }),
+    ).rejects.toThrow(/not ACTIVE/);
+    await invited.db.close();
+
+    for (const status of ["SUSPENDED", "DEACTIVATED"] as const) {
+      const blocked = await seed(status);
+      await expect(
+        blocked.sessions.createSession({
+          userId: blocked.userId,
+          workspaceId: blocked.workspaceId,
+          authorizationVersion: 2,
+          authTime: new Date(),
+        }),
+      ).rejects.toThrow(/not ACTIVE/);
+      await blocked.db.close();
+    }
+
+    const missing = createHarnessPreTenantAccess();
+    access = missing;
+    await expect(
+      new SessionService(missing).createSession({
+        userId: randomUUID(),
+        workspaceId: randomUUID(),
         authorizationVersion: 1,
         authTime: new Date(),
-      };
+      }),
+    ).rejects.toThrow(/Membership not found/);
+    await missing.close();
 
-      const result = await service.createSession(params);
-
-      expect(result.token).toBeTruthy();
-      expect(result.sessionId).toBeTruthy();
-
-      // Verify session was created
-      const sessions = await db.select().from(session);
-      expect(sessions).toHaveLength(1);
-      expect(sessions[0]?.userId).toBe(testUserId);
-      expect(sessions[0]?.workspaceId).toBe(testWorkspaceId);
+    const active = await seed("ACTIVE");
+    const created = await active.sessions.createSession({
+      userId: active.userId,
+      workspaceId: active.workspaceId,
+      externalSessionId: "sid_db_1",
+      authorizationVersion: 2,
+      authTime: new Date(),
     });
-
-    it("fails closed for INVITED membership", async () => {
-      await db.insert(membership).values({
-        workspaceId: testWorkspaceId,
-        userId: testUserId,
-        role: "ADMIN",
-        status: "INVITED",
-        authorizationVersion: 1,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      });
-
-      const params: CreateSessionParams = {
-        userId: testUserId,
-        workspaceId: testWorkspaceId,
-        authorizationVersion: 1,
-        authTime: new Date(),
-      };
-
-      await expect(service.createSession(params)).rejects.toThrow("not ACTIVE");
-    });
-
-    it("fails closed for SUSPENDED membership", async () => {
-      await db.insert(membership).values({
-        workspaceId: testWorkspaceId,
-        userId: testUserId,
-        role: "ADMIN",
-        status: "SUSPENDED",
-        authorizationVersion: 1,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      });
-
-      const params: CreateSessionParams = {
-        userId: testUserId,
-        workspaceId: testWorkspaceId,
-        authorizationVersion: 1,
-        authTime: new Date(),
-      };
-
-      await expect(service.createSession(params)).rejects.toThrow("not ACTIVE");
-    });
-
-    it("fails closed for DEACTIVATED membership", async () => {
-      await db.insert(membership).values({
-        workspaceId: testWorkspaceId,
-        userId: testUserId,
-        role: "ADMIN",
-        status: "DEACTIVATED",
-        authorizationVersion: 1,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      });
-
-      const params: CreateSessionParams = {
-        userId: testUserId,
-        workspaceId: testWorkspaceId,
-        authorizationVersion: 1,
-        authTime: new Date(),
-      };
-
-      await expect(service.createSession(params)).rejects.toThrow("not ACTIVE");
-    });
-
-    it("fails closed when membership not found", async () => {
-      const params: CreateSessionParams = {
-        userId: testUserId,
-        workspaceId: testWorkspaceId,
-        authorizationVersion: 1,
-        authTime: new Date(),
-      };
-
-      await expect(service.createSession(params)).rejects.toThrow("Membership not found");
-    });
+    const valid = await active.sessions.validateSession(created.token);
+    expect(valid.valid).toBe(true);
+    if (valid.valid) {
+      expect(valid.context.authorizationVersion).toBe(2);
+    }
+    const stored = await active.db.findSessionByTokenHash(
+      createHash("sha256").update(created.token).digest("hex"),
+    );
+    expect(stored?.externalSessionId).toBe("sid_db_1");
+    expect(stored?.tokenHash).not.toContain(created.token);
   });
 
-  describe("validateSession", () => {
-    it("validates active session and updates last_activity_at", async () => {
-      // Setup ACTIVE membership
-      await db.insert(membership).values({
-        workspaceId: testWorkspaceId,
-        userId: testUserId,
-        role: "OPERATOR",
-        status: "ACTIVE",
-        authorizationVersion: 1,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      });
-
-      const { token, sessionId } = await service.createSession({
-        userId: testUserId,
-        workspaceId: testWorkspaceId,
-        authorizationVersion: 1,
-        authTime: new Date(),
-      });
-
-      const result = await service.validateSession(token);
-
-      expect(result.valid).toBe(true);
-      if (result.valid) {
-        expect(result.context.userId).toBe(testUserId);
-        expect(result.context.workspaceId).toBe(testWorkspaceId);
-        expect(result.context.role).toBe("OPERATOR");
-        expect(result.context.membershipStatus).toBe("ACTIVE");
-        expect(result.context.sessionId).toBe(sessionId);
-      }
+  it("invalidates a session when it is revoked, the membership is suspended, or the version changes", async () => {
+    const { db, userId, workspaceId, sessions } = await seed("ACTIVE");
+    const created = await sessions.createSession({
+      userId,
+      workspaceId,
+      authorizationVersion: 2,
+      authTime: new Date(),
+    });
+    await sessions.revokeSession(created.token);
+    expect(await sessions.validateSession(created.token)).toEqual({
+      valid: false,
+      reason: "revoked",
     });
 
-    it("returns not_found for invalid token", async () => {
-      const result = await service.validateSession("invalid-token");
-
-      expect(result.valid).toBe(false);
-      if (!result.valid) {
-        expect(result.reason).toBe("not_found");
-      }
+    const second = await sessions.createSession({
+      userId,
+      workspaceId,
+      authorizationVersion: 2,
+      authTime: new Date(),
+    });
+    await db.updateMembership({
+      userId,
+      workspaceId,
+      role: "ADMIN",
+      status: "SUSPENDED",
+      authorizationVersion: 2,
+    });
+    expect(await sessions.validateSession(second.token)).toEqual({
+      valid: false,
+      reason: "membership_not_active",
+    });
+    await db.updateMembership({
+      userId,
+      workspaceId,
+      role: "ADMIN",
+      status: "ACTIVE",
+      authorizationVersion: 3,
+    });
+    expect(await sessions.validateSession(second.token)).toEqual({
+      valid: false,
+      reason: "authorization_version_mismatch",
     });
 
-    it("returns revoked for revoked session", async () => {
-      await db.insert(membership).values({
-        workspaceId: testWorkspaceId,
-        userId: testUserId,
-        role: "ADMIN",
-        status: "ACTIVE",
-        authorizationVersion: 1,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      });
-
-      const { token } = await service.createSession({
-        userId: testUserId,
-        workspaceId: testWorkspaceId,
-        authorizationVersion: 1,
-        authTime: new Date(),
-      });
-
-      await service.revokeSession(token);
-
-      const result = await service.validateSession(token);
-
-      expect(result.valid).toBe(false);
-      if (!result.valid) {
-        expect(result.reason).toBe("revoked");
-      }
+    const third = await sessions.createSession({
+      userId,
+      workspaceId,
+      authorizationVersion: 3,
+      authTime: new Date(),
     });
-
-    it("returns membership_not_active when membership becomes SUSPENDED", async () => {
-      await db.insert(membership).values({
-        workspaceId: testWorkspaceId,
-        userId: testUserId,
-        role: "ADMIN",
-        status: "ACTIVE",
-        authorizationVersion: 1,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      });
-
-      const { token } = await service.createSession({
-        userId: testUserId,
-        workspaceId: testWorkspaceId,
-        authorizationVersion: 1,
-        authTime: new Date(),
-      });
-
-      // Suspend membership
-      await db
-        .update(membership)
-        .set({ status: "SUSPENDED", authorizationVersion: 2 })
-        .where(eq(membership.userId, testUserId));
-
-      const result = await service.validateSession(token);
-
-      expect(result.valid).toBe(false);
-      if (!result.valid) {
-        expect(result.reason).toBe("membership_not_active");
-      }
+    await sessions.revokeAllUserSessions(userId);
+    expect(await sessions.validateSession(third.token)).toEqual({
+      valid: false,
+      reason: "revoked",
     });
-
-    it("returns authorization_version_mismatch when version changes", async () => {
-      await db.insert(membership).values({
-        workspaceId: testWorkspaceId,
-        userId: testUserId,
-        role: "ADMIN",
-        status: "ACTIVE",
-        authorizationVersion: 1,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      });
-
-      const { token } = await service.createSession({
-        userId: testUserId,
-        workspaceId: testWorkspaceId,
-        authorizationVersion: 1,
-        authTime: new Date(),
-      });
-
-      // Increment authorization version
-      await db
-        .update(membership)
-        .set({ authorizationVersion: 2 })
-        .where(eq(membership.userId, testUserId));
-
-      const result = await service.validateSession(token);
-
-      expect(result.valid).toBe(false);
-      if (!result.valid) {
-        expect(result.reason).toBe("authorization_version_mismatch");
-      }
-    });
-  });
-
-  describe("revokeAllUserSessions", () => {
-    it("revokes all user sessions", async () => {
-      await db.insert(membership).values({
-        workspaceId: testWorkspaceId,
-        userId: testUserId,
-        role: "ADMIN",
-        status: "ACTIVE",
-        authorizationVersion: 1,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      });
-
-      // Create multiple sessions
-      const { token: token1 } = await service.createSession({
-        userId: testUserId,
-        workspaceId: testWorkspaceId,
-        authorizationVersion: 1,
-        authTime: new Date(),
-      });
-
-      const { token: token2 } = await service.createSession({
-        userId: testUserId,
-        workspaceId: testWorkspaceId,
-        authorizationVersion: 1,
-        authTime: new Date(),
-      });
-
-      await service.revokeAllUserSessions(testUserId);
-
-      const result1 = await service.validateSession(token1);
-      const result2 = await service.validateSession(token2);
-
-      expect(result1.valid).toBe(false);
-      expect(result2.valid).toBe(false);
+    expect(await sessions.validateSession("missing")).toEqual({
+      valid: false,
+      reason: "not_found",
     });
   });
 });

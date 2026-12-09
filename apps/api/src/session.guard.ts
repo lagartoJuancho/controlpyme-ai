@@ -41,13 +41,18 @@ export class SessionGuard implements CanActivate {
     const token = this.extractTokenFromCookie(request);
 
     if (!token) {
-      throw new UnauthorizedException("No session cookie");
+      throw new UnauthorizedException("Authentication failed");
     }
 
-    const result = await this.sessionService.validateSession(token);
+    let result: Awaited<ReturnType<SessionService["validateSession"]>>;
+    try {
+      result = await this.sessionService.validateSession(token);
+    } catch {
+      throw new UnauthorizedException("Authentication failed");
+    }
 
     if (!result.valid) {
-      throw new UnauthorizedException(`Session invalid: ${result.reason}`);
+      throw new UnauthorizedException("Authentication failed");
     }
 
     // Attach ActorContext to request

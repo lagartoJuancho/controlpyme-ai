@@ -1,67 +1,155 @@
 import { Module, type DynamicModule } from "@nestjs/common";
-import { drizzle } from "drizzle-orm/node-postgres";
-import pg from "pg";
-import type { RuntimeConfig } from "@controlpyme/config";
+import type { RuntimeConfig, SecretReference } from "@controlpyme/config";
 import type { ObservabilityRuntime } from "@controlpyme/observability";
 import {
-  SessionService,
-  FakeWorkOSClient,
-  ProductionWorkOSClient,
-  IdentityResolutionService,
+  createWorkOSClient,
   FailClosedSellerValidator,
+  FakeWorkOSClient,
+  IdentityResolutionService,
+  SessionService,
+  WorkOSConfigurationError,
+  type IWorkOSClient,
 } from "@controlpyme/access";
+import {
+  createInMemoryPreTenantAccess,
+  createPreTenantAccess,
+  type PreTenantHandle,
+} from "@controlpyme/persistence";
+import {
+  AuthController,
+  AUTH_COOKIE_POLICY,
+  IDENTITY_RESOLVER,
+  WORKOS_CLIENT,
+} from "./auth.controller.js";
 import { HealthController } from "./health.controller.js";
-import { AuthController, WORKOS_CLIENT, IDENTITY_RESOLVER } from "./auth.controller.js";
 import { SessionGuard } from "./session.guard.js";
 import { OBSERVABILITY_RUNTIME, RUNTIME_CONFIG } from "./tokens.js";
 
+export class ApiConfigurationError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ApiConfigurationError";
+  }
+}
+
+export type SecretResolver = (secret: SecretReference) => Promise<string>;
+
+export type ApiAppOptions = {
+  resolveSecret?: SecretResolver;
+  preTenant?: PreTenantHandle;
+  workosClient?: IWorkOSClient;
+};
+
+export const PRE_TENANT = Symbol("PRE_TENANT");
+
+async function resolveSecretValue(
+  secret: SecretReference,
+  resolveSecret: SecretResolver | undefined,
+  unresolvedMessage: string,
+): Promise<string> {
+  if (!resolveSecret) {
+    throw new ApiConfigurationError(unresolvedMessage);
+  }
+  let value = "";
+  try {
+    value = await resolveSecret(secret);
+  } catch {
+    throw new ApiConfigurationError(unresolvedMessage);
+  }
+  if (value.trim().length === 0) {
+    throw new ApiConfigurationError(unresolvedMessage);
+  }
+  return value;
+}
+
+export async function resolveWorkosClient(
+  config: RuntimeConfig,
+  options: ApiAppOptions = {},
+): Promise<IWorkOSClient> {
+  if (options.workosClient) {
+    return options.workosClient;
+  }
+  if (!config.workos) {
+    if (config.environment === "test") {
+      return new FakeWorkOSClient();
+    }
+    throw new WorkOSConfigurationError(
+      "WorkOS configuration is required outside test (WORKOS_CLIENT_ID, WORKOS_REDIRECT_URI, WORKOS_API_KEY_SECRET_REF)",
+    );
+  }
+  const apiKey = await resolveSecretValue(
+    config.workos.apiKey,
+    options.resolveSecret,
+    "WorkOS API key secret reference cannot be resolved",
+  ).catch((error: unknown) => {
+    if (error instanceof ApiConfigurationError) {
+      throw new WorkOSConfigurationError(error.message);
+    }
+    throw new WorkOSConfigurationError("WorkOS API key secret reference cannot be resolved");
+  });
+  return createWorkOSClient({
+    environment: config.environment,
+    workos: {
+      apiKey,
+      clientId: config.workos.clientId,
+      redirectUri: config.workos.redirectUri,
+    },
+  });
+}
+
+export async function resolvePreTenant(
+  config: RuntimeConfig,
+  options: ApiAppOptions = {},
+): Promise<PreTenantHandle> {
+  if (options.preTenant) {
+    return options.preTenant;
+  }
+  if (!config.postgres) {
+    if (config.environment === "test") {
+      return createInMemoryPreTenantAccess();
+    }
+    throw new ApiConfigurationError("PostgreSQL configuration is required outside test");
+  }
+  const password = await resolveSecretValue(
+    config.postgres.password,
+    options.resolveSecret,
+    "PostgreSQL password secret reference cannot be resolved",
+  );
+  return createPreTenantAccess({
+    host: config.postgres.host,
+    port: config.postgres.port,
+    database: config.postgres.database,
+    user: config.postgres.user,
+    password,
+  });
+}
+
 @Module({})
 export class AppModule {
-  static register(config: RuntimeConfig, observability: ObservabilityRuntime): DynamicModule {
-    // Database connection for SessionService and IdentityResolutionService
-    // For #65: use TEST_DATABASE_URL (SecretReference retrieval not implemented)
-    const dbUrl = process.env.TEST_DATABASE_URL || "postgresql://test:test@localhost:5432/test";
-
-    const pool = new pg.Pool({ connectionString: dbUrl });
-    const db = drizzle(pool);
-
+  static async register(
+    config: RuntimeConfig,
+    observability: ObservabilityRuntime,
+    options: ApiAppOptions = {},
+  ): Promise<DynamicModule> {
+    const workosClient = await resolveWorkosClient(config, options);
+    const preTenant = await resolvePreTenant(config, options);
+    const sessionService = new SessionService(preTenant, new FailClosedSellerValidator());
+    const identity = new IdentityResolutionService(preTenant);
     return {
       module: AppModule,
       controllers: [HealthController, AuthController],
       providers: [
         { provide: RUNTIME_CONFIG, useValue: config },
         { provide: OBSERVABILITY_RUNTIME, useValue: observability },
+        { provide: PRE_TENANT, useValue: preTenant },
+        { provide: WORKOS_CLIENT, useValue: workosClient },
+        { provide: IdentityResolutionService, useValue: identity },
+        { provide: IDENTITY_RESOLVER, useValue: identity },
+        { provide: SessionService, useValue: sessionService },
         {
-          provide: IdentityResolutionService,
-          useFactory: () => new IdentityResolutionService(db),
-        },
-        {
-          provide: IDENTITY_RESOLVER,
-          useFactory: (service: IdentityResolutionService) => service,
-          inject: [IdentityResolutionService],
-        },
-        {
-          provide: SessionService,
-          useFactory: () => {
-            // Inject fail-closed seller validator (security review finding 3)
-            const sellerValidator = new FailClosedSellerValidator();
-            return new SessionService(db, sellerValidator);
-          },
-        },
-        {
-          provide: WORKOS_CLIENT,
-          useFactory: () => {
-            // Use production client if WorkOS config is available (security review finding 4)
-            const apiKey = process.env.WORKOS_API_KEY;
-            const clientId = process.env.WORKOS_CLIENT_ID;
-            const redirectUri = process.env.WORKOS_REDIRECT_URI;
-
-            if (apiKey && clientId && redirectUri) {
-              return new ProductionWorkOSClient({ apiKey, clientId, redirectUri });
-            }
-
-            // Fallback to fake client for tests/dev (no live credentials required)
-            return new FakeWorkOSClient();
+          provide: AUTH_COOKIE_POLICY,
+          useValue: {
+            secure: config.environment === "staging" || config.environment === "production",
           },
         },
         SessionGuard,

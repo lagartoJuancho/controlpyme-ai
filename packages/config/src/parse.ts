@@ -7,6 +7,7 @@ import {
   type HttpRuntimeConfig,
   type PostgresRuntimeConfig,
   type RuntimeConfig,
+  type WorkOSRuntimeConfig,
 } from "./types.js";
 
 const REJECTED_SECRET_VALUE_KEYS = [
@@ -85,6 +86,47 @@ function postgresFromInput(
   }
 }
 
+function blank(value: string | undefined): boolean {
+  return value === undefined || value.trim() === "";
+}
+
+function workosFromInput(
+  input: {
+    WORKOS_CLIENT_ID?: string;
+    WORKOS_REDIRECT_URI?: string;
+    WORKOS_API_KEY_SECRET_REF?: string;
+  },
+  issues: string[],
+): WorkOSRuntimeConfig | undefined {
+  const clientId = input.WORKOS_CLIENT_ID?.trim();
+  const redirectUri = input.WORKOS_REDIRECT_URI?.trim();
+  const apiKeyRef = input.WORKOS_API_KEY_SECRET_REF?.trim();
+  const present = [clientId, redirectUri, apiKeyRef].filter((value) => !blank(value));
+  if (present.length === 0) {
+    return undefined;
+  }
+  if (!clientId || !redirectUri || !apiKeyRef) {
+    issues.push(
+      "WorkOS requires WORKOS_CLIENT_ID, WORKOS_REDIRECT_URI and WORKOS_API_KEY_SECRET_REF together",
+    );
+    return undefined;
+  }
+  if (!/^https?:\/\/\S+$/.test(redirectUri)) {
+    issues.push("WORKOS_REDIRECT_URI must be an http(s) URL");
+    return undefined;
+  }
+  try {
+    return {
+      clientId,
+      redirectUri,
+      apiKey: createSecretReference(apiKeyRef),
+    };
+  } catch (error) {
+    issues.push(error instanceof Error ? error.message : "Invalid WORKOS_API_KEY_SECRET_REF");
+    return undefined;
+  }
+}
+
 function httpFromInput(
   input: {
     HTTP_HOST?: string;
@@ -119,6 +161,7 @@ export function parseRuntimeConfig(source: EnvSource): RuntimeConfig {
   }
 
   const postgres = parsed.success ? postgresFromInput(parsed.data, issues) : undefined;
+  const workos = parsed.success ? workosFromInput(parsed.data, issues) : undefined;
   const http = parsed.success
     ? httpFromInput(parsed.data, issues)
     : { host: "127.0.0.1", port: 3001 };
@@ -147,6 +190,7 @@ export function parseRuntimeConfig(source: EnvSource): RuntimeConfig {
     },
     http,
     ...(postgres === undefined ? {} : { postgres }),
+    ...(workos === undefined ? {} : { workos }),
     financial: financialRuntimeConfig,
   };
 }

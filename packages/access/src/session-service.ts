@@ -1,221 +1,149 @@
 /**
  * Session lifecycle service (D-ARCH-250, D-ARCH-251, D-ARCH-350).
- * Opaque server-side sessions with idle 30min / absolute 12h timeouts.
+ * Opaque server-side sessions with idle 30 min / absolute 12 h timeouts.
+ * Persistence goes through the pre-tenant port. This module does not import pg or drizzle.
  * Issue #65.
  */
 
-import crypto from "node:crypto";
-import { eq, and, lte } from "drizzle-orm";
-import type { NodePgDatabase } from "drizzle-orm/node-postgres";
-import { membership, session, user, workspace } from "@controlpyme/persistence";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import type { PreTenantAccess } from "@controlpyme/persistence";
+import type { ISellerAssociationValidator } from "./seller-association-validator.js";
 import type {
   ActorContext,
   CreateSessionParams,
-  SessionValidationResult,
-  MembershipStatus,
   MembershipRole,
+  MembershipStatus,
+  SessionValidationResult,
 } from "./types.js";
-import type { ISellerAssociationValidator } from "./seller-association-validator.js";
+
+const IDLE_TIMEOUT_MS = 30 * 60 * 1000;
+const ABSOLUTE_LIFETIME_MS = 12 * 60 * 60 * 1000;
+const EXTERNAL_SESSION_ID = /^[A-Za-z0-9_-]{1,128}$/;
+
+function tokenHash(token: string): string {
+  return createHash("sha256").update(token).digest("hex");
+}
+
+function externalSessionIdOrNull(value: string | undefined): string | null {
+  if (value === undefined || value.length === 0) {
+    return null;
+  }
+  if (value.split(".").length >= 3 || !EXTERNAL_SESSION_ID.test(value)) {
+    throw new Error("Refusing to persist a provider token as external_session_id");
+  }
+  return value;
+}
 
 /**
- * Session timeouts per D-ARCH-251.
- */
-const IDLE_TIMEOUT_MS = 30 * 60 * 1000; // 30 minutes
-const ABSOLUTE_LIFETIME_MS = 12 * 60 * 60 * 1000; // 12 hours
-
-/**
- * Session lifecycle service.
+ * Session lifecycle. Optional clock is for timeout tests; production uses the system clock.
  */
 export class SessionService {
   constructor(
-    private db: NodePgDatabase<any>,
-    private sellerValidator?: ISellerAssociationValidator,
+    private readonly access: PreTenantAccess,
+    private readonly sellerValidator?: ISellerAssociationValidator,
+    private readonly clock: () => Date = () => new Date(),
   ) {}
 
-  /**
-   * Create a new session after successful WorkOS authentication.
-   * Enforces ACTIVE membership requirement (D-ARCH-272, D-ARCH requirement).
-   * Enforces ACTIVE SELLER association requirement (security review finding 3).
-   * Returns opaque session token (not a JWT).
-   */
   async createSession(params: CreateSessionParams): Promise<{ token: string; sessionId: string }> {
-    const now = new Date();
-
-    // Verify membership exists and is ACTIVE (fail closed)
-    const mbr = await this.db
-      .select()
-      .from(membership)
-      .where(
-        and(eq(membership.userId, params.userId), eq(membership.workspaceId, params.workspaceId)),
-      )
-      .limit(1)
-      .then((rows) => rows[0]);
-
-    if (!mbr) {
+    const now = this.clock();
+    const membership = await this.access.findMembership(params.userId, params.workspaceId);
+    if (!membership) {
       throw new Error("Membership not found");
     }
-
-    if (mbr.status !== "ACTIVE") {
-      throw new Error(`Membership status ${mbr.status} is not ACTIVE (fail closed)`);
+    if (membership.status !== "ACTIVE") {
+      throw new Error(`Membership status ${membership.status} is not ACTIVE (fail closed)`);
     }
-
-    // ACTIVE SELLER requires valid Seller association (security review finding 3)
-    if (mbr.role === "SELLER" && this.sellerValidator) {
-      const hasValidAssociation = await this.sellerValidator.validateSellerAssociation(
+    if (membership.authorizationVersion !== params.authorizationVersion) {
+      throw new Error("authorization_version does not match membership");
+    }
+    if (membership.role === "SELLER" && this.sellerValidator) {
+      const allowed = await this.sellerValidator.validateSellerAssociation(
         params.userId,
         params.workspaceId,
       );
-
-      if (!hasValidAssociation) {
+      if (!allowed) {
         throw new Error(
           "ACTIVE SELLER requires valid Seller association (fail closed until EP-14-008)",
         );
       }
     }
 
-    // Generate session ID and token
-    const sessionId = crypto.randomUUID();
-    const token = crypto.randomBytes(32).toString("base64url");
-    const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
-
-    // Calculate expiry (absolute lifetime from auth_time)
-    const expiresAt = new Date(params.authTime.getTime() + ABSOLUTE_LIFETIME_MS);
-
-    // Insert session
-    await this.db.insert(session).values({
+    const sessionId = randomUUID();
+    const token = randomBytes(32).toString("base64url");
+    const externalSessionId = externalSessionIdOrNull(params.externalSessionId);
+    await this.access.insertSession({
       id: sessionId,
-      tokenHash,
+      tokenHash: tokenHash(token),
       userId: params.userId,
       workspaceId: params.workspaceId,
-      externalSessionId: params.externalSessionId || null,
+      externalSessionId,
       authTime: params.authTime,
-      authorizationVersion: params.authorizationVersion,
+      authorizationVersion: membership.authorizationVersion,
       createdAt: now,
       lastActivityAt: now,
-      expiresAt,
+      expiresAt: new Date(params.authTime.getTime() + ABSOLUTE_LIFETIME_MS),
       revokedAt: null,
     });
-
     return { token, sessionId };
   }
 
-  /**
-   * Validate session token and build ActorContext.
-   * Checks:
-   * - Token exists and not revoked
-   * - Not expired (idle or absolute)
-   * - Membership is ACTIVE
-   * - Authorization version matches
-   * Updates last_activity_at on successful validation.
-   */
   async validateSession(token: string): Promise<SessionValidationResult> {
-    const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
-    const now = new Date();
-
-    // Find session (include revoked sessions so we can report correct reason)
-    const sess = await this.db
-      .select()
-      .from(session)
-      .where(eq(session.tokenHash, tokenHash))
-      .limit(1)
-      .then((rows) => rows[0]);
-
-    if (!sess) {
+    const now = this.clock();
+    const session = await this.access.findSessionByTokenHash(tokenHash(token));
+    if (!session) {
       return { valid: false, reason: "not_found" };
     }
-
-    // Check revoked (must be before other checks for correct failure reason)
-    if (sess.revokedAt) {
+    if (session.revokedAt) {
       return { valid: false, reason: "revoked" };
     }
-
-    // Check absolute expiry
-    if (now > sess.expiresAt) {
+    if (now.getTime() > session.expiresAt.getTime()) {
+      return { valid: false, reason: "expired" };
+    }
+    if (now.getTime() > session.lastActivityAt.getTime() + IDLE_TIMEOUT_MS) {
       return { valid: false, reason: "expired" };
     }
 
-    // Check idle timeout
-    const idleDeadline = new Date(sess.lastActivityAt.getTime() + IDLE_TIMEOUT_MS);
-    if (now > idleDeadline) {
-      return { valid: false, reason: "expired" };
-    }
-
-    // Get membership
-    const mbr = await this.db
-      .select()
-      .from(membership)
-      .where(and(eq(membership.userId, sess.userId), eq(membership.workspaceId, sess.workspaceId)))
-      .limit(1)
-      .then((rows) => rows[0]);
-
-    if (!mbr) {
+    const membership = await this.access.findMembership(session.userId, session.workspaceId);
+    if (!membership) {
       return { valid: false, reason: "membership_not_found" };
     }
-
-    // Enforce ACTIVE status (INVITED/SUSPENDED/DEACTIVATED fail closed)
-    if (mbr.status !== "ACTIVE") {
+    if (membership.status !== "ACTIVE") {
       return { valid: false, reason: "membership_not_active" };
     }
-
-    // Check authorization version (invalidation on membership changes)
-    if (mbr.authorizationVersion !== sess.authorizationVersion) {
+    if (membership.authorizationVersion !== session.authorizationVersion) {
       return { valid: false, reason: "authorization_version_mismatch" };
     }
 
-    // Update last activity (refresh idle timeout)
-    await this.db.update(session).set({ lastActivityAt: now }).where(eq(session.id, sess.id));
-
-    // Build ActorContext
+    await this.access.touchSession(session.id, now);
     const context: ActorContext = {
-      userId: sess.userId,
-      workspaceId: sess.workspaceId,
-      role: mbr.role as MembershipRole,
-      membershipStatus: mbr.status as MembershipStatus,
-      authorizationVersion: mbr.authorizationVersion,
-      sessionId: sess.id,
-      authTime: sess.authTime,
+      userId: session.userId,
+      workspaceId: session.workspaceId,
+      role: membership.role as MembershipRole,
+      membershipStatus: membership.status as MembershipStatus,
+      authorizationVersion: membership.authorizationVersion,
+      sessionId: session.id,
+      authTime: session.authTime,
     };
-
     return { valid: true, context };
   }
 
-  /**
-   * Revoke session by token.
-   */
   async revokeSession(token: string): Promise<void> {
-    const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
-    const now = new Date();
-
-    await this.db.update(session).set({ revokedAt: now }).where(eq(session.tokenHash, tokenHash));
+    const session = await this.access.findSessionByTokenHash(tokenHash(token));
+    if (!session) {
+      return;
+    }
+    await this.access.revokeSession(session.id, this.clock());
   }
 
-  /**
-   * Revoke session by session ID.
-   * Used by logout endpoint (security review finding 5).
-   */
   async revokeSessionById(sessionId: string): Promise<void> {
-    const now = new Date();
-
-    await this.db.update(session).set({ revokedAt: now }).where(eq(session.id, sessionId));
+    await this.access.revokeSession(sessionId, this.clock());
   }
 
-  /**
-   * Revoke all sessions for a user (e.g., on membership deactivation).
-   */
   async revokeAllUserSessions(userId: string): Promise<void> {
-    const now = new Date();
-
-    await this.db.update(session).set({ revokedAt: now }).where(eq(session.userId, userId));
+    await this.access.revokeSessionsForUser(userId, this.clock());
   }
 
-  /**
-   * Clean up expired sessions (maintenance task).
-   */
   async cleanupExpiredSessions(): Promise<number> {
-    const now = new Date();
-
-    const result = await this.db.delete(session).where(lte(session.expiresAt, now));
-
-    return result.rowCount || 0;
+    return this.access.deleteExpiredSessions(this.clock());
   }
 }

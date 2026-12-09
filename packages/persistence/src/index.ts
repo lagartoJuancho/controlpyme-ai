@@ -114,6 +114,24 @@ export {
   type MigrationJournal,
 } from "./migration-journal.js";
 export {
+  createHarnessPreTenantAccess,
+  createInMemoryPreTenantAccess,
+  createPreTenantAccess,
+  createSqlPreTenantAccess,
+  InMemoryPreTenantAccess,
+  type PreTenantAccess,
+  type PreTenantConnection,
+  type PreTenantFixtures,
+  type PreTenantHandle,
+  type PreTenantMembership,
+  type PreTenantMembershipRole,
+  type PreTenantMembershipStatus,
+  type PreTenantSession,
+  type PreTenantUser,
+  type PreTenantWorkspace,
+  type SqlQueryable,
+} from "./pre-tenant-access.js";
+export {
   createStubSellerValidator,
   reactivateMembership,
   reinviteMembership,

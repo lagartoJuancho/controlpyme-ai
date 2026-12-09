@@ -21,14 +21,10 @@
   },
   "dependencies": {
     "@controlpyme/persistence": "workspace:*",
-    "@controlpyme/shared-kernel": "workspace:*",
-    "@workos-inc/node": "^8.0.0",
-    "drizzle-orm": "0.45.2"
+    "@workos-inc/node": "^8.0.0"
   },
   "devDependencies": {
     "@types/node": "catalog:",
-    "@types/pg": "8.23.1",
-    "pg": "8.23.0",
     "prettier": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"

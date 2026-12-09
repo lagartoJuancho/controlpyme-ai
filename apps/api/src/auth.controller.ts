@@ -1,118 +1,160 @@
 /**
- * Authentication controller (WorkOS AuthKit integration boundary).
- * Handles auth callback, session creation, logout.
- * Issue #65 - security review updates.
+ * Authentication controller (WorkOS AuthKit boundary).
+ * Login starts AuthKit with state and PKCE. The callback rejects a mismatched state.
+ * Logout requires the CSRF token (D-ARCH-256). Responses never include provider or database detail.
+ * Invitation onboarding (D-ARCH-243) is a later issue: an unknown user or workspace fails closed.
+ * Issue #65.
  */
 
-import { Controller, Get, Post, Query, Res, HttpStatus, Inject, UseGuards } from "@nestjs/common";
-import { type FastifyReply } from "fastify";
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import {
+  Controller,
+  Get,
+  HttpStatus,
+  Inject,
+  Post,
+  Query,
+  Req,
+  Res,
+  UseGuards,
+} from "@nestjs/common";
+import type { ObservabilityRuntime } from "@controlpyme/observability";
+import {
+  IdentityResolutionError,
   SessionService,
-  IdentityResolutionService,
-  type IWorkOSClient,
+  WorkOSConfigurationError,
   type ActorContext,
+  type IdentityResolutionService,
+  type IWorkOSClient,
 } from "@controlpyme/access";
-import { SessionGuard, SESSION_COOKIE_NAME, type AuthenticatedRequest } from "./session.guard.js";
+import type { FastifyReply, FastifyRequest } from "fastify";
 import { Actor } from "./actor.decorator.js";
+import { SESSION_COOKIE_NAME, SessionGuard } from "./session.guard.js";
+import { OBSERVABILITY_RUNTIME } from "./tokens.js";
 
-/**
- * Token for WorkOS client DI.
- */
 export const WORKOS_CLIENT = Symbol("WORKOS_CLIENT");
-
-/**
- * Token for identity resolution service DI.
- */
 export const IDENTITY_RESOLVER = Symbol("IDENTITY_RESOLVER");
+export const AUTH_COOKIE_POLICY = Symbol("AUTH_COOKIE_POLICY");
 
-/**
- * Authentication controller.
- * Implements WorkOS AuthKit integration boundary with identity resolution.
- */
+export const CSRF_COOKIE_NAME = "cpy_csrf";
+export const OAUTH_STATE_COOKIE = "cpy_oauth_state";
+export const PKCE_COOKIE = "cpy_pkce";
+export const CSRF_HEADER = "x-csrf-token";
+
+const OAUTH_COOKIE_MAX_AGE_SECONDS = 10 * 60;
+const SESSION_MAX_AGE_SECONDS = 12 * 60 * 60;
+const GENERIC_AUTH_ERROR = { error: "Authentication failed" };
+
+export type AuthCookiePolicy = {
+  secure: boolean;
+};
+
+function tokensMatch(left: string, right: string): boolean {
+  const a = Buffer.from(left);
+  const b = Buffer.from(right);
+  if (a.length !== b.length || a.length === 0) {
+    return false;
+  }
+  return timingSafeEqual(a, b);
+}
+
+function headerValue(request: FastifyRequest, name: string): string | undefined {
+  const value = request.headers[name];
+  if (typeof value === "string") {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value[0];
+  }
+  return undefined;
+}
+
 @Controller("auth")
 export class AuthController {
   constructor(
     @Inject(WORKOS_CLIENT) private readonly workosClient: IWorkOSClient,
     @Inject(IDENTITY_RESOLVER) private readonly identityResolver: IdentityResolutionService,
-    private readonly sessionService: SessionService,
+    @Inject(SessionService) private readonly sessionService: SessionService,
+    @Inject(OBSERVABILITY_RUNTIME) private readonly observability: ObservabilityRuntime,
+    @Inject(AUTH_COOKIE_POLICY) private readonly cookies: AuthCookiePolicy,
   ) {}
 
-  /**
-   * WorkOS auth callback handler.
-   * Security review finding 1: External ID resolution.
-   * Security review finding 2: Snapshot actual authorization_version.
-   */
-  @Get("callback")
-  async callback(@Query("code") code: string, @Res({ passthrough: false }) reply: FastifyReply) {
+  @Get("login")
+  async login(@Res({ passthrough: false }) reply: FastifyReply) {
     try {
-      // Step 1: Verify auth code with WorkOS (fails closed on provider error)
-      const authResult = await this.workosClient.verifyAuthCode(code);
-
-      // Step 2: Resolve WorkOS external IDs to ControlPyme internal IDs (security review finding 1)
-      const resolvedIdentity = await this.identityResolver.resolveIdentity(
-        authResult.userId,
-        authResult.organizationId,
-      );
-
-      // Step 3: Create ControlPyme session with resolved identity
-      // Uses actual authorization_version from Membership (security review finding 2)
-      // Enforces ACTIVE membership and SELLER association (security review finding 3)
-      const { token, sessionId } = await this.sessionService.createSession({
-        userId: resolvedIdentity.userId,
-        workspaceId: resolvedIdentity.workspaceId,
-        externalSessionId: authResult.sessionId,
-        authorizationVersion: resolvedIdentity.authorizationVersion,
-        authTime: new Date(),
-      });
-
-      // Step 4: Set HttpOnly cookie (D-ARCH-250)
-      reply.setCookie(SESSION_COOKIE_NAME, token, {
-        httpOnly: true,
-        secure: true, // HTTPS only
-        sameSite: "lax",
-        path: "/",
-        maxAge: 12 * 60 * 60, // 12 hours (absolute lifetime)
-      });
-
-      return reply.status(HttpStatus.OK).send({
-        success: true,
-        sessionId,
-      });
+      const state = randomBytes(32).toString("base64url");
+      const verifier = randomBytes(32).toString("base64url");
+      const challenge = createHash("sha256").update(verifier).digest("base64url");
+      const options = this.oauthCookieOptions();
+      reply.setCookie(OAUTH_STATE_COOKIE, state, options);
+      reply.setCookie(PKCE_COOKIE, verifier, options);
+      const url = this.workosClient.getAuthorizationUrl({ state, codeChallenge: challenge });
+      return reply.redirect(url, 302);
     } catch (error) {
-      // Fail closed: provider error, identity resolution failure, or membership validation failure
-      return reply.status(HttpStatus.UNAUTHORIZED).send({
-        error: "Authentication failed",
-        message: error instanceof Error ? error.message : "Unknown error",
-      });
+      this.logAuthFailure(error);
+      return reply.status(HttpStatus.UNAUTHORIZED).send(GENERIC_AUTH_ERROR);
     }
   }
 
-  /**
-   * Logout endpoint (revoke session).
-   * Security review finding 5: Revoke server-side session before clearing cookie.
-   */
-  @Post("logout")
-  @UseGuards(SessionGuard)
-  async logout(@Actor() actor: ActorContext, @Res({ passthrough: false }) reply: FastifyReply) {
-    // Revoke session by sessionId (security review finding 5)
-    await this.sessionService.revokeSessionById(actor.sessionId);
+  @Get("callback")
+  async callback(
+    @Query("code") code: string | undefined,
+    @Query("state") state: string | undefined,
+    @Req() request: FastifyRequest,
+    @Res({ passthrough: false }) reply: FastifyReply,
+  ) {
+    const stateCookie = request.cookies?.[OAUTH_STATE_COOKIE];
+    const verifier = request.cookies?.[PKCE_COOKIE];
+    this.clearOauthCookies(reply);
+    if (!code || !state || !stateCookie || !verifier || !tokensMatch(stateCookie, state)) {
+      this.logAuthFailure(new Error("authentication_failed"));
+      return reply.status(HttpStatus.UNAUTHORIZED).send(GENERIC_AUTH_ERROR);
+    }
 
-    // Clear cookie
-    reply.clearCookie(SESSION_COOKIE_NAME, {
-      httpOnly: true,
-      secure: true,
-      sameSite: "lax",
-      path: "/",
-    });
-
-    return reply.status(HttpStatus.OK).send({
-      success: true,
-    });
+    try {
+      const authResult = await this.workosClient.verifyAuthCode(code, verifier);
+      const resolved = await this.identityResolver.resolveIdentity(
+        authResult.userId,
+        authResult.organizationId,
+      );
+      if (resolved.membershipStatus !== "ACTIVE") {
+        throw new IdentityResolutionError("Membership is not active", "membership_not_found");
+      }
+      const { token } = await this.sessionService.createSession({
+        userId: resolved.userId,
+        workspaceId: resolved.workspaceId,
+        externalSessionId: authResult.sessionId,
+        authorizationVersion: resolved.authorizationVersion,
+        authTime: new Date(),
+      });
+      const csrfToken = randomBytes(32).toString("base64url");
+      reply.setCookie(SESSION_COOKIE_NAME, token, this.sessionCookieOptions("lax"));
+      reply.setCookie(CSRF_COOKIE_NAME, csrfToken, this.sessionCookieOptions("strict"));
+      return reply.status(HttpStatus.OK).send({ authenticated: true, csrfToken });
+    } catch (error) {
+      this.logAuthFailure(error);
+      return reply.status(HttpStatus.UNAUTHORIZED).send(GENERIC_AUTH_ERROR);
+    }
   }
 
-  /**
-   * Current user endpoint (demonstrates ActorContext usage).
-   */
+  @Post("logout")
+  @UseGuards(SessionGuard)
+  async logout(
+    @Actor() actor: ActorContext,
+    @Req() request: FastifyRequest,
+    @Res({ passthrough: false }) reply: FastifyReply,
+  ) {
+    const csrfCookie = request.cookies?.[CSRF_COOKIE_NAME];
+    const csrfHeader = headerValue(request, CSRF_HEADER);
+    if (!csrfCookie || !csrfHeader || !tokensMatch(csrfCookie, csrfHeader)) {
+      return reply.status(HttpStatus.FORBIDDEN).send({ error: "Forbidden" });
+    }
+    await this.sessionService.revokeSessionById(actor.sessionId);
+    reply.clearCookie(SESSION_COOKIE_NAME, this.sessionCookieOptions("lax"));
+    reply.clearCookie(CSRF_COOKIE_NAME, this.sessionCookieOptions("strict"));
+    return reply.status(HttpStatus.OK).send({ success: true });
+  }
+
   @Get("me")
   @UseGuards(SessionGuard)
   async me(@Actor() actor: ActorContext) {
@@ -123,5 +165,43 @@ export class AuthController {
       membershipStatus: actor.membershipStatus,
       authorizationVersion: actor.authorizationVersion,
     };
+  }
+
+  private oauthCookieOptions() {
+    return {
+      httpOnly: true,
+      secure: this.cookies.secure,
+      sameSite: "lax" as const,
+      path: "/auth",
+      maxAge: OAUTH_COOKIE_MAX_AGE_SECONDS,
+    };
+  }
+
+  private sessionCookieOptions(sameSite: "lax" | "strict") {
+    return {
+      httpOnly: true,
+      secure: this.cookies.secure,
+      sameSite,
+      path: "/",
+      maxAge: SESSION_MAX_AGE_SECONDS,
+    };
+  }
+
+  private clearOauthCookies(reply: FastifyReply): void {
+    const options = this.oauthCookieOptions();
+    reply.clearCookie(OAUTH_STATE_COOKIE, options);
+    reply.clearCookie(PKCE_COOKIE, options);
+  }
+
+  private logAuthFailure(error: unknown): void {
+    const reason =
+      error instanceof IdentityResolutionError
+        ? error.reason
+        : error instanceof WorkOSConfigurationError
+          ? "workos_configuration"
+          : "authentication_failed";
+    this.observability.errorTracker.captureException(new Error("Authentication failed"), {
+      reason,
+    });
   }
 }

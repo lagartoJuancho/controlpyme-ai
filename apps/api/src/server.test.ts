@@ -15,6 +15,13 @@ const localShellEnv = {
   TELEMETRY_MODE: "disabled",
 } as const;
 
+const testShellEnv = {
+  APP_ENV: "test",
+  SERVICE_NAME: "cpy-api",
+  HTTP_PORT: "0",
+  TELEMETRY_MODE: "disabled",
+} as const;
+
 function readJson(relativePath: string): Record<string, unknown> {
   return JSON.parse(readFileSync(join(repoRoot, relativePath), "utf8")) as Record<string, unknown>;
 }
@@ -34,7 +41,7 @@ describe("API bootstrap", () => {
   });
 
   it("creates a Nest application on the Fastify adapter", async () => {
-    const config = parseRuntimeConfig(localShellEnv);
+    const config = parseRuntimeConfig(testShellEnv);
     const observability = startObservability({
       serviceName: config.serviceName,
       environment: config.environment,
@@ -48,7 +55,7 @@ describe("API bootstrap", () => {
   });
 
   it("starts with valid config and shuts down repeatably", async () => {
-    runtime = await startApi(localShellEnv);
+    runtime = await startApi(testShellEnv);
     expect(runtime.app.getHttpAdapter().getType()).toBe("fastify");
     expect(runtime.config.http.port).toBe(0);
     const firstUrl = runtime.url;
@@ -59,7 +66,7 @@ describe("API bootstrap", () => {
 
     await expect(fetch(`${firstUrl}/health`)).rejects.toThrow();
 
-    runtime = await startApi(localShellEnv);
+    runtime = await startApi(testShellEnv);
     const second = await fetch(`${runtime.url}/health`);
     expect(second.status).toBe(200);
     await runtime.shutdown();
@@ -93,21 +100,63 @@ describe("API bootstrap", () => {
     ).rejects.toThrow(/HTTP_PORT/);
   });
 
-  it("starts locally without database or provider credentials", async () => {
+  it("starts in test without database or provider credentials", async () => {
     runtime = await startApi({
       APP_ENV: "test",
       SERVICE_NAME: "cpy-api",
       HTTP_PORT: "0",
     });
     expect(runtime.config.postgres).toBeUndefined();
+    expect(runtime.config.workos).toBeUndefined();
     expect(runtime.observability.mode).toBe("disabled");
     const health = await fetch(`${runtime.url}/health`);
     expect(health.status).toBe(200);
   });
 
+  it("fails closed outside test when WorkOS or Postgres secrets are missing", async () => {
+    await expect(startApi(localShellEnv)).rejects.toThrow(
+      /WorkOS configuration is required outside test/,
+    );
+    await expect(
+      startApi({
+        APP_ENV: "production",
+        SERVICE_NAME: "cpy-api",
+        HTTP_PORT: "0",
+      }),
+    ).rejects.toThrow(/WorkOS configuration is required outside test/);
+
+    const workosEnv = {
+      APP_ENV: "local",
+      SERVICE_NAME: "cpy-api",
+      HTTP_PORT: "0",
+      WORKOS_CLIENT_ID: "client_local",
+      WORKOS_REDIRECT_URI: "http://127.0.0.1:3001/auth/callback",
+      WORKOS_API_KEY_SECRET_REF: "local/dev-workos-api-key",
+    };
+    await expect(startApi(workosEnv)).rejects.toThrow(/cannot be resolved/);
+    await expect(
+      startApi(workosEnv, {
+        resolveSecret: async () => {
+          throw new Error("sk_live_should_not_leak");
+        },
+      }),
+    ).rejects.toThrow(/cannot be resolved/);
+    try {
+      await startApi(workosEnv, {
+        resolveSecret: async () => "resolved-secret-value",
+      });
+      throw new Error("expected PostgreSQL configuration to fail closed");
+    } catch (error) {
+      expect(error).toBeInstanceOf(Error);
+      expect((error as Error).message).toMatch(/PostgreSQL configuration is required outside test/);
+      expect((error as Error).message).not.toContain("resolved-secret-value");
+      expect((error as Error).message).not.toContain("sk_live");
+    }
+  });
+
   it("shuts down in-memory telemetry idempotently", async () => {
     runtime = await startApi({
-      ...localShellEnv,
+      ...testShellEnv,
       TELEMETRY_MODE: "in-memory",
     });
     expect(runtime.observability.mode).toBe("in-memory");
@@ -129,7 +178,7 @@ describe("API HTTP shell", () => {
   });
 
   it("serves deterministic health and readiness without infrastructure checks", async () => {
-    runtime = await startApi(localShellEnv);
+    runtime = await startApi(testShellEnv);
     const health = await fetch(`${runtime.url}/health`);
     expect(health.status).toBe(200);
     expect(await jsonOf(health)).toEqual({ status: "ok" });
@@ -143,7 +192,7 @@ describe("API HTTP shell", () => {
   });
 
   it("returns a standard 404 for unknown and financial paths", async () => {
-    runtime = await startApi(localShellEnv);
+    runtime = await startApi(testShellEnv);
     for (const path of ["/missing", "/api/v1", "/api/v1/sales", "/expenses", "/treasury"]) {
       const response = await fetch(`${runtime.url}${path}`);
       expect(response.status).toBe(404);
@@ -164,5 +213,7 @@ describe("API runtime authority", () => {
     expect(dependencies.express).toBeUndefined();
     expect(dependencies["@nestjs/config"]).toBeUndefined();
     expect(dependencies.dotenv).toBeUndefined();
+    expect(dependencies.pg).toBeUndefined();
+    expect(dependencies["drizzle-orm"]).toBeUndefined();
   });
 });

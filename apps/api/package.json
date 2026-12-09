@@ -22,15 +22,12 @@
     "@nestjs/core": "catalog:",
     "@nestjs/platform-fastify": "catalog:",
     "@fastify/cookie": "^11.1.2",
-    "drizzle-orm": "0.45.2",
     "fastify": "catalog:",
-    "pg": "^8.13.1",
     "reflect-metadata": "catalog:",
     "rxjs": "catalog:"
   },
   "devDependencies": {
     "@types/node": "catalog:",
-    "@types/pg": "8.23.1",
     "prettier": "catalog:",
     "tsx": "catalog:",
     "typescript": "catalog:",

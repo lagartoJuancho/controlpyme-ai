@@ -55,6 +55,10 @@ describe("CI PR gates", () => {
     expect(ci).not.toMatch(/pnpm security:secrets/);
     expect(ci).not.toMatch(/pnpm security:dependencies/);
     expect(ci).not.toContain("persistence:harness");
+    expect(ci).not.toContain("access-integration-harness");
+    expect(read("scripts/delivery-v2/verify-local.mjs")).toContain(
+      "access-integration-harness.mjs",
+    );
   });
 
   it("keeps Trivy active, IaC active via dedicated workflow, and ZAP deferred", () => {

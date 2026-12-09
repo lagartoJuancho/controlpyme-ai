@@ -1258,21 +1258,22 @@ requirements:
       - type: unit-test
         ref: packages/access/src/workos-client.test.ts
       - type: unit-test
-        ref: packages/access/test/workos-production-client.test.ts
+        ref: packages/access/src/workos-production-client.test.ts
       - type: unit-test
-        ref: packages/access/test/identity-resolution.test.ts
+        ref: packages/access/src/identity-resolution.test.ts
       - type: integration-test
         ref: packages/access/src/identity-resolution.integration.test.ts
       - type: unit-test
-        ref: apps/api/src/auth.controller.ts
+        ref: apps/api/src/auth.controller.test.ts
     status: IMPLEMENTED_UNVERIFIED
     notes: >
-      WorkOS AuthKit integration boundary (ProductionWorkOSClient using @workos-inc/node SDK) plus
-      external-to-internal identity resolution (WorkOS user_id/organization_id -> ControlPyme User/
-      Workspace/Membership) implemented per security review. Tests use doubles; no live credentials.
-      Fail-closed on provider error/config. Real IdP OAuth flow and production WorkOS environment
-      config remain deferred (env-based fallback to fake for tests). ControlPyme authorizes from
-      PostgreSQL; WorkOS only authenticates.
+      WorkOS AuthKit boundary (ProductionWorkOSClient, @workos-inc/node) plus external-to-internal
+      identity resolution (WorkOS user_id/organization_id -> User/Workspace/Membership). Login sends
+      state and PKCE S256; the callback rejects a mismatched state. Provider access tokens are not
+      persisted; external_session_id is the sid or null. FakeWorkOSClient is available only when
+      APP_ENV=test. Outside test, missing WorkOS config or an unresolved API-key SecretReference
+      fails closed. Tests use doubles; live WorkOS credentials and security review remain open.
+      ControlPyme authorizes from PostgreSQL.
 
   - id: D-ARCH-250
     source: CPY-BASE-13
@@ -1289,14 +1290,14 @@ requirements:
       - type: unit-test
         ref: apps/api/src/session.guard.ts
       - type: unit-test
-        ref: apps/api/src/auth.controller.ts
+        ref: apps/api/src/auth.controller.test.ts
     status: IMPLEMENTED_UNVERIFIED
     notes: >
-      HttpOnly secure cookie-based session (cpy_session). No bearer token in localStorage. Session
-      token is opaque (not JWT). SessionGuard validates cookie on every authenticated request.
-      Logout revokes server-side session deterministically before clearing cookie (security review
-      finding 5). Identity resolution maps WorkOS IDs to ControlPyme internal IDs; snapshot actual
-      authorization_version from Membership (security review findings 1 & 2).
+      HttpOnly cookie session (cpy_session). Secure is set for staging and production. No bearer
+      token in localStorage. The session token is opaque. SessionGuard validates the cookie on
+      authenticated requests and does not return database errors. Logout revokes the server-side
+      session before clearing the cookie. Identity resolution snapshots authorization_version from
+      Membership. Callback and guard responses stay generic.
 
   - id: D-ARCH-251
     source: CPY-BASE-13
@@ -1311,14 +1312,32 @@ requirements:
       - type: unit-test
         ref: packages/access/src/session-service.test.ts
       - type: integration-test
-        ref: planned/idle-timeout-enforcement
-      - type: integration-test
-        ref: planned/absolute-timeout-enforcement
+        ref: packages/access/src/session-service.integration.test.ts
     status: IMPLEMENTED_UNVERIFIED
     notes: >
       Idle timeout 30 minutes, absolute lifetime 12 hours from auth_time. SessionService validates
-      both on every request and updates last_activity_at. Expired sessions return session invalid.
-      Integration tests for timeout edge cases deferred.
+      both on every request and updates last_activity_at. Boundary cases, including equality at
+      30 minutes and 12 hours, are covered with an injected clock. Expired sessions are invalid.
+      Revoked is reported before expiry.
+
+  - id: D-ARCH-256
+    source: CPY-BASE-13
+    criticality: MATERIAL
+    milestone: M0
+    epics: [EP-14-004]
+    vertical_slices: []
+    implementation:
+      modules: [api]
+      issue: "#65"
+    verification:
+      - type: unit-test
+        ref: apps/api/src/auth.controller.test.ts
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      POST /auth/logout requires header x-csrf-token to match the HttpOnly cpy_csrf cookie.
+      A missing or mismatched token is 403 and does not revoke the session. SameSite is not
+      treated as a substitute. The callback returns the token so the SPA can hold it in memory.
+      Live security review is still open.
 
   - id: D-ARCH-350
     source: CPY-BASE-13
@@ -1335,12 +1354,16 @@ requirements:
       - type: unit-test
         ref: packages/access/src/session-service.test.ts
       - type: integration-test
-        ref: planned/migration-upgrade-session-table
+        ref: packages/access/src/session-service.integration.test.ts
+      - type: postgresql-integration
+        ref: packages/persistence/src/pre-tenant-access.integration.test.ts
     status: IMPLEMENTED_UNVERIFIED
     notes: >
-      Session table with all D-ARCH-350 fields: session_id, token_hash, user_id, workspace_id,
+      Session table with D-ARCH-350 fields: session_id, token_hash, user_id, workspace_id,
       external_session_id, auth_time, authorization_version, created_at, last_activity_at,
-      expires_at, revoked_at. Opaque server-side session; token stored as SHA-256 hash.
+      expires_at, revoked_at. The token is stored as a SHA-256 hash. external_session_id accepts
+      a WorkOS sid and rejects a JWT-shaped provider token. Create persists the membership's
+      authorization_version and refuses a mismatched caller version.
 
   - id: D-ARCH-247
     source: CPY-BASE-13
@@ -1357,7 +1380,7 @@ requirements:
       - type: unit-test
         ref: packages/access/src/session-service.test.ts
       - type: unit-test
-        ref: packages/access/test/seller-association-validator.test.ts
+        ref: packages/access/src/seller-association-validator.test.ts
       - type: unit-test
         ref: apps/api/src/actor.decorator.ts
     status: IMPLEMENTED_UNVERIFIED
@@ -1438,9 +1461,9 @@ requirements:
         ref: planned/invitation-workflow
     status: PLANNED
     notes: >
-      No self-signup policy enforced through invitation flow (not implemented). Workspace/User/
-      Membership model enables controlled onboarding but runtime invitation workflow and WorkOS
-      integration remain EP-14-004 continuation scope.
+      Invitation onboarding is not implemented. #65 does not add a public signup or an invitation
+      acceptance route. A WorkOS user or organization without exactly one persisted Membership
+      fails closed. The invitation workflow remains a later issue. Status stays PLANNED.
 
   - id: D-ARCH-244
     source: CPY-BASE-13
@@ -1544,7 +1567,7 @@ requirements:
       - type: migration-test
         ref: packages/persistence/src/migration-fresh.integration.test.ts
       - type: unit-test
-        ref: packages/access/test/identity-resolution.test.ts
+        ref: packages/access/src/identity-resolution.test.ts
       - type: integration-test
         ref: packages/access/src/identity-resolution.integration.test.ts
     status: IMPLEMENTED_UNVERIFIED
@@ -1595,9 +1618,10 @@ requirements:
       that reference is production provisioning and is out of scope for #67; until then
       password authentication for the role fails closed. Harness checks prove the password
       hash stays null and TCP password login is rejected. RLS policies (#68), ActorContext
-      (#66), WorkOS sessions (#65), and Membership Commands (#86) remain continuation scope.
-      Reads before a workspace exists are a future system-scoped primitive inside
-      packages/persistence, not an INV-SEC-032 exception for packages/access.
+      (#66) and Membership Commands (#86) remain continuation scope. Reads before a workspace
+      exists use the pre-tenant primitive in packages/persistence/src/pre-tenant-access.ts (#65).
+      That path does not set a workspace variable and is not an INV-SEC-032 exception for
+      packages/access.
 
   - id: INV-SEC-031
     source: CPY-BASE-13
@@ -1636,16 +1660,18 @@ requirements:
         ref: tests/architecture/tenant-db-access.test.ts
       - type: architecture-test
         ref: dependency-cruiser.cjs
+      - type: unit-test
+        ref: packages/persistence/src/pre-tenant-access.test.ts
+      - type: postgresql-integration
+        ref: packages/persistence/src/pre-tenant-access.integration.test.ts
     status: COVERED
     notes: >
-      All tenant-owned database access MUST use withTenantDbContext (documented in README and
-      enforced by architecture boundary guard). Executable no-direct-tenant-db-access rule in
-      dependency-cruiser.cjs prevents direct pg/drizzle imports outside approved
-      persistence/migration/test internals. The same allowlist already includes
-      packages/persistence/src, so a future system-scoped primitive for access before a
-      workspace is known can import pg without exempting packages/access. That primitive is
-      not part of #67. Integration tests prove transaction lifecycle and tenant context
-      establishment.
+      Tenant-owned database access uses withTenantDbContext, enforced by the
+      no-direct-tenant-db-access rule. packages/access and apps/api do not import pg or
+      drizzle-orm. Session lookup and WorkOS identity resolution use the pre-tenant primitive
+      inside packages/persistence (#65). That primitive does not set a workspace variable.
+      The allowlist is not widened to packages/access. Integration tests prove tenant context
+      on the tenant-scoped path and the absence of a workspace setting on the pre-tenant path.
 
   - id: INV-SEC-033
     source: CPY-BASE-13

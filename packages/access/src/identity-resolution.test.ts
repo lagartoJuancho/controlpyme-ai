@@ -1,297 +1,94 @@
-/**
- * Identity resolution service tests (DB-free with mocks).
- * Security review finding 1: External -> internal ID resolution.
- */
+import { describe, expect, it } from "vitest";
+import { createInMemoryPreTenantAccess } from "@controlpyme/persistence";
+import { IdentityResolutionError, IdentityResolutionService } from "./identity-resolution.js";
 
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import { IdentityResolutionService, IdentityResolutionError } from "./identity-resolution.js";
+const USER = "11111111-1111-4111-8111-111111111111";
+const WORKSPACE = "22222222-2222-4222-8222-222222222222";
 
-describe("IdentityResolutionService (DB-free unit tests)", () => {
-  let service: IdentityResolutionService;
-  let mockDb: any;
-
-  beforeEach(() => {
-    // Simple mock that returns a chainable query builder
-    const createQueryBuilder = (result: any) => ({
-      from: () => ({
-        where: () => ({
-          limit: () => Promise.resolve(result),
-        }),
-      }),
+describe("IdentityResolutionService", () => {
+  it("resolves one user, workspace, and membership, including a non-active status", async () => {
+    const access = createInMemoryPreTenantAccess();
+    await access.insertWorkspace({ id: WORKSPACE, name: "Acme", workosOrganizationId: "org_1" });
+    await access.insertUser({
+      id: USER,
+      workosUserId: "user_1",
+      email: "ada@example.com",
+      name: "Ada",
     });
-
-    mockDb = {
-      select: vi.fn(),
-    };
-
-    service = new IdentityResolutionService(mockDb);
-  });
-
-  it("should resolve valid WorkOS IDs to internal identity", async () => {
-    // Mock: user found, workspace found, membership found
-    mockDb.select
-      .mockReturnValueOnce({
-        from: () => ({
-          where: () => ({
-            limit: () =>
-              Promise.resolve([
-                {
-                  id: "user-uuid-1",
-                  workosUserId: "workos_user_123",
-                  email: "test@example.com",
-                },
-              ]),
-          }),
-        }),
-      })
-      .mockReturnValueOnce({
-        from: () => ({
-          where: () => ({
-            limit: () =>
-              Promise.resolve([
-                {
-                  id: "workspace-uuid-1",
-                  workosOrganizationId: "workos_org_456",
-                  name: "Test Workspace",
-                },
-              ]),
-          }),
-        }),
-      })
-      .mockReturnValueOnce({
-        from: () => ({
-          where: () => ({
-            limit: () =>
-              Promise.resolve([
-                {
-                  userId: "user-uuid-1",
-                  workspaceId: "workspace-uuid-1",
-                  role: "ADMIN",
-                  status: "ACTIVE",
-                  authorizationVersion: 5,
-                },
-              ]),
-          }),
-        }),
-      });
-
-    const result = await service.resolveIdentity("workos_user_123", "workos_org_456");
-
-    expect(result).toEqual({
-      userId: "user-uuid-1",
-      workspaceId: "workspace-uuid-1",
-      role: "ADMIN",
-      membershipStatus: "ACTIVE",
-      authorizationVersion: 5,
+    await access.insertMembership({
+      userId: USER,
+      workspaceId: WORKSPACE,
+      role: "OWNER",
+      status: "INVITED",
+      authorizationVersion: 6,
+    });
+    const resolved = await new IdentityResolutionService(access).resolveIdentity("user_1", "org_1");
+    expect(resolved).toEqual({
+      userId: USER,
+      workspaceId: WORKSPACE,
+      role: "OWNER",
+      membershipStatus: "INVITED",
+      authorizationVersion: 6,
     });
   });
 
-  it("should fail closed when WorkOS user_id not found", async () => {
-    // Mock: user NOT found
-    mockDb.select.mockReturnValueOnce({
-      from: () => ({
-        where: () => ({
-          limit: () => Promise.resolve([]),
-        }),
-      }),
+  it("fails closed when the user, workspace, or membership is missing or ambiguous", async () => {
+    const access = createInMemoryPreTenantAccess();
+    const service = new IdentityResolutionService(access);
+    await expect(service.resolveIdentity("missing", "org_1")).rejects.toMatchObject({
+      reason: "user_not_found",
     });
 
-    try {
-      await service.resolveIdentity("unknown_user", "workos_org_456");
-      expect.fail("Should have thrown");
-    } catch (error) {
-      expect(error).toBeInstanceOf(IdentityResolutionError);
-      expect((error as Error).message).toContain("User not found");
-    }
-  });
-
-  it("should fail closed when WorkOS organization_id not found", async () => {
-    // Mock: user found, workspace NOT found
-    mockDb.select
-      .mockReturnValueOnce({
-        from: () => ({
-          where: () => ({
-            limit: () =>
-              Promise.resolve([
-                {
-                  id: "user-uuid-1",
-                  workosUserId: "workos_user_123",
-                },
-              ]),
-          }),
-        }),
-      })
-      .mockReturnValueOnce({
-        from: () => ({
-          where: () => ({
-            limit: () => Promise.resolve([]),
-          }),
-        }),
-      });
-
-    try {
-      await service.resolveIdentity("workos_user_123", "unknown_org");
-      expect.fail("Should have thrown");
-    } catch (error) {
-      expect(error).toBeInstanceOf(IdentityResolutionError);
-      expect((error as Error).message).toContain("Workspace not found");
-    }
-  });
-
-  it("should fail closed when membership not found", async () => {
-    // Mock: user found, workspace found, membership NOT found
-    mockDb.select
-      .mockReturnValueOnce({
-        from: () => ({
-          where: () => ({
-            limit: () =>
-              Promise.resolve([
-                {
-                  id: "user-uuid-1",
-                  workosUserId: "workos_user_123",
-                },
-              ]),
-          }),
-        }),
-      })
-      .mockReturnValueOnce({
-        from: () => ({
-          where: () => ({
-            limit: () =>
-              Promise.resolve([
-                {
-                  id: "workspace-uuid-1",
-                  workosOrganizationId: "workos_org_456",
-                },
-              ]),
-          }),
-        }),
-      })
-      .mockReturnValueOnce({
-        from: () => ({
-          where: () => ({
-            limit: () => Promise.resolve([]),
-          }),
-        }),
-      });
-
-    try {
-      await service.resolveIdentity("workos_user_123", "workos_org_456");
-      expect.fail("Should have thrown");
-    } catch (error) {
-      expect(error).toBeInstanceOf(IdentityResolutionError);
-      expect((error as Error).message).toContain("Membership not found");
-    }
-  });
-
-  it("should fail closed on ambiguous user mapping", async () => {
-    // Mock: multiple users found
-    mockDb.select.mockReturnValueOnce({
-      from: () => ({
-        where: () => ({
-          limit: () =>
-            Promise.resolve([
-              { id: "user-1", workosUserId: "workos_user_123" },
-              { id: "user-2", workosUserId: "workos_user_123" },
-            ]),
-        }),
-      }),
+    await access.insertUser({
+      id: USER,
+      workosUserId: "user_1",
+      email: "ada@example.com",
+      name: "Ada",
+    });
+    await access.insertUser({
+      id: "44444444-4444-4444-8444-444444444444",
+      workosUserId: "user_1",
+      email: "other@example.com",
+      name: "Other",
+    });
+    await expect(service.resolveIdentity("user_1", "org_1")).rejects.toBeInstanceOf(
+      IdentityResolutionError,
+    );
+    await expect(service.resolveIdentity("user_1", "org_1")).rejects.toMatchObject({
+      reason: "ambiguous_mapping",
     });
 
-    try {
-      await service.resolveIdentity("workos_user_123", "workos_org_456");
-      expect.fail("Should have thrown");
-    } catch (error) {
-      expect(error).toBeInstanceOf(IdentityResolutionError);
-      expect((error as Error).message).toContain("Ambiguous user mapping");
-    }
-  });
+    await access.reset();
+    await access.insertUser({
+      id: USER,
+      workosUserId: "user_1",
+      email: "ada@example.com",
+      name: "Ada",
+    });
+    await expect(service.resolveIdentity("user_1", "org_1")).rejects.toMatchObject({
+      reason: "workspace_not_found",
+    });
 
-  it("should fail closed on ambiguous workspace mapping", async () => {
-    // Mock: user found, multiple workspaces found
-    mockDb.select
-      .mockReturnValueOnce({
-        from: () => ({
-          where: () => ({
-            limit: () =>
-              Promise.resolve([
-                {
-                  id: "user-uuid-1",
-                  workosUserId: "workos_user_123",
-                },
-              ]),
-          }),
-        }),
-      })
-      .mockReturnValueOnce({
-        from: () => ({
-          where: () => ({
-            limit: () =>
-              Promise.resolve([
-                { id: "workspace-1", workosOrganizationId: "workos_org_456" },
-                { id: "workspace-2", workosOrganizationId: "workos_org_456" },
-              ]),
-          }),
-        }),
-      });
+    await access.insertWorkspace({ id: WORKSPACE, name: "Acme", workosOrganizationId: "org_1" });
+    await access.insertWorkspace({
+      id: "55555555-5555-4555-8555-555555555555",
+      name: "Other",
+      workosOrganizationId: "org_1",
+    });
+    await expect(service.resolveIdentity("user_1", "org_1")).rejects.toMatchObject({
+      reason: "ambiguous_mapping",
+    });
 
-    try {
-      await service.resolveIdentity("workos_user_123", "workos_org_456");
-      expect.fail("Should have thrown");
-    } catch (error) {
-      expect(error).toBeInstanceOf(IdentityResolutionError);
-      expect((error as Error).message).toContain("Ambiguous workspace mapping");
-    }
-  });
-
-  it("should snapshot actual authorization_version from Membership", async () => {
-    // Mock: all found with authorization_version = 42
-    mockDb.select
-      .mockReturnValueOnce({
-        from: () => ({
-          where: () => ({
-            limit: () =>
-              Promise.resolve([
-                {
-                  id: "user-uuid-1",
-                  workosUserId: "workos_user_123",
-                },
-              ]),
-          }),
-        }),
-      })
-      .mockReturnValueOnce({
-        from: () => ({
-          where: () => ({
-            limit: () =>
-              Promise.resolve([
-                {
-                  id: "workspace-uuid-1",
-                  workosOrganizationId: "workos_org_456",
-                },
-              ]),
-          }),
-        }),
-      })
-      .mockReturnValueOnce({
-        from: () => ({
-          where: () => ({
-            limit: () =>
-              Promise.resolve([
-                {
-                  userId: "user-uuid-1",
-                  workspaceId: "workspace-uuid-1",
-                  role: "OPERATOR",
-                  status: "ACTIVE",
-                  authorizationVersion: 42,
-                },
-              ]),
-          }),
-        }),
-      });
-
-    const result = await service.resolveIdentity("workos_user_123", "workos_org_456");
-
-    expect(result.authorizationVersion).toBe(42);
+    await access.reset();
+    await access.insertUser({
+      id: USER,
+      workosUserId: "user_1",
+      email: "ada@example.com",
+      name: "Ada",
+    });
+    await access.insertWorkspace({ id: WORKSPACE, name: "Acme", workosOrganizationId: "org_1" });
+    await expect(service.resolveIdentity("user_1", "org_1")).rejects.toMatchObject({
+      reason: "membership_not_found",
+    });
   });
 });

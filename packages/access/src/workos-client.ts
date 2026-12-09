@@ -4,9 +4,6 @@
  * Issue #65.
  */
 
-/**
- * WorkOS authentication result.
- */
 export interface WorkOSAuthResult {
   userId: string;
   email: string;
@@ -15,67 +12,55 @@ export interface WorkOSAuthResult {
   sessionId?: string;
 }
 
-/**
- * WorkOS client interface.
- * Real implementation uses @workos-inc/node; tests use fake.
- */
-export interface IWorkOSClient {
-  /**
-   * Verify authentication code and return user/organization info.
-   * Fails closed on provider errors (D-ARCH requirement: provider outage never becomes success).
-   */
-  verifyAuthCode(code: string): Promise<WorkOSAuthResult>;
-
-  /**
-   * Get session info by session ID.
-   * Returns null if session not found or invalid.
-   */
-  getSession(sessionId: string): Promise<WorkOSAuthResult | null>;
+export interface AuthorizationUrlParams {
+  state: string;
+  codeChallenge: string;
 }
 
 /**
- * Fake WorkOS client for tests (no live credentials required).
+ * WorkOS client. The real adapter uses @workos-inc/node. Tests use the fake.
+ * There is no session refresh against a stored provider token.
+ */
+export interface IWorkOSClient {
+  verifyAuthCode(code: string, codeVerifier: string): Promise<WorkOSAuthResult>;
+  getAuthorizationUrl(params: AuthorizationUrlParams): string;
+}
+
+/**
+ * Fake WorkOS client for APP_ENV=test. It must not be the fallback outside test.
  */
 export class FakeWorkOSClient implements IWorkOSClient {
-  private sessions = new Map<string, WorkOSAuthResult>();
   private codes = new Map<string, WorkOSAuthResult>();
   private shouldFailClosed = false;
 
-  /**
-   * Register a code for testing.
-   */
   registerCode(code: string, result: WorkOSAuthResult): void {
     this.codes.set(code, result);
-    if (result.sessionId) {
-      this.sessions.set(result.sessionId, result);
-    }
   }
 
-  /**
-   * Make the fake fail closed (provider outage simulation).
-   */
   setFailClosed(fail: boolean): void {
     this.shouldFailClosed = fail;
   }
 
-  async verifyAuthCode(code: string): Promise<WorkOSAuthResult> {
+  async verifyAuthCode(code: string, codeVerifier: string): Promise<WorkOSAuthResult> {
     if (this.shouldFailClosed) {
       throw new Error("WorkOS provider unavailable (simulated)");
     }
-
+    if (!codeVerifier) {
+      throw new Error("Invalid auth code");
+    }
     const result = this.codes.get(code);
     if (!result) {
       throw new Error("Invalid auth code");
     }
-
     return result;
   }
 
-  async getSession(sessionId: string): Promise<WorkOSAuthResult | null> {
-    if (this.shouldFailClosed) {
-      throw new Error("WorkOS provider unavailable (simulated)");
-    }
-
-    return this.sessions.get(sessionId) || null;
+  getAuthorizationUrl(params: AuthorizationUrlParams): string {
+    const url = new URL("https://authkit.test/authorize");
+    url.searchParams.set("provider", "authkit");
+    url.searchParams.set("state", params.state);
+    url.searchParams.set("code_challenge", params.codeChallenge);
+    url.searchParams.set("code_challenge_method", "S256");
+    return url.toString();
   }
 }
