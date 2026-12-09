@@ -277,11 +277,145 @@ requirements:
     verification:
       - type: postgresql-integration
         ref: packages/persistence/src/collection.integration.test.ts
+      - type: postgresql-integration
+        ref: packages/persistence/src/expense-payment.integration.test.ts
     status: IMPLEMENTED_UNVERIFIED
     notes: >
       Account balance is the sum of confirmed cash movements. There is no opening
       balance in this slice. Consolidated cash sums only accounts with
-      included_in_cash. Canje is excluded and has no movement.
+      included_in_cash. Canje is excluded and has no movement. An outgoing
+      payment reduces the same balance.
+
+  - id: R-EXP-001
+    source: CPY-BASE-03
+    criticality: CRITICAL
+    milestone: M2
+    epics: [EP-14-012]
+    vertical_slices: [VS-03]
+    implementation:
+      modules: [persistence]
+      issue: "EP-14-012"
+    verification:
+      - type: unit-test
+        ref: packages/persistence/src/expense.test.ts
+      - type: postgresql-integration
+        ref: packages/persistence/src/expense-payment.integration.test.ts
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      An active admin or operator confirms an expense for an active supplier.
+      The economic expense and the payable are recognized. Cash does not move.
+      Independent security review is still open.
+
+  - id: R-EXP-005
+    source: CPY-BASE-03
+    criticality: CRITICAL
+    milestone: M2
+    epics: [EP-14-012]
+    vertical_slices: [VS-03]
+    implementation:
+      modules: [persistence]
+      issue: "EP-14-012"
+    verification:
+      - type: unit-test
+        ref: packages/persistence/src/expense.test.ts
+      - type: postgresql-integration
+        ref: packages/persistence/src/expense-payment.integration.test.ts
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      Invoice A stores the entered net and VAT. The economic expense is the net
+      and the payable is net plus VAT, which is a computable credit. Invoice C
+      stores the entered total as the economic expense and the payable, with VAT
+      zero and not computable. No purchase VAT rate is assumed.
+
+  - id: R-PAYABLE-001
+    source: CPY-BASE-03
+    criticality: CRITICAL
+    milestone: M2
+    epics: [EP-14-012, EP-14-013]
+    vertical_slices: [VS-03, VS-04]
+    implementation:
+      modules: [persistence]
+      issue: "EP-14-012"
+    verification:
+      - type: postgresql-integration
+        ref: packages/persistence/src/expense-payment.integration.test.ts
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      The live payable is the expense total minus payment allocations. The
+      confirmation snapshot on expenses.payable stays unchanged.
+
+  - id: R-PAYABLE-003
+    source: CPY-BASE-03
+    criticality: CRITICAL
+    milestone: M2
+    epics: [EP-14-013]
+    vertical_slices: [VS-04]
+    implementation:
+      modules: [persistence]
+      issue: "EP-14-013"
+    verification:
+      - type: postgresql-integration
+        ref: packages/persistence/src/expense-payment.integration.test.ts
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      Only an allocation reduces a payable. An unallocated payment still leaves
+      cash and remains supplier credit.
+
+  - id: R-PAY-001
+    source: CPY-BASE-03
+    criticality: CRITICAL
+    milestone: M2
+    epics: [EP-14-013]
+    vertical_slices: [VS-04]
+    implementation:
+      modules: [persistence]
+      issue: "EP-14-013"
+    verification:
+      - type: unit-test
+        ref: packages/persistence/src/payment.test.ts
+      - type: postgresql-integration
+        ref: packages/persistence/src/expense-payment.integration.test.ts
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      A confirmed payment from bank or cash writes one outgoing movement for the
+      full amount. Canje is rejected. Transfers and partner withdrawals are not
+      in this slice. Independent security review is still open.
+
+  - id: R-PAY-002
+    source: CPY-BASE-03
+    criticality: CRITICAL
+    milestone: M2
+    epics: [EP-14-013]
+    vertical_slices: [VS-04]
+    implementation:
+      modules: [persistence]
+      issue: "EP-14-013"
+    verification:
+      - type: postgresql-integration
+        ref: packages/persistence/src/expense-payment.integration.test.ts
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      A payment may be partially or fully unallocated. The unallocated amount
+      has already reduced cash and does not reduce a specific expense.
+
+  - id: R-PAY-005
+    source: CPY-BASE-03
+    criticality: CRITICAL
+    milestone: M2
+    epics: [EP-14-013]
+    vertical_slices: [VS-04]
+    implementation:
+      modules: [persistence]
+      issue: "EP-14-013"
+    verification:
+      - type: unit-test
+        ref: packages/persistence/src/payment.test.ts
+      - type: postgresql-integration
+        ref: packages/persistence/src/expense-payment.integration.test.ts
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      Allocations cannot exceed the payment or the open payable. R-PAY-006 is
+      the same open-balance guard.
 
   - id: D-ARCH-300
     source: CPY-BASE-13

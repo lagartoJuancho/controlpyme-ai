@@ -90,11 +90,17 @@ export {
   organizationSchema,
   partiesSchema,
   party,
+  expense,
+  expensesSchema,
+  payable,
+  payment,
+  paymentExpenseAllocation,
   receivable,
   reconciliationSchema,
   sale,
   salesSchema,
   seller,
+  supplier,
   treasurySchema,
   auditSchema,
   commandAuditEvent,
@@ -119,6 +125,20 @@ export {
   type CollectionRecording,
   type RecordedCollection,
 } from "./collection.js";
+export {
+  confirmExpense,
+  ExpenseError,
+  listConfirmedExpenses,
+  readConfirmedExpense,
+  type ConfirmedExpense,
+  type ExpenseConfirmation,
+} from "./expense.js";
+export {
+  PaymentError,
+  recordPayment,
+  type PaymentRecording,
+  type RecordedPayment,
+} from "./payment.js";
 export {
   confirmSale,
   listConfirmedSales,

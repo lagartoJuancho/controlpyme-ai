@@ -25,6 +25,7 @@ export {
   reconciliationSchema,
 } from "./collection.js";
 export { receivable, sale, salesSchema } from "./confirmed-sale.js";
+export { expense, expensesSchema, payable } from "./expense.js";
 export {
   company,
   customer,
@@ -33,8 +34,10 @@ export {
   partiesSchema,
   party,
   seller,
+  supplier,
   treasurySchema,
 } from "./master-data.js";
+export { payment, paymentExpenseAllocation } from "./payment.js";
 export {
   auditSchema,
   commandAuditEvent,
