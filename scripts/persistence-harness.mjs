@@ -334,6 +334,7 @@ try {
       "src/command-runtime.integration.test.ts",
       "src/master-data.integration.test.ts",
       "src/confirmed-sale.integration.test.ts",
+      "src/sale-proposal.integration.test.ts",
       "src/collection.integration.test.ts",
       "src/expense-payment.integration.test.ts",
       "src/treasury-position.integration.test.ts",

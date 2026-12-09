@@ -23,6 +23,19 @@ export function createEmptyCatalog(): CatalogRead {
     recordCollection: async () => {
       throw new Error("catalog writes are unavailable");
     },
+    listPendingSaleProposals: async () => [],
+    submitSaleProposal: async () => {
+      throw new Error("catalog writes are unavailable");
+    },
+    correctSaleProposal: async () => {
+      throw new Error("catalog writes are unavailable");
+    },
+    confirmSaleProposal: async () => {
+      throw new Error("catalog writes are unavailable");
+    },
+    rejectSaleProposal: async () => {
+      throw new Error("catalog writes are unavailable");
+    },
     close: async () => {},
   };
 }

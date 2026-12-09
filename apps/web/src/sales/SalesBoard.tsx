@@ -6,15 +6,30 @@ import { parseArsToMinor } from "../money/parse-ars.js";
 import "../catalog/catalog.css";
 import {
   confirmSale,
+  confirmSaleProposal,
+  correctSaleProposal,
   loadSaleAccounts,
   loadSaleCustomers,
+  loadSaleProposals,
   loadSales,
   loadSaleSellers,
   loadSalesSession,
   recordCollection,
+  rejectSaleProposal,
+  submitSaleProposal,
   type SalesOutcome,
 } from "./load.js";
-import type { CollectionInput, ConfirmedSaleRow, SaleInput, SalesSession } from "./types.js";
+import { ProposalPanel } from "./ProposalPanel.js";
+import type {
+  CollectionInput,
+  ConfirmedSaleRow,
+  ProposalCorrectionInput,
+  ProposalInput,
+  ProposalResolutionInput,
+  SaleInput,
+  SaleProposalRow,
+  SalesSession,
+} from "./types.js";
 
 const STATE_LABEL = {
   pending: "Pendiente",
@@ -24,24 +39,35 @@ const STATE_LABEL = {
 
 interface SalesBoardProps {
   loadSales?: () => Promise<LoadResult<ConfirmedSaleRow[]>>;
+  loadProposals?: () => Promise<LoadResult<SaleProposalRow[]>>;
   loadCustomers?: () => Promise<LoadResult<CatalogParty[]>>;
   loadSellers?: () => Promise<LoadResult<CatalogSeller[]>>;
   loadAccounts?: () => Promise<LoadResult<CatalogAccount[]>>;
   session?: () => Promise<SalesSession>;
   confirmSale?: typeof confirmSale;
   recordCollection?: typeof recordCollection;
+  submitProposal?: (csrfToken: string, input: ProposalInput) => Promise<SalesOutcome>;
+  correctProposal?: (csrfToken: string, input: ProposalCorrectionInput) => Promise<SalesOutcome>;
+  confirmProposal?: (csrfToken: string, input: ProposalResolutionInput) => Promise<SalesOutcome>;
+  rejectProposal?: (csrfToken: string, input: ProposalResolutionInput) => Promise<SalesOutcome>;
 }
 
 export function SalesBoard({
   loadSales: readSales = loadSales,
+  loadProposals: readProposals = loadSaleProposals,
   loadCustomers: readCustomers = loadSaleCustomers,
   loadSellers: readSellers = loadSaleSellers,
   loadAccounts: readAccounts = loadSaleAccounts,
   session = loadSalesSession,
   confirmSale: saveSale = confirmSale,
   recordCollection: saveCollection = recordCollection,
+  submitProposal: saveProposal = submitSaleProposal,
+  correctProposal: saveCorrection = correctSaleProposal,
+  confirmProposal: saveConfirmation = confirmSaleProposal,
+  rejectProposal: saveRejection = rejectSaleProposal,
 }: SalesBoardProps) {
   const [sales, setSales] = useState<LoadResult<ConfirmedSaleRow[]> | undefined>();
+  const [proposals, setProposals] = useState<LoadResult<SaleProposalRow[]> | undefined>();
   const [customers, setCustomers] = useState<LoadResult<CatalogParty[]> | undefined>();
   const [sellers, setSellers] = useState<LoadResult<CatalogSeller[]> | undefined>();
   const [accounts, setAccounts] = useState<LoadResult<CatalogAccount[]> | undefined>();
@@ -50,21 +76,26 @@ export function SalesBoard({
 
   useEffect(() => {
     let active = true;
-    void Promise.all([readSales(), readCustomers(), readSellers(), readAccounts()]).then(
-      ([nextSales, nextCustomers, nextSellers, nextAccounts]) => {
-        if (!active) {
-          return;
-        }
-        setSales(nextSales);
-        setCustomers(nextCustomers);
-        setSellers(nextSellers);
-        setAccounts(nextAccounts);
-      },
-    );
+    void Promise.all([
+      readSales(),
+      readProposals(),
+      readCustomers(),
+      readSellers(),
+      readAccounts(),
+    ]).then(([nextSales, nextProposals, nextCustomers, nextSellers, nextAccounts]) => {
+      if (!active) {
+        return;
+      }
+      setSales(nextSales);
+      setProposals(nextProposals);
+      setCustomers(nextCustomers);
+      setSellers(nextSellers);
+      setAccounts(nextAccounts);
+    });
     return () => {
       active = false;
     };
-  }, [readSales, readCustomers, readSellers, readAccounts, version]);
+  }, [readSales, readProposals, readCustomers, readSellers, readAccounts, version]);
 
   useEffect(() => {
     let active = true;
@@ -88,6 +119,23 @@ export function SalesBoard({
     <div className="catalog-page">
       <h1>Ventas</h1>
       <p className="catalog-lead">Ventas confirmadas y lo que todavía falta cobrar.</p>
+      {ready !== undefined &&
+      (ready.role === "ADMIN" || ready.role === "SELLER") &&
+      customers?.status === "ok" &&
+      sellers?.status === "ok" ? (
+        <ProposalPanel
+          role={ready.role}
+          {...(ready.sellerPartyId === undefined ? {} : { sellerPartyId: ready.sellerPartyId })}
+          proposals={proposals}
+          customers={customers.data.filter((party) => party.status === "active")}
+          sellers={sellers.data.filter((party) => party.status === "active")}
+          submitProposal={(input) => saveProposal(ready.csrfToken, input)}
+          correctProposal={(input) => saveCorrection(ready.csrfToken, input)}
+          confirmProposal={(input) => saveConfirmation(ready.csrfToken, input)}
+          rejectProposal={(input) => saveRejection(ready.csrfToken, input)}
+          onSaved={() => setVersion((current) => current + 1)}
+        />
+      ) : null}
       {ready?.role === "ADMIN" && customers?.status === "ok" && sellers?.status === "ok" ? (
         <ConfirmSaleForm
           customers={customers.data.filter((party) => party.status === "active")}
@@ -116,7 +164,9 @@ export function SalesBoard({
         sellers={sellers?.status === "ok" ? sellers.data : []}
       />
       <p className="catalog-note">
-        Confirmar una venta no mueve la caja ni emite factura. La comisión sigue sin calcularse.
+        Confirmar una venta no mueve la caja ni emite factura. Un borrador tampoco calcula IVA ni
+        abre una cuenta por cobrar hasta que un administrador lo confirma. La comisión sigue sin
+        calcularse.
       </p>
     </div>
   );

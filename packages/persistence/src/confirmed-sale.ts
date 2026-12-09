@@ -147,52 +147,8 @@ export async function confirmSale(
         throw new SaleError("only an active admin can confirm a sale");
       }
 
-      const company = await client.query<{ sales_vat_rate: string }>(
-        `SELECT sales_vat_rate::text AS sales_vat_rate
-         FROM organization.company
-         WHERE workspace_id = $1`,
-        [input.workspaceId],
-      );
-      const rate = company.rows[0]?.sales_vat_rate;
-      if ((company.rowCount ?? 0) !== 1 || rate === undefined || !isDocumentedVatRate(rate)) {
-        throw new SaleError("the company profile with sales VAT 0.21 is required");
-      }
-
-      const customer = await client.query(
-        `SELECT 1
-         FROM parties.customer AS customer
-         JOIN parties.party AS party
-           ON party.workspace_id = customer.workspace_id AND party.id = customer.party_id
-         WHERE customer.workspace_id = $1
-           AND customer.party_id = $2
-           AND party.status = 'active'`,
-        [input.workspaceId, customerPartyId],
-      );
-      if ((customer.rowCount ?? 0) !== 1) {
-        throw new SaleError("customer must be an active customer in this workspace");
-      }
-
-      const seller = await client.query(
-        `SELECT 1
-         FROM parties.seller AS seller
-         JOIN parties.party AS party
-           ON party.workspace_id = seller.workspace_id AND party.id = seller.party_id
-         WHERE seller.workspace_id = $1
-           AND seller.party_id = $2
-           AND party.status = 'active'`,
-        [input.workspaceId, sellerPartyId],
-      );
-      if ((seller.rowCount ?? 0) !== 1) {
-        throw new SaleError("seller must be an active seller in this workspace");
-      }
-
-      const vat = (net * 21n + 50n) / 100n;
-      const total = net + vat;
-      if (total > MAX_MINOR) {
-        throw new SaleError("sale total does not fit a money amount");
-      }
-      const receivableId = randomUUID();
-      const confirmed = confirmedSale({
+      return writeConfirmedSale(client, {
+        workspaceId: input.workspaceId,
         saleId,
         customerPartyId,
         sellerPartyId,
@@ -202,13 +158,89 @@ export async function confirmSale(
         expectedCashDate,
         currency,
         net,
-        vat,
-        total,
-        receivableId,
       });
+    },
+  );
+}
 
-      await client.query(
-        `INSERT INTO sales.sale (
+/** Writes the official sale and its receivable. A proposal confirm uses the same write. */
+export async function writeConfirmedSale(
+  client: pg.PoolClient,
+  input: {
+    workspaceId: string;
+    saleId: string;
+    customerPartyId: string;
+    sellerPartyId: string;
+    description: string;
+    saleDate: string;
+    dueDate: string;
+    expectedCashDate: string;
+    currency: string;
+    net: bigint;
+  },
+): Promise<ConfirmedSale> {
+  const company = await client.query<{ sales_vat_rate: string }>(
+    `SELECT sales_vat_rate::text AS sales_vat_rate
+         FROM organization.company
+         WHERE workspace_id = $1`,
+    [input.workspaceId],
+  );
+  const rate = company.rows[0]?.sales_vat_rate;
+  if ((company.rowCount ?? 0) !== 1 || rate === undefined || !isDocumentedVatRate(rate)) {
+    throw new SaleError("the company profile with sales VAT 0.21 is required");
+  }
+
+  const customer = await client.query(
+    `SELECT 1
+         FROM parties.customer AS customer
+         JOIN parties.party AS party
+           ON party.workspace_id = customer.workspace_id AND party.id = customer.party_id
+         WHERE customer.workspace_id = $1
+           AND customer.party_id = $2
+           AND party.status = 'active'`,
+    [input.workspaceId, input.customerPartyId],
+  );
+  if ((customer.rowCount ?? 0) !== 1) {
+    throw new SaleError("customer must be an active customer in this workspace");
+  }
+
+  const seller = await client.query(
+    `SELECT 1
+         FROM parties.seller AS seller
+         JOIN parties.party AS party
+           ON party.workspace_id = seller.workspace_id AND party.id = seller.party_id
+         WHERE seller.workspace_id = $1
+           AND seller.party_id = $2
+           AND party.status = 'active'`,
+    [input.workspaceId, input.sellerPartyId],
+  );
+  if ((seller.rowCount ?? 0) !== 1) {
+    throw new SaleError("seller must be an active seller in this workspace");
+  }
+
+  const vat = (input.net * 21n + 50n) / 100n;
+  const total = input.net + vat;
+  if (total > MAX_MINOR) {
+    throw new SaleError("sale total does not fit a money amount");
+  }
+  const receivableId = randomUUID();
+  const confirmed = confirmedSale({
+    saleId: input.saleId,
+    customerPartyId: input.customerPartyId,
+    sellerPartyId: input.sellerPartyId,
+    description: input.description,
+    saleDate: input.saleDate,
+    dueDate: input.dueDate,
+    expectedCashDate: input.expectedCashDate,
+    currency: input.currency,
+    net: input.net,
+    vat,
+    total,
+    receivableId,
+  });
+
+  await client.query(
+    `INSERT INTO sales.sale (
            workspace_id, id, customer_party_id, seller_party_id, description,
            sale_date, due_date, expected_cash_date, currency,
            net_amount_minor, vat_amount_minor, total_amount_minor, sales_vat_rate,
@@ -219,32 +251,30 @@ export async function confirmSale(
            $10, $11, $12, $13::numeric,
            NULL, 'not_invoiced', 'pending'
          )`,
-        [
-          input.workspaceId,
-          saleId,
-          customerPartyId,
-          sellerPartyId,
-          description,
-          saleDate,
-          dueDate,
-          expectedCashDate,
-          currency,
-          net.toString(),
-          vat.toString(),
-          total.toString(),
-          DOCUMENTED_SALES_VAT_RATE,
-        ],
-      );
-      await client.query(
-        `INSERT INTO sales.receivable (
+    [
+      input.workspaceId,
+      input.saleId,
+      input.customerPartyId,
+      input.sellerPartyId,
+      input.description,
+      input.saleDate,
+      input.dueDate,
+      input.expectedCashDate,
+      input.currency,
+      input.net.toString(),
+      vat.toString(),
+      total.toString(),
+      DOCUMENTED_SALES_VAT_RATE,
+    ],
+  );
+  await client.query(
+    `INSERT INTO sales.receivable (
            workspace_id, id, sale_id, currency,
            original_amount_minor, collected_amount_minor, open_amount_minor
          ) VALUES ($1, $2, $3, $4, $5, 0, $5)`,
-        [input.workspaceId, receivableId, saleId, currency, total.toString()],
-      );
-      return confirmed;
-    },
+    [input.workspaceId, receivableId, input.saleId, input.currency, total.toString()],
   );
+  return confirmed;
 }
 
 export async function listConfirmedSales(

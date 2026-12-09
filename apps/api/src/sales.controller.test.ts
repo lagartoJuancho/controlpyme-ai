@@ -6,12 +6,15 @@ import {
   CollectionError,
   IdempotencyConflictError,
   SaleError,
+  SaleProposalError,
   createInMemoryPreTenantAccess,
   type CatalogRead,
   type CollectionRecording,
   type ConfirmedSale,
   type InMemoryPreTenantAccess,
   type SaleConfirmation,
+  type SaleProposal,
+  type SaleProposalSubmission,
 } from "@controlpyme/persistence";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { createApiApp } from "./server.js";
@@ -36,6 +39,7 @@ const ACCOUNT = "66666666-6666-4666-8666-666666666666";
 const CANJE = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const COMMAND = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const RECEIVABLE = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+const PROPOSAL = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
 
 let app: NestFastifyApplication | undefined;
 let observability: ObservabilityRuntime | undefined;
@@ -232,6 +236,128 @@ describe("sales HTTP", () => {
     expect(sale.json()).toEqual({ error: "No se pudo guardar." });
     expect(JSON.stringify(sale.json())).not.toMatch(/admin/);
   });
+
+  it("lets a seller submit a proposal and only an admin confirm the current version", async () => {
+    const seen: SaleProposalSubmission[] = [];
+    const pending = proposal();
+    const seller = await boot(
+      "SELLER",
+      catalog({
+        listPendingSaleProposals: async () => [pending],
+        submitSaleProposal: async (input) => {
+          const previous = seen.find((item) => item.idempotencyKey === input.idempotencyKey);
+          if (previous !== undefined && previous.netAmountMinor !== input.netAmountMinor) {
+            throw new IdempotencyConflictError();
+          }
+          if (previous === undefined) {
+            seen.push(input);
+          }
+          return { replayed: previous !== undefined, commandId: COMMAND, result: pending };
+        },
+      }),
+    );
+    const headers = writeHeaders(seller);
+    const created = await seller.http.inject({
+      method: "POST",
+      url: "/sales/proposals",
+      headers: { ...headers, "idempotency-key": "proposal-1" },
+      payload: proposalBody(),
+    });
+    expect(created.statusCode).toBe(200);
+    expect(created.json()).toMatchObject({
+      replayed: false,
+      proposal: { proposalId: PROPOSAL, status: "pending_review", confirmedSaleId: null },
+    });
+    expect(seen[0]).toMatchObject({ workspaceId: WORKSPACE, actorId: USER, sellerPartyId: SELLER });
+
+    const replayed = await seller.http.inject({
+      method: "POST",
+      url: "/sales/proposals",
+      headers: { ...headers, "idempotency-key": "proposal-1" },
+      payload: proposalBody(),
+    });
+    expect(replayed.json()).toMatchObject({ replayed: true });
+
+    const conflict = await seller.http.inject({
+      method: "POST",
+      url: "/sales/proposals",
+      headers: { ...headers, "idempotency-key": "proposal-1" },
+      payload: { ...proposalBody(), netAmountMinor: "200000" },
+    });
+    expect(conflict.statusCode).toBe(409);
+    expect(conflict.json()).toEqual({ error: "Esa clave ya se usó con otros datos." });
+
+    const missing = await seller.http.inject({
+      method: "POST",
+      url: "/sales/proposals",
+      headers: {
+        cookie: `${SESSION_COOKIE_NAME}=${seller.session}`,
+        "idempotency-key": "proposal-2",
+      },
+      payload: proposalBody(),
+    });
+    expect(missing.statusCode).toBe(403);
+    expect(missing.json()).toEqual(CSRF_FORBIDDEN);
+
+    const denied = await seller.http.inject({
+      method: "POST",
+      url: `/sales/proposals/${PROPOSAL}/confirm`,
+      headers: { ...headers, "idempotency-key": "proposal-confirm" },
+      payload: { expectedVersion: 1 },
+    });
+    expect(denied.statusCode).toBe(403);
+
+    const admin = await boot(
+      "ADMIN",
+      catalog({
+        listPendingSaleProposals: async () => [pending],
+        confirmSaleProposal: async () => ({
+          replayed: false,
+          commandId: COMMAND,
+          result: {
+            proposal: { ...pending, status: "accepted", confirmedSaleId: SALE },
+            sale: confirmedSale({ saleId: SALE }),
+          },
+        }),
+        rejectSaleProposal: async () => {
+          throw new SaleProposalError("only the current proposal version can change");
+        },
+      }),
+    );
+    const list = await admin.http.inject({
+      method: "GET",
+      url: "/sales/proposals",
+      headers: { cookie: `${SESSION_COOKIE_NAME}=${admin.session}` },
+    });
+    expect(list.statusCode).toBe(200);
+    expect(list.json()).toEqual([
+      expect.objectContaining({
+        proposalId: PROPOSAL,
+        status: "pending_review",
+        currentVersion: 1,
+      }),
+    ]);
+    const confirmed = await admin.http.inject({
+      method: "POST",
+      url: `/sales/proposals/${PROPOSAL}/confirm`,
+      headers: { ...writeHeaders(admin), "idempotency-key": "proposal-confirm" },
+      payload: { expectedVersion: 1 },
+    });
+    expect(confirmed.statusCode).toBe(200);
+    expect(confirmed.json()).toMatchObject({
+      proposal: { status: "accepted", confirmedSaleId: SALE },
+      sale: { vatAmountMinor: "21000", totalAmountMinor: "121000", invoicingState: "not_invoiced" },
+    });
+    const stale = await admin.http.inject({
+      method: "POST",
+      url: `/sales/proposals/${PROPOSAL}/reject`,
+      headers: { ...writeHeaders(admin), "idempotency-key": "proposal-reject" },
+      payload: { expectedVersion: 1 },
+    });
+    expect(stale.statusCode).toBe(422);
+    expect(stale.json()).toEqual({ error: "No se pudo guardar." });
+    expect(JSON.stringify(stale.json())).not.toMatch(/current proposal version/);
+  });
 });
 
 function recordSale(seen: SaleConfirmation[]): CatalogRead["confirmSale"] {
@@ -336,6 +462,39 @@ function saleBody() {
   };
 }
 
+function proposal(overrides: Partial<SaleProposal> = {}): SaleProposal {
+  return {
+    proposalId: PROPOSAL,
+    status: "pending_review",
+    currentVersion: 1,
+    confirmedSaleId: null,
+    createdByUserId: USER,
+    customerPartyId: CUSTOMER,
+    sellerPartyId: SELLER,
+    description: "Mesada",
+    saleDate: "2026-12-09",
+    dueDate: "2026-12-20",
+    expectedCashDate: "2026-12-20",
+    currency: "ARS",
+    netAmountMinor: "100000",
+    ...overrides,
+  };
+}
+
+function proposalBody() {
+  return {
+    proposalId: PROPOSAL,
+    customerPartyId: CUSTOMER,
+    sellerPartyId: SELLER,
+    description: "Mesada",
+    saleDate: "2026-12-09",
+    dueDate: "2026-12-20",
+    expectedCashDate: "2026-12-20",
+    currency: "ARS",
+    netAmountMinor: "100000",
+  };
+}
+
 function collectionBody(saleId = SALE) {
   return {
     collectionId: "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
@@ -371,6 +530,19 @@ function catalog(overrides: Partial<CatalogRead> = {}): CatalogRead {
       throw new Error("not used");
     },
     recordCollection: async () => {
+      throw new Error("not used");
+    },
+    listPendingSaleProposals: async () => [],
+    submitSaleProposal: async () => {
+      throw new Error("not used");
+    },
+    correctSaleProposal: async () => {
+      throw new Error("not used");
+    },
+    confirmSaleProposal: async () => {
+      throw new Error("not used");
+    },
+    rejectSaleProposal: async () => {
       throw new Error("not used");
     },
     close: async () => {},

@@ -2,6 +2,9 @@
  * Confirmed sale and collection. The workspace and the actor come from ActorContext.
  * An active admin confirms a sale. An admin, or a seller on that seller's own
  * sales, records a collection. The seller list is limited to that seller.
+ * A seller or an admin can also submit a sale proposal. That proposal is not a
+ * sale: VAT and the receivable appear only when an admin confirms the current
+ * version. An admin can correct that version or reject it.
  */
 
 import { randomUUID } from "node:crypto";
@@ -12,6 +15,7 @@ import {
   ForbiddenException,
   Get,
   HttpCode,
+  Param,
   HttpException,
   Inject,
   InternalServerErrorException,
@@ -26,6 +30,7 @@ import {
   CommandInputError,
   IdempotencyConflictError,
   SaleError,
+  SaleProposalError,
   type CatalogRead,
 } from "@controlpyme/persistence";
 import type { FastifyRequest } from "fastify";
@@ -36,11 +41,17 @@ import { CATALOG } from "./catalog.controller.js";
 import { CsrfGuard } from "./csrf.guard.js";
 import { CATALOG_FORBIDDEN, RequireRole, RoleGuard } from "./role.guard.js";
 import {
+  confirmedSaleProposalResponseSchema,
   confirmedSalesSchema,
   confirmSaleBodySchema,
   confirmSaleResponseSchema,
   recordCollectionBodySchema,
   recordCollectionResponseSchema,
+  saleProposalResolutionBodySchema,
+  saleProposalResponseSchema,
+  saleProposalsSchema,
+  saleProposalVersionBodySchema,
+  submitSaleProposalBodySchema,
 } from "./sales.schema.js";
 import { SessionGuard } from "./session.guard.js";
 
@@ -53,6 +64,7 @@ const READ_ROLES = [
   "SELLER",
 ] as const satisfies readonly MembershipRole[];
 const COLLECT_ROLES = ["ADMIN", "SELLER"] as const satisfies readonly MembershipRole[];
+const PROPOSE_ROLES = ["ADMIN", "SELLER"] as const satisfies readonly MembershipRole[];
 const UNREADABLE = { error: "No pudimos leer las ventas." };
 const INVALID = { error: "Revisá los datos." };
 const CONFLICT = { error: "Esa clave ya se usó con otros datos." };
@@ -149,6 +161,169 @@ export class SalesController {
     }, recordCollectionResponseSchema);
   }
 
+  @Get("proposals")
+  @UseGuards(...READ_GUARDS)
+  @RequireCapability("session.use")
+  @RequireRole(...READ_ROLES)
+  async proposals(@Actor() actor: ActorContext) {
+    return this.read(
+      () => this.catalog.listPendingSaleProposals(actor.workspaceId, actor.userId),
+      saleProposalsSchema,
+    );
+  }
+
+  @Post("proposals")
+  @HttpCode(200)
+  @UseGuards(...WRITE_GUARDS)
+  @RequireCapability("session.use")
+  @RequireRole(...PROPOSE_ROLES)
+  async submitProposal(@Actor() actor: ActorContext, @Req() request: FastifyRequest) {
+    const body = submitSaleProposalBodySchema.safeParse(request.body);
+    if (!body.success) {
+      throw new BadRequestException(INVALID);
+    }
+    const input = body.data;
+    return this.command(async () => {
+      const saved = await this.catalog.submitSaleProposal({
+        workspaceId: actor.workspaceId,
+        actorId: actor.userId,
+        idempotencyKey: idempotencyKey(request),
+        commandId: randomUUID(),
+        correlationId: randomUUID(),
+        proposalId: input.proposalId,
+        customerPartyId: input.customerPartyId,
+        sellerPartyId: input.sellerPartyId,
+        description: input.description,
+        saleDate: input.saleDate,
+        dueDate: input.dueDate,
+        expectedCashDate: input.expectedCashDate,
+        currency: input.currency,
+        netAmountMinor: input.netAmountMinor,
+      });
+      return { replayed: saved.replayed, commandId: saved.commandId, proposal: saved.result };
+    }, saleProposalResponseSchema);
+  }
+
+  @Post("proposals/:proposalId/corrections")
+  @HttpCode(200)
+  @UseGuards(...WRITE_GUARDS)
+  @RequireCapability("session.use")
+  @RequireRole("ADMIN")
+  async correctProposal(
+    @Actor() actor: ActorContext,
+    @Param("proposalId") proposalId: string,
+    @Req() request: FastifyRequest,
+  ) {
+    return this.versionedProposal(actor, proposalId, request, (input) =>
+      this.catalog.correctSaleProposal(input),
+    );
+  }
+
+  @Post("proposals/:proposalId/confirm")
+  @HttpCode(200)
+  @UseGuards(...WRITE_GUARDS)
+  @RequireCapability("session.use")
+  @RequireRole("ADMIN")
+  async confirmProposal(
+    @Actor() actor: ActorContext,
+    @Param("proposalId") proposalId: string,
+    @Req() request: FastifyRequest,
+  ) {
+    if (!zUuid(proposalId)) {
+      throw new BadRequestException(INVALID);
+    }
+    const body = saleProposalResolutionBodySchema.safeParse(request.body);
+    if (!body.success) {
+      throw new BadRequestException(INVALID);
+    }
+    return this.command(async () => {
+      const saved = await this.catalog.confirmSaleProposal({
+        workspaceId: actor.workspaceId,
+        actorId: actor.userId,
+        idempotencyKey: idempotencyKey(request),
+        commandId: randomUUID(),
+        correlationId: randomUUID(),
+        proposalId,
+        expectedVersion: body.data.expectedVersion,
+      });
+      return {
+        replayed: saved.replayed,
+        commandId: saved.commandId,
+        proposal: saved.result.proposal,
+        sale: saved.result.sale,
+      };
+    }, confirmedSaleProposalResponseSchema);
+  }
+
+  @Post("proposals/:proposalId/reject")
+  @HttpCode(200)
+  @UseGuards(...WRITE_GUARDS)
+  @RequireCapability("session.use")
+  @RequireRole("ADMIN")
+  async rejectProposal(
+    @Actor() actor: ActorContext,
+    @Param("proposalId") proposalId: string,
+    @Req() request: FastifyRequest,
+  ) {
+    if (!zUuid(proposalId)) {
+      throw new BadRequestException(INVALID);
+    }
+    const body = saleProposalResolutionBodySchema.safeParse(request.body);
+    if (!body.success) {
+      throw new BadRequestException(INVALID);
+    }
+    return this.command(async () => {
+      const saved = await this.catalog.rejectSaleProposal({
+        workspaceId: actor.workspaceId,
+        actorId: actor.userId,
+        idempotencyKey: idempotencyKey(request),
+        commandId: randomUUID(),
+        correlationId: randomUUID(),
+        proposalId,
+        expectedVersion: body.data.expectedVersion,
+      });
+      return { replayed: saved.replayed, commandId: saved.commandId, proposal: saved.result };
+    }, saleProposalResponseSchema);
+  }
+
+  private async versionedProposal(
+    actor: ActorContext,
+    proposalId: string,
+    request: FastifyRequest,
+    save: (
+      input: Parameters<CatalogRead["correctSaleProposal"]>[0],
+    ) => ReturnType<CatalogRead["correctSaleProposal"]>,
+  ) {
+    if (!zUuid(proposalId)) {
+      throw new BadRequestException(INVALID);
+    }
+    const body = saleProposalVersionBodySchema.safeParse(request.body);
+    if (!body.success) {
+      throw new BadRequestException(INVALID);
+    }
+    const input = body.data;
+    return this.command(async () => {
+      const saved = await save({
+        workspaceId: actor.workspaceId,
+        actorId: actor.userId,
+        idempotencyKey: idempotencyKey(request),
+        commandId: randomUUID(),
+        correlationId: randomUUID(),
+        proposalId,
+        expectedVersion: input.expectedVersion,
+        customerPartyId: input.customerPartyId,
+        sellerPartyId: input.sellerPartyId,
+        description: input.description,
+        saleDate: input.saleDate,
+        dueDate: input.dueDate,
+        expectedCashDate: input.expectedCashDate,
+        currency: input.currency,
+        netAmountMinor: input.netAmountMinor,
+      });
+      return { replayed: saved.replayed, commandId: saved.commandId, proposal: saved.result };
+    }, saleProposalResponseSchema);
+  }
+
   private async read<T>(load: () => Promise<T>, schema: ZodType<T>): Promise<T> {
     try {
       return schema.parse(await load());
@@ -173,7 +348,11 @@ export class SalesController {
       if (error instanceof IdempotencyConflictError) {
         throw new ConflictException(CONFLICT);
       }
-      if (error instanceof SaleError || error instanceof CollectionError) {
+      if (
+        error instanceof SaleError ||
+        error instanceof SaleProposalError ||
+        error instanceof CollectionError
+      ) {
         throw new UnprocessableEntityException(UNPROCESSABLE);
       }
       if (postgresCode(error) === "23505") {
@@ -200,6 +379,10 @@ function idempotencyKey(request: FastifyRequest): string {
     throw new BadRequestException({ error: "La clave de idempotencia no es válida." });
   }
   return key.trim();
+}
+
+function zUuid(value: string): boolean {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 }
 
 function postgresCode(error: unknown): string | undefined {

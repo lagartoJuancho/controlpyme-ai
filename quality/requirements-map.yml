@@ -158,6 +158,37 @@ requirements:
       Idempotency-Key and is refused to a seller. Independent security review is
       still open.
 
+  - id: D-STATE-002
+    source: CPY-BASE-03
+    criticality: CRITICAL
+    milestone: M1
+    epics: [EP-14-009]
+    vertical_slices: [VS-01]
+    implementation:
+      modules: [persistence, api, web]
+      issue: "EP-14-009"
+    verification:
+      - type: unit-test
+        ref: packages/persistence/src/sale-proposal.test.ts
+      - type: postgresql-integration
+        ref: packages/persistence/src/sale-proposal.integration.test.ts
+      - type: unit-test
+        ref: apps/api/src/sales.controller.test.ts
+      - type: unit-test
+        ref: apps/web/src/sales/SalesBoard.test.tsx
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      D-STATE-002 and D-DOM-004 keep the pre-confirmation record off Sale. A seller
+      or an admin submits a sale proposal (ST-AI-001, pending_review). It stores
+      only the net. An admin correction adds a version and does not overwrite the
+      previous one (D-AI-039). Only the current version can be confirmed (D-AI-040):
+      version 1 becomes accepted (ST-AI-002) and a later version becomes
+      corrected_and_accepted (ST-AI-003). Confirmation creates the official sale,
+      VAT and receivable and does not issue an invoice. Rejection (ST-AI-004) keeps
+      the proposal and creates no sale. This slice is a human CREATE_SALE proposal
+      (D-AI-038, D-ARCH-023): no confidence score and no evidence pipeline. Direct
+      admin confirmSale remains. Independent security review is still open.
+
   - id: R-SAL-002
     source: CPY-BASE-03
     criticality: CRITICAL
@@ -1017,9 +1048,9 @@ requirements:
       system.idempotency_record stores workspace, scope, key, fingerprint, command id and
       result. The same key and payload replays that result. The same key and a different
       payload raises a conflict and does not run the handler. HTTP Idempotency-Key is
-      wired for party and account creates and for confirmed sale and collection.
-      Expense and treasury commands still need that header. Independent security
-      review is still open.
+      wired for party and account creates, confirmed sale and collection, and sale
+      proposal submit, correction, confirmation and rejection. Expense and treasury
+      commands still need that header. Independent security review is still open.
 
   - id: D-ARCH-058
     source: CPY-BASE-13
@@ -1040,10 +1071,10 @@ requirements:
         ref: apps/web/src/sales/SalesBoard.test.tsx
     status: IMPLEMENTED_UNVERIFIED
     notes: >
-      A catalog create, a confirmed sale and a collection send Idempotency-Key. The
-      same key and the same payload replay. The same key and a different payload
-      respond 409. Expense, payment, opening balance, withdrawal and transfer are
-      not on HTTP yet. Independent security review is still open.
+      A catalog create, a confirmed sale, a collection and a sale proposal send
+      Idempotency-Key. The same key and the same payload replay. The same key and
+      a different payload respond 409. Expense, payment, opening balance, withdrawal
+      and transfer are not on HTTP yet. Independent security review is still open.
 
   - id: D-ARCH-065
     source: CPY-BASE-13
