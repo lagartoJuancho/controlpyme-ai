@@ -82,6 +82,19 @@ const confirmedExpenseSchema = z.object({
 
 export const confirmedExpensesSchema = z.array(confirmedExpenseSchema);
 
+const listedExpensePaymentSchema = z.object({
+  paymentId: z.uuid(),
+  paymentDate: z.string(),
+  supplierPartyId: z.uuid(),
+  supplierName: z.string(),
+  financialAccountId: z.uuid(),
+  accountName: z.string(),
+  amountMinor: z.string(),
+  expenseLabel: z.string(),
+});
+
+export const listedExpensePaymentsSchema = z.array(listedExpensePaymentSchema);
+
 export const confirmExpenseResponseSchema = z.object({
   replayed: z.boolean(),
   commandId: z.uuid(),

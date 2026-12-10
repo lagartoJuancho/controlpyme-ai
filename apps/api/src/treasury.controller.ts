@@ -13,6 +13,7 @@ import {
   Controller,
   Get,
   HttpCode,
+  Query,
   HttpException,
   Inject,
   InternalServerErrorException,
@@ -37,6 +38,8 @@ import { CsrfGuard } from "./csrf.guard.js";
 import { RequireRole, RoleGuard } from "./role.guard.js";
 import { SessionGuard } from "./session.guard.js";
 import {
+  cashbookQuerySchema,
+  cashbookSchema,
   openingResponseSchema,
   openingsSchema,
   partnersSchema,
@@ -59,6 +62,12 @@ const READ_ROLES = [
   "ACCOUNTANT",
 ] as const satisfies readonly MembershipRole[];
 const WRITE_ROLES = ["ADMIN", "OPERATOR"] as const satisfies readonly MembershipRole[];
+const CASHBOOK_ROLES = [
+  "ADMIN",
+  "OPERATOR",
+  "OWNER",
+  "ACCOUNTANT",
+] as const satisfies readonly MembershipRole[];
 const UNREADABLE = { error: "No pudimos leer la caja." };
 const INVALID = { error: "Revisá los datos." };
 const CONFLICT = { error: "Esa clave ya se usó con otros datos." };
@@ -69,6 +78,26 @@ const FAILED = { error: "No pudimos guardar la operación." };
 @Controller("treasury")
 export class TreasuryController {
   constructor(@Inject(CATALOG) private readonly catalog: CatalogRead) {}
+
+  @Get("movements")
+  @UseGuards(...READ_GUARDS)
+  @RequireCapability("session.use")
+  @RequireRole(...CASHBOOK_ROLES)
+  async movements(@Actor() actor: ActorContext, @Query() query: Record<string, unknown>) {
+    const parsed = cashbookQuerySchema.safeParse(query);
+    if (!parsed.success) {
+      throw new BadRequestException(INVALID);
+    }
+    return this.read(
+      () =>
+        this.catalog.listCashbook(actor.workspaceId, {
+          accountId: parsed.data.accountId ?? null,
+          from: parsed.data.from ?? null,
+          to: parsed.data.to ?? null,
+        }),
+      cashbookSchema,
+    );
+  }
 
   @Get("partners")
   @UseGuards(...READ_GUARDS)

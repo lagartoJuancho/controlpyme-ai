@@ -45,6 +45,7 @@ import {
   confirmedSalesSchema,
   confirmSaleBodySchema,
   confirmSaleResponseSchema,
+  listedCollectionsSchema,
   recordCollectionBodySchema,
   recordCollectionResponseSchema,
   saleProposalResolutionBodySchema,
@@ -93,6 +94,21 @@ export class SalesController {
       }
       return rows.filter((sale) => sale.sellerPartyId === sellerId);
     }, confirmedSalesSchema);
+  }
+
+  @Get("collections")
+  @UseGuards(...READ_GUARDS)
+  @RequireCapability("session.use")
+  @RequireRole(...READ_ROLES)
+  async collections(@Actor() actor: ActorContext) {
+    const sellerId = actor.role === "SELLER" ? sellerPartyId(actor) : null;
+    if (actor.role === "SELLER" && sellerId === undefined) {
+      throw new ForbiddenException(CATALOG_FORBIDDEN);
+    }
+    return this.read(
+      () => this.catalog.listCollections(actor.workspaceId, sellerId ?? null),
+      listedCollectionsSchema,
+    );
   }
 
   @Post()

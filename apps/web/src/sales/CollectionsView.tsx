@@ -6,7 +6,15 @@ import { CHECK_STATUS_LABEL, CHECK_STATUS_TONE, WITHHOLDING_LABEL } from "../che
 import { Badge, EmptyState, Notice, SectionHeader, Table, Td, Th } from "../components/ui/index.js";
 import { formatDay } from "../dashboard/range.js";
 import { formatArsMinor } from "../money/format-ars.js";
+import { loadCollections, type ListedCollection } from "./load.js";
 import type { ConfirmedSaleRow } from "./types.js";
+
+const INSTRUMENT_LABEL = {
+  cash: "Efectivo",
+  transfer: "Transferencia",
+  check: "Cheque",
+  canje: "Canje",
+} as const;
 
 /**
  * The API has no list of collections yet. This shows what it does expose: how much of each sale
@@ -16,12 +24,15 @@ export function CollectionsView({
   sales,
   customers,
   loadChecks,
+  loadCollections: readCollections = loadCollections,
 }: {
   sales: LoadResult<ConfirmedSaleRow[]> | undefined;
   customers: CatalogParty[];
   loadChecks: () => Promise<LoadResult<ReceivedCheckRow[]>>;
+  loadCollections?: () => Promise<LoadResult<ListedCollection[]>>;
 }) {
   const [checks, setChecks] = useState<LoadResult<ReceivedCheckRow[]> | undefined>();
+  const [collections, setCollections] = useState<LoadResult<ListedCollection[]> | undefined>();
   useEffect(() => {
     let active = true;
     void loadChecks().then((next) => {
@@ -29,10 +40,15 @@ export function CollectionsView({
         setChecks(next);
       }
     });
+    void readCollections().then((next) => {
+      if (active) {
+        setCollections(next);
+      }
+    });
     return () => {
       active = false;
     };
-  }, [loadChecks, sales]);
+  }, [loadChecks, readCollections, sales]);
 
   if (sales === undefined) {
     return <Notice>Cargando cobros…</Notice>;
@@ -81,11 +97,9 @@ export function CollectionsView({
             </tbody>
           </Table>
         )}
-        <p className="hint mt-2">
-          Cancelado incluye retenciones y canje. El detalle de cobros en efectivo, transferencia o
-          canje todavía no está disponible.
-        </p>
+        <p className="hint mt-2">Cancelado incluye retenciones y canje.</p>
       </section>
+      <CollectionTable rows={collections} />
       {checks?.status === "ok" && checks.data.length > 0 ? (
         <section aria-label="Cobros con cheque">
           <SectionHeader title="Cobros con cheque" />
@@ -129,5 +143,51 @@ export function CollectionsView({
         </section>
       ) : null}
     </div>
+  );
+}
+
+function CollectionTable({ rows }: { rows: LoadResult<ListedCollection[]> | undefined }) {
+  if (rows === undefined) {
+    return <Notice>Cargando el detalle de cobros…</Notice>;
+  }
+  if (rows.status !== "ok") {
+    return <Notice>{loadMessage(rows)}</Notice>;
+  }
+  return (
+    <section aria-label="Cobros registrados">
+      <SectionHeader title="Cobros registrados" />
+      {rows.data.length === 0 ? (
+        <EmptyState title="Todavía no hay cobros registrados." />
+      ) : (
+        <Table label="Cobros registrados">
+          <thead>
+            <tr>
+              <Th>Fecha</Th>
+              <Th>Cliente</Th>
+              <Th>Venta</Th>
+              <Th>Medio</Th>
+              <Th>Cuenta</Th>
+              <Th numeric>Recibido</Th>
+              <Th numeric>Retenciones</Th>
+              <Th numeric>Aplicado</Th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.data.map((row) => (
+              <tr key={row.collectionId}>
+                <Td className="whitespace-nowrap">{formatDay(row.collectionDate)}</Td>
+                <Td>{row.customerName}</Td>
+                <Td className="min-w-40">{row.saleLabel}</Td>
+                <Td>{INSTRUMENT_LABEL[row.instrument]}</Td>
+                <Td>{row.accountName ?? "Cheque"}</Td>
+                <Td numeric>{formatArsMinor(row.amountMinor)}</Td>
+                <Td numeric>{formatArsMinor(row.withholdingAmountMinor)}</Td>
+                <Td numeric>{formatArsMinor(row.appliedAmountMinor)}</Td>
+              </tr>
+            ))}
+          </tbody>
+        </Table>
+      )}
+    </section>
   );
 }

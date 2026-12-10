@@ -189,6 +189,7 @@ export const workspaceInvitation = accessSchema
       invitedByUserId: uuid("invited_by_user_id").references(() => user.id, {
         onDelete: "set null",
       }),
+      linkedSellerPartyId: uuid("linked_seller_party_id"),
       createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
         .notNull()
         .defaultNow(),

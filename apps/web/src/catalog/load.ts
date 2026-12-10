@@ -71,6 +71,14 @@ export function createParty(
   return postCommand("/catalog/parties", csrfToken, idempotencyKey, body);
 }
 
+export function createPartner(
+  csrfToken: string,
+  input: { partyId: string; idempotencyKey: string; displayName: string; taxId?: string },
+): Promise<CreateOutcome> {
+  const { idempotencyKey, ...body } = input;
+  return postCommand("/catalog/partners", csrfToken, idempotencyKey, body);
+}
+
 export function createAccount(
   csrfToken: string,
   input: {

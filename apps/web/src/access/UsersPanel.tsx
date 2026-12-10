@@ -35,6 +35,10 @@ export function UsersPanel() {
   const [email, setEmail] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [role, setRole] = useState<InviteRole>("SELLER");
+  const [sellerPartyId, setSellerPartyId] = useState("");
+  const [sellers, setSellers] = useState<
+    { partyId: string; displayName: string; userId: string | null }[]
+  >([]);
   const [message, setMessage] = useState("");
 
   async function reload() {
@@ -84,12 +88,36 @@ export function UsersPanel() {
       email,
       role,
       ...(displayName.trim() === "" ? {} : { displayName: displayName.trim() }),
+      ...(role === "SELLER" && sellerPartyId !== "" ? { sellerPartyId } : {}),
     });
     setOpen(false);
     setEmail("");
     setDisplayName("");
     setRole("SELLER");
+    setSellerPartyId("");
   }
+
+  useEffect(() => {
+    if (!open || role !== "SELLER") {
+      return;
+    }
+    let active = true;
+    void fetch("/catalog/sellers", { credentials: "same-origin" })
+      .then(async (response) => (response.ok ? ((await response.json()) as typeof sellers) : []))
+      .then((rows) => {
+        if (active) {
+          setSellers(rows.filter((row) => row.userId === null));
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setSellers([]);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [open, role]);
 
   return (
     <div className="grid gap-6">
@@ -207,6 +235,23 @@ export function UsersPanel() {
               <option value="SELLER">Vendedor</option>
             </Select>
           </label>
+          {role === "SELLER" ? (
+            <label className="grid gap-1 text-sm">
+              Vendedor existente
+              <Select
+                aria-label="Vendedor existente"
+                value={sellerPartyId}
+                onChange={(event) => setSellerPartyId(event.target.value)}
+              >
+                <option value="">Crear uno nuevo</option>
+                {sellers.map((seller) => (
+                  <option key={seller.partyId} value={seller.partyId}>
+                    {seller.displayName}
+                  </option>
+                ))}
+              </Select>
+            </label>
+          ) : null}
           <Button type="submit">Enviar invitación</Button>
         </form>
       </Drawer>

@@ -395,7 +395,8 @@ function ReviewItem({
                 <option value="sale">Venta</option>
                 <option value="expense">Gasto</option>
                 <option value="collection">Cobro</option>
-                <option value="payment">Pago</option>
+                <option value="payment">Pago de gasto</option>
+                <option value="commission_payment">Pago de comisión</option>
               </select>
             </label>
             <SubjectPicker

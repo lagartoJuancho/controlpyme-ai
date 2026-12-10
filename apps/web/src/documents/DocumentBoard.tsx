@@ -217,7 +217,8 @@ function UploadForm({
             <option value="sale">Venta</option>
             {seller ? null : <option value="expense">Gasto</option>}
             <option value="collection">Cobro</option>
-            {seller ? null : <option value="payment">Pago</option>}
+            {seller ? null : <option value="payment">Pago de gasto</option>}
+            {seller ? null : <option value="commission_payment">Pago de comisión</option>}
           </select>
         </label>
         {subjectType !== "" ? (

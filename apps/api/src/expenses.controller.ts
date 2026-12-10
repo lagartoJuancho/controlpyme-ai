@@ -38,6 +38,7 @@ import { RequireRole, RoleGuard } from "./role.guard.js";
 import {
   confirmedExpensesSchema,
   confirmExpenseBodySchema,
+  listedExpensePaymentsSchema,
   confirmExpenseResponseSchema,
   recordPaymentBodySchema,
   recordPaymentResponseSchema,
@@ -51,6 +52,12 @@ const READ_ROLES = [
   "OPERATOR",
   "OWNER",
   "SELLER",
+  "ACCOUNTANT",
+] as const satisfies readonly MembershipRole[];
+const PAYMENT_READ_ROLES = [
+  "ADMIN",
+  "OPERATOR",
+  "OWNER",
   "ACCOUNTANT",
 ] as const satisfies readonly MembershipRole[];
 const WRITE_ROLES = ["ADMIN", "OPERATOR"] as const satisfies readonly MembershipRole[];
@@ -73,6 +80,17 @@ export class ExpensesController {
     return this.read(
       () => this.catalog.listConfirmedExpenses(actor.workspaceId, actor.userId),
       confirmedExpensesSchema,
+    );
+  }
+
+  @Get("payments")
+  @UseGuards(...READ_GUARDS)
+  @RequireCapability("session.use")
+  @RequireRole(...PAYMENT_READ_ROLES)
+  async payments(@Actor() actor: ActorContext) {
+    return this.read(
+      () => this.catalog.listExpensePayments(actor.workspaceId),
+      listedExpensePaymentsSchema,
     );
   }
 

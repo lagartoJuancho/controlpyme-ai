@@ -8,7 +8,7 @@ import {
 
 const mediaType = z.enum(["application/pdf", "image/jpeg", "image/png", "image/webp"]);
 const classification = z.enum(["invoice", "transfer_receipt", "ticket"]);
-const subjectType = z.enum(["sale", "expense", "collection", "payment"]);
+const subjectType = z.enum(["sale", "expense", "collection", "payment", "commission_payment"]);
 
 export const uploadFieldsSchema = z
   .object({

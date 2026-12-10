@@ -20,8 +20,10 @@ import { parseArsToMinor } from "../money/parse-ars.js";
 import {
   loadCommissionAccounts,
   loadCommissionSession,
+  loadCommissionPayments,
   loadSaleCommissions,
   loadSellerRates,
+  type ListedCommissionPayment,
   recordCommissionPayment,
   setSellerRate,
 } from "./load.js";
@@ -290,10 +292,56 @@ function PaidCommissions({ rows }: { rows: readonly SaleCommission[] }) {
           ))}
         </tbody>
       </Table>
-      <p className="hint">
-        Resumen por comisión. El detalle de cada pago (fecha y cuenta) todavía no está disponible.
-      </p>
+      <CommissionPaymentTable />
     </section>
+  );
+}
+
+function CommissionPaymentTable() {
+  const [rows, setRows] = useState<LoadResult<ListedCommissionPayment[]> | undefined>();
+  useEffect(() => {
+    let active = true;
+    void loadCommissionPayments().then((next) => {
+      if (active) {
+        setRows(next);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+  if (rows === undefined) {
+    return <Notice>Cargando pagos de comisión…</Notice>;
+  }
+  if (rows.status !== "ok") {
+    return <Notice>{loadMessage(rows)}</Notice>;
+  }
+  if (rows.data.length === 0) {
+    return <EmptyState title="Todavía no hay pagos de comisión registrados." />;
+  }
+  return (
+    <Table label="Pagos de comisión">
+      <thead>
+        <tr>
+          <Th>Fecha</Th>
+          <Th>Vendedor</Th>
+          <Th>Venta</Th>
+          <Th>Cuenta</Th>
+          <Th numeric>Monto</Th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.data.map((row) => (
+          <tr key={row.paymentId}>
+            <Td className="whitespace-nowrap">{formatDay(row.paymentDate)}</Td>
+            <Td>{row.sellerName}</Td>
+            <Td className="min-w-40">{row.saleLabel}</Td>
+            <Td>{row.accountName}</Td>
+            <Td numeric>{formatArsMinor(row.amountMinor)}</Td>
+          </tr>
+        ))}
+      </tbody>
+    </Table>
   );
 }
 

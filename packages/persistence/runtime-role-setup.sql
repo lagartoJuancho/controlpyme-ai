@@ -150,7 +150,7 @@ $$;
 
 GRANT EXECUTE ON FUNCTION
   access.accept_workspace_invitation(uuid, text, text, text, text),
-  access.create_workspace_invitation(uuid, uuid, text, text, text, text, uuid),
+  access.create_workspace_invitation(uuid, uuid, text, text, text, text, uuid, uuid),
   access.list_workspace_invitations(uuid),
   access.list_workspace_members(uuid),
   access.revoke_workspace_invitation(uuid, uuid),

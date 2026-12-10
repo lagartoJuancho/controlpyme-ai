@@ -14,6 +14,7 @@
  * This module does not read POSTGRES_PASSWORD, DATABASE_URL, or WORKOS_API_KEY.
  * createHarnessPreTenantAccess is test-only and uses the harness connection.
  */
+import { randomUUID } from "node:crypto";
 import pg from "pg";
 import { resolveHarnessConnectionString } from "./connection.js";
 import {
@@ -89,6 +90,7 @@ export interface PreTenantAccess {
     role: InvitationRole;
     workosInvitationId: string;
     invitedByUserId: string | null;
+    linkedSellerPartyId?: string | null;
   }): ReturnType<SqlWorkspaceAccess["createWorkspaceInvitation"]>;
   revokeWorkspaceInvitation(
     workspaceId: string,
@@ -459,6 +461,7 @@ export class InMemoryPreTenantAccess implements PreTenantHandle {
   private readonly sessionsByHash = new Map<string, string>();
   private readonly invitations: StoredInvitation[] = [];
   private readonly sellerLinks = new Set<string>();
+  private readonly sellerByUser = new Map<string, string>();
   private closed = false;
 
   listSessions(): PreTenantSession[] {
@@ -553,6 +556,11 @@ export class InMemoryPreTenantAccess implements PreTenantHandle {
     this.sessionsByHash.clear();
     this.invitations.length = 0;
     this.sellerLinks.clear();
+    this.sellerByUser.clear();
+  }
+
+  sellerPartyFor(workspaceId: string, userId: string): string | null {
+    return this.sellerByUser.get(`${workspaceId}\0${userId}`) ?? null;
   }
 
   linkSeller(workspaceId: string, userId: string): void {
@@ -574,6 +582,7 @@ export class InMemoryPreTenantAccess implements PreTenantHandle {
     role: InvitationRole;
     workosInvitationId: string;
     invitedByUserId: string | null;
+    linkedSellerPartyId?: string | null;
   }) {
     return createStoredInvitation(this.invitations, { ...input, now: new Date() });
   }
@@ -612,6 +621,15 @@ export class InMemoryPreTenantAccess implements PreTenantHandle {
     });
     for (const membership of memberships) {
       this.memberships.set(membershipKey(membership.workspaceId, membership.userId), membership);
+    }
+    if (accepted?.role === "SELLER" && accepted.status === "ACTIVE" && workspace !== undefined) {
+      const invitation = this.invitations.find(
+        (item) =>
+          item.workspaceId === workspace.id && item.email === input.email.trim().toLowerCase(),
+      );
+      const sellerPartyId = invitation?.linkedSellerPartyId ?? randomUUID();
+      this.linkSeller(workspace.id, accepted.userId);
+      this.sellerByUser.set(`${workspace.id}\0${accepted.userId}`, sellerPartyId);
     }
     return accepted;
   }

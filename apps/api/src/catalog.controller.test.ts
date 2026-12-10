@@ -357,6 +357,10 @@ function sampleCatalog(): CatalogRead {
     recordCollection: async () => {
       throw new Error("not used");
     },
+    listCollections: async () => [],
+    listExpensePayments: async () => [],
+    listCommissionPayments: async () => [],
+    listCashbook: async () => [],
     listReceivedChecks: async () => [],
     depositReceivedCheck: async () => {
       throw new Error("not used");

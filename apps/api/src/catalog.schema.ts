@@ -75,6 +75,14 @@ const recordedPartySchema = z.object({
   sellerUserId: z.uuid().nullable(),
 });
 
+export const registerPartnerBodySchema = z
+  .object({
+    partyId: z.uuid(),
+    displayName: z.string().trim().min(1).max(160),
+    taxId: z.string().trim().min(1).max(200).optional(),
+  })
+  .strict();
+
 export const registerPartyResponseSchema = z.object({
   replayed: z.boolean(),
   commandId: z.uuid(),

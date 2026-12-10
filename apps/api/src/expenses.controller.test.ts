@@ -38,6 +38,16 @@ let app: NestFastifyApplication | undefined;
 let observability: ObservabilityRuntime | undefined;
 
 describe("expense HTTP", () => {
+  it("does not list every expense payment to a seller", async () => {
+    const seller = await boot("SELLER", catalog());
+    const response = await seller.http.inject({
+      method: "GET",
+      url: "/expenses/payments",
+      headers: { cookie: `${SESSION_COOKIE_NAME}=${seller.session}` },
+    });
+    expect(response.statusCode).toBe(403);
+  });
+
   afterEach(async () => {
     if (app !== undefined) {
       await app.close();
@@ -375,6 +385,10 @@ function catalog(overrides: Partial<CatalogRead> = {}): CatalogRead {
     recordCollection: async () => {
       throw new Error("not used");
     },
+    listCollections: async () => [],
+    listExpensePayments: async () => [],
+    listCommissionPayments: async () => [],
+    listCashbook: async () => [],
     listReceivedChecks: async () => [],
     depositReceivedCheck: async () => {
       throw new Error("not used");
