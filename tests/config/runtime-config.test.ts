@@ -274,9 +274,10 @@ describe("runtime config", () => {
       )(createSecretReference("production/missing")),
     ).rejects.toThrow(/^mounted secret file cannot be read$/);
     await expect(
-      createMountedSecretResolver({ APP_ENV: "local", POSTGRES_PASSWORD: secret }, unread)(
-        createSecretReference("production/postgres-password"),
-      ),
+      createMountedSecretResolver(
+        { APP_ENV: "local", POSTGRES_PASSWORD: secret },
+        unread,
+      )(createSecretReference("production/postgres-password")),
     ).rejects.toThrow(/refused outside staging and production/);
     await expect(resolver(createSecretReference("production/absent"))).rejects.toThrow(
       /mounted secret is unset/,
