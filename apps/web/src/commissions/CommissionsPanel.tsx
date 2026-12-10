@@ -1,11 +1,22 @@
 import { useEffect, useState } from "react";
-import { Button, Drawer, Tabs } from "../components/ui/index.js";
+import {
+  Button,
+  Drawer,
+  EmptyState,
+  Notice,
+  PageHeader,
+  SectionHeader,
+  Table,
+  Tabs,
+  Td,
+  Th,
+} from "../components/ui/index.js";
+import { useToast } from "../components/ui/toast.js";
 import { loadMessage } from "../catalog/messages.js";
 import type { CatalogAccount, LoadResult } from "../catalog/types.js";
-import { argentinaToday } from "../dashboard/range.js";
+import { argentinaToday, formatDay } from "../dashboard/range.js";
 import { formatArsMinor } from "../money/format-ars.js";
 import { parseArsToMinor } from "../money/parse-ars.js";
-import "../catalog/catalog.css";
 import {
   loadCommissionAccounts,
   loadCommissionSession,
@@ -24,6 +35,7 @@ import type {
 } from "./types.js";
 
 const PERCENT = /^(?:100(?:\.0{1,2})?|\d{1,2}(?:\.\d{1,2})?)$/;
+const PERCENT_HELP = "Revisá el porcentaje. Va de 0 a 100, con hasta dos decimales.";
 
 interface CommissionsPanelProps {
   loadRates?: () => Promise<LoadResult<SellerRate[]>>;
@@ -51,6 +63,7 @@ export function CommissionsPanel({
   const [version, setVersion] = useState(0);
   const [tab, setTab] = useState<"devengadas" | "pagos">("devengadas");
   const [payOpen, setPayOpen] = useState(false);
+  const toast = useToast();
 
   useEffect(() => {
     let active = true;
@@ -86,14 +99,21 @@ export function CommissionsPanel({
     commissions?.status === "ok"
       ? commissions.data.filter((row) => row.pendingAmountMinor !== "0")
       : [];
+  const reload = () => setVersion((value) => value + 1);
+  const payButton =
+    mode === "operations" && canWrite && pending.length > 0 ? (
+      <Button onClick={() => setPayOpen(true)}>Registrar pago</Button>
+    ) : undefined;
 
   return (
-    <div className="catalog-page">
-      <h1>Comisiones</h1>
-      <p className="catalog-lead">
-        Comisiones de vendedores sobre el neto de la venta confirmada, sin IVA. El porcentaje queda
-        guardado en la venta.
-      </p>
+    <div className="grid gap-4">
+      {mode === "rates" ? null : (
+        <PageHeader
+          title="Comisiones"
+          description="Comisiones de vendedores sobre el neto de la venta confirmada, sin IVA. El porcentaje queda guardado en la venta."
+          {...(payButton === undefined ? {} : { actions: payButton })}
+        />
+      )}
       {mode === "operations" ? (
         <Tabs
           label="Comisiones"
@@ -106,99 +126,120 @@ export function CommissionsPanel({
         />
       ) : null}
       {rates === undefined || commissions === undefined ? (
-        <p className="catalog-message">Cargando comisiones…</p>
+        <Notice>Cargando comisiones…</Notice>
       ) : null}
-      {rates !== undefined && rates.status !== "ok" ? (
-        <p className="catalog-message">{loadMessage(rates)}</p>
-      ) : null}
-      {commissions !== undefined && commissions.status !== "ok" ? (
-        <p className="catalog-message">{loadMessage(commissions)}</p>
+      {rates !== undefined && rates.status !== "ok" ? <Notice>{loadMessage(rates)}</Notice> : null}
+      {mode !== "rates" && commissions !== undefined && commissions.status !== "ok" ? (
+        <Notice>{loadMessage(commissions)}</Notice>
       ) : null}
       {mode === "operations" && write.status === "ready" && write.role === "ADMIN" ? (
-        <p className="catalog-note">
+        <p className="hint">
           El porcentaje de cada vendedor se configura en{" "}
-          <a href="/configuracion?seccion=vendedores">Configuración</a>.
+          <a className="font-semibold text-[#5B44DA]" href="/configuracion?seccion=vendedores">
+            Configuración
+          </a>
+          .
         </p>
       ) : null}
       {mode !== "operations" && rates?.status === "ok" ? (
-        <section className="catalog-section" aria-label="Porcentajes">
-          <h2>Porcentaje por vendedor</h2>
-          <table className="catalog-table">
+        <section aria-label="Porcentajes">
+          <SectionHeader title="Porcentaje por vendedor" />
+          <Table label="Porcentaje por vendedor">
             <thead>
               <tr>
-                <th>Vendedor</th>
-                <th>Porcentaje</th>
+                <Th>Vendedor</Th>
+                <Th>Porcentaje</Th>
+                {mode === "rates" && canWrite ? <Th>Acción</Th> : null}
               </tr>
             </thead>
             <tbody>
-              {rates.data.map((rate) => (
-                <tr key={rate.sellerPartyId}>
-                  <td>{rate.displayName}</td>
-                  <td>{rate.commissionPercent}%</td>
-                </tr>
-              ))}
+              {rates.data.map((rate) =>
+                mode === "rates" && canWrite && write.status === "ready" ? (
+                  <EditableRate
+                    key={rate.sellerPartyId}
+                    rate={rate}
+                    csrfToken={write.csrfToken}
+                    save={saveRate}
+                    onSaved={(message) => {
+                      toast(message);
+                      reload();
+                    }}
+                  />
+                ) : (
+                  <tr key={rate.sellerPartyId}>
+                    <Td>{rate.displayName}</Td>
+                    <Td>{rate.commissionPercent}%</Td>
+                  </tr>
+                ),
+              )}
             </tbody>
-          </table>
-          {canWrite && write.status === "ready" ? (
-            <RateForm
-              rates={rates.data}
-              csrfToken={write.csrfToken}
-              save={saveRate}
-              onSaved={() => setVersion((value) => value + 1)}
-            />
+          </Table>
+          {mode === "rates" ? (
+            <p className="hint mt-2">
+              El cambio vale para las ventas que se confirmen desde ahora. Las ya confirmadas no
+              cambian.
+            </p>
+          ) : null}
+          {mode === "all" && canWrite && write.status === "ready" ? (
+            <div className="mt-3">
+              <RateForm
+                rates={rates.data}
+                csrfToken={write.csrfToken}
+                save={saveRate}
+                onSaved={reload}
+              />
+            </div>
           ) : null}
         </section>
       ) : null}
       {mode !== "rates" && commissions?.status === "ok" ? (
-        <section className="catalog-section" aria-label="Devengadas">
-          <h2>Devengadas</h2>
-          {mode === "operations" && tab === "pagos" ? (
-            <p className="catalog-note">Los pagos salen de un banco o del efectivo.</p>
-          ) : commissions.data.length === 0 ? (
-            <p className="catalog-note">No hay comisiones devengadas.</p>
-          ) : (
-            <table className="catalog-table">
-              <thead>
-                <tr>
-                  <th>Venta</th>
-                  <th>Vendedor</th>
-                  <th className="catalog-amount">Neto</th>
-                  <th>%</th>
-                  <th className="catalog-amount">Devengada</th>
-                  <th className="catalog-amount">Pagada</th>
-                  <th className="catalog-amount">Pendiente</th>
-                </tr>
-              </thead>
-              <tbody>
-                {commissions.data.map((row) => (
-                  <tr key={row.saleCommissionId}>
-                    <td>
-                      {row.saleDate} · {row.description}
-                    </td>
-                    <td>{row.sellerName}</td>
-                    <td className="catalog-amount">{formatArsMinor(row.netAmountMinor)}</td>
-                    <td>{row.commissionPercent}%</td>
-                    <td className="catalog-amount">{formatArsMinor(row.accruedAmountMinor)}</td>
-                    <td className="catalog-amount">{formatArsMinor(row.paidAmountMinor)}</td>
-                    <td className="catalog-amount">{formatArsMinor(row.pendingAmountMinor)}</td>
+        mode === "operations" && tab === "pagos" ? (
+          <PaidCommissions rows={commissions.data} />
+        ) : (
+          <section aria-label="Devengadas" className="grid gap-4">
+            {commissions.data.length === 0 ? (
+              <EmptyState title="No hay comisiones devengadas." />
+            ) : (
+              <Table label="Devengadas">
+                <thead>
+                  <tr>
+                    <Th>Fecha</Th>
+                    <Th>Venta</Th>
+                    <Th>Vendedor</Th>
+                    <Th numeric>Neto</Th>
+                    <Th numeric>%</Th>
+                    <Th numeric>Devengada</Th>
+                    <Th numeric>Pagada</Th>
+                    <Th numeric>Pendiente</Th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-          {mode === "operations" && canWrite && write.status === "ready" ? (
-            <Button onClick={() => setPayOpen(true)}>Registrar pago</Button>
-          ) : null}
-          {mode !== "operations" && canWrite && write.status === "ready" && pending.length > 0 ? (
-            <PaymentForm
-              commissions={pending}
-              accounts={payableAccounts}
-              csrfToken={write.csrfToken}
-              save={savePayment}
-              onSaved={() => setVersion((value) => value + 1)}
-            />
-          ) : null}
-        </section>
+                </thead>
+                <tbody>
+                  {commissions.data.map((row) => (
+                    <tr key={row.saleCommissionId}>
+                      <Td className="whitespace-nowrap">{formatDay(row.saleDate)}</Td>
+                      <Td className="min-w-40">{row.description}</Td>
+                      <Td>{row.sellerName}</Td>
+                      <Td numeric>{formatArsMinor(row.netAmountMinor)}</Td>
+                      <Td numeric>{row.commissionPercent}%</Td>
+                      <Td numeric>{formatArsMinor(row.accruedAmountMinor)}</Td>
+                      <Td numeric>{formatArsMinor(row.paidAmountMinor)}</Td>
+                      <Td numeric>{formatArsMinor(row.pendingAmountMinor)}</Td>
+                    </tr>
+                  ))}
+                </tbody>
+              </Table>
+            )}
+            {mode === "all" && canWrite && write.status === "ready" && pending.length > 0 ? (
+              <PaymentForm
+                commissions={pending}
+                accounts={payableAccounts}
+                csrfToken={write.csrfToken}
+                save={savePayment}
+                onSaved={reload}
+              />
+            ) : null}
+          </section>
+        )
       ) : null}
       <Drawer open={payOpen} title="Registrar pago" onClose={() => setPayOpen(false)}>
         {canWrite && write.status === "ready" && pending.length > 0 ? (
@@ -207,11 +248,158 @@ export function CommissionsPanel({
             accounts={payableAccounts}
             csrfToken={write.csrfToken}
             save={savePayment}
-            onSaved={() => setVersion((value) => value + 1)}
+            onSaved={(message) => {
+              setPayOpen(false);
+              toast(message);
+              reload();
+            }}
           />
         ) : null}
       </Drawer>
     </div>
+  );
+}
+
+/** The API does not list commission payments yet, so this shows what is paid on each one. */
+function PaidCommissions({ rows }: { rows: readonly SaleCommission[] }) {
+  const paid = rows.filter((row) => row.paidAmountMinor !== "0");
+  if (paid.length === 0) {
+    return <EmptyState title="Todavía no hay comisiones pagadas." />;
+  }
+  return (
+    <section aria-label="Pagos" className="grid gap-2">
+      <Table label="Pagado por comisión">
+        <thead>
+          <tr>
+            <Th>Fecha de venta</Th>
+            <Th>Venta</Th>
+            <Th>Vendedor</Th>
+            <Th numeric>Pagada</Th>
+            <Th numeric>Pendiente</Th>
+          </tr>
+        </thead>
+        <tbody>
+          {paid.map((row) => (
+            <tr key={row.saleCommissionId}>
+              <Td className="whitespace-nowrap">{formatDay(row.saleDate)}</Td>
+              <Td className="min-w-40">{row.description}</Td>
+              <Td>{row.sellerName}</Td>
+              <Td numeric>{formatArsMinor(row.paidAmountMinor)}</Td>
+              <Td numeric>{formatArsMinor(row.pendingAmountMinor)}</Td>
+            </tr>
+          ))}
+        </tbody>
+      </Table>
+      <p className="hint">
+        Resumen por comisión. El detalle de cada pago (fecha y cuenta) todavía no está disponible.
+      </p>
+    </section>
+  );
+}
+
+function EditableRate({
+  rate,
+  csrfToken,
+  save,
+  onSaved,
+}: {
+  rate: SellerRate;
+  csrfToken: string;
+  save: (csrfToken: string, input: RateInput) => Promise<CommissionOutcome>;
+  onSaved: (message: string) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [percent, setPercent] = useState(rate.commissionPercent);
+  const [command, setCommand] = useState(() => crypto.randomUUID());
+  const [message, setMessage] = useState<string | undefined>();
+  const [pending, setPending] = useState(false);
+
+  function submit() {
+    const commissionPercent = percent.trim();
+    if (pending) {
+      return;
+    }
+    if (!PERCENT.test(commissionPercent)) {
+      setMessage(PERCENT_HELP);
+      return;
+    }
+    setPending(true);
+    setMessage(undefined);
+    void save(csrfToken, {
+      sellerPartyId: rate.sellerPartyId,
+      commissionPercent,
+      idempotencyKey: command,
+    }).then((outcome) => {
+      setPending(false);
+      if (outcome === "ok") {
+        setEditing(false);
+        onSaved("Porcentaje guardado. Las ventas ya confirmadas no cambian.");
+        return;
+      }
+      setMessage(outcomeMessage(outcome));
+    });
+  }
+
+  return (
+    <tr>
+      <Td>{rate.displayName}</Td>
+      <Td>
+        {editing ? (
+          <>
+            <input
+              aria-label={`Porcentaje de ${rate.displayName}`}
+              inputMode="decimal"
+              className="w-24 rounded-lg border border-[#D6D0C8] px-2 py-1"
+              value={percent}
+              onChange={(event) => {
+                setPercent(event.target.value);
+                setCommand(crypto.randomUUID());
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  submit();
+                }
+              }}
+            />
+            {message === undefined ? null : (
+              <p className="mt-1 text-xs text-[#C81E45]">{message}</p>
+            )}
+          </>
+        ) : (
+          `${rate.commissionPercent}%`
+        )}
+      </Td>
+      <Td>
+        {editing ? (
+          <div className="flex gap-2">
+            <Button disabled={pending} onClick={submit}>
+              Guardar
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setEditing(false);
+                setPercent(rate.commissionPercent);
+                setMessage(undefined);
+              }}
+            >
+              Cancelar
+            </Button>
+          </div>
+        ) : (
+          <Button
+            variant="ghost"
+            aria-label={`Editar porcentaje de ${rate.displayName}`}
+            onClick={() => {
+              setPercent(rate.commissionPercent);
+              setEditing(true);
+            }}
+          >
+            Editar
+          </Button>
+        )}
+      </Td>
+    </tr>
   );
 }
 
@@ -239,12 +427,12 @@ function RateForm({
   }
   return (
     <form
-      className="catalog-form"
+      className="form max-w-md"
       onSubmit={(event) => {
         event.preventDefault();
         const commissionPercent = percent.trim();
         if (pending || sellerPartyId === "" || !PERCENT.test(commissionPercent)) {
-          setMessage("Revisá el porcentaje. Va de 0 a 100, con hasta dos decimales.");
+          setMessage(PERCENT_HELP);
           return;
         }
         setPending(true);
@@ -289,11 +477,11 @@ function RateForm({
             onChange={(event) => setPercent(event.target.value)}
           />
         </label>
-        <button type="submit" disabled={pending}>
+        <Button type="submit" disabled={pending}>
           Guardar porcentaje
-        </button>
+        </Button>
+        {message === undefined ? null : <p className="form-message">{message}</p>}
       </fieldset>
-      {message === undefined ? null : <p className="catalog-message">{message}</p>}
     </form>
   );
 }
@@ -309,7 +497,7 @@ function PaymentForm({
   accounts: readonly CatalogAccount[];
   csrfToken: string;
   save: (csrfToken: string, input: PaymentInput) => Promise<CommissionOutcome>;
-  onSaved: () => void;
+  onSaved: (message: string) => void;
 }) {
   const [saleCommissionId, setSaleCommissionId] = useState(commissions[0]?.saleCommissionId ?? "");
   const [financialAccountId, setFinancialAccountId] = useState(accounts[0]?.accountId ?? "");
@@ -326,7 +514,7 @@ function PaymentForm({
   }
   return (
     <form
-      className="catalog-form"
+      className="form"
       onSubmit={(event) => {
         event.preventDefault();
         const amountMinor = parseArsToMinor(amount);
@@ -354,8 +542,9 @@ function PaymentForm({
           setPending(false);
           if (outcome === "ok") {
             setAmount("");
-            setMessage("Pago registrado. Sale de la caja y no genera crédito fiscal de IVA.");
-            onSaved();
+            const success = "Pago registrado. Sale de la caja y no genera crédito fiscal de IVA.";
+            setMessage(success);
+            onSaved(success);
             return;
           }
           setMessage(outcomeMessage(outcome));
@@ -413,11 +602,13 @@ function PaymentForm({
             onChange={(event) => setPaymentDate(event.target.value)}
           />
         </label>
-        <button type="submit" disabled={pending || accounts.length === 0}>
-          Registrar pago
-        </button>
+        <div className="form-footer">
+          <Button type="submit" disabled={pending || accounts.length === 0}>
+            Registrar pago
+          </Button>
+          {message === undefined ? null : <p className="form-message">{message}</p>}
+        </div>
       </fieldset>
-      {message === undefined ? null : <p className="catalog-message">{message}</p>}
     </form>
   );
 }

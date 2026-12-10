@@ -1,6 +1,17 @@
 import { useEffect, useState } from "react";
+import {
+  Button,
+  Card,
+  Drawer,
+  EmptyState,
+  Notice,
+  SectionHeader,
+  Table,
+  Td,
+  Th,
+} from "../components/ui/index.js";
+import { useToast } from "../components/ui/toast.js";
 import { formatArsMinor } from "../money/format-ars.js";
-import "./catalog.css";
 import { TreasuryPanel } from "../treasury/TreasuryPanel.js";
 import { AccountCreateForm } from "./CreateForms.js";
 import { createAccount, loadCashPosition, loadWriteSession, type WriteSession } from "./load.js";
@@ -18,6 +29,7 @@ interface CashPositionProps {
   session?: () => Promise<WriteSession>;
   createAccount?: typeof createAccount;
   showCreate?: boolean;
+  createInDrawer?: boolean;
   showMovements?: boolean;
   heading?: string;
   lead?: string;
@@ -28,6 +40,7 @@ export function CashPosition({
   session = loadWriteSession,
   createAccount: saveAccount = createAccount,
   showCreate = true,
+  createInDrawer = false,
   showMovements = true,
   heading = "Caja",
   lead = "Dinero en las cuentas de la empresa.",
@@ -35,6 +48,8 @@ export function CashPosition({
   const [view, setView] = useState<CashView | undefined>();
   const [write, setWrite] = useState<WriteSession>({ status: "hidden" });
   const [version, setVersion] = useState(0);
+  const [creating, setCreating] = useState(false);
+  const toast = useToast();
 
   useEffect(() => {
     let active = true;
@@ -60,41 +75,65 @@ export function CashPosition({
     };
   }, [session]);
 
+  const reload = () => setVersion((current) => current + 1);
+  const form = (onSaved: (message: string) => void) =>
+    showCreate && write.status === "ready" ? (
+      <AccountCreateForm
+        submit={(input) => saveAccount(write.csrfToken, input)}
+        onSaved={onSaved}
+      />
+    ) : null;
+
   return (
-    <div className="catalog-page">
-      <h1>{heading}</h1>
-      <p className="catalog-lead">{lead}</p>
-      {view === undefined ? <p className="catalog-message">Cargando caja…</p> : null}
-      {view !== undefined ? <CashTotal cash={view.cash} /> : null}
-      {showCreate && write.status === "ready" ? (
-        <AccountCreateForm
-          submit={(input) => saveAccount(write.csrfToken, input)}
-          onSaved={() => setVersion((current) => current + 1)}
+    <div className="grid gap-4">
+      <div>
+        <SectionHeader
+          title={heading}
+          {...(createInDrawer && showCreate && write.status === "ready"
+            ? { actions: <Button onClick={() => setCreating(true)}>+ Nueva cuenta</Button> }
+            : {})}
         />
-      ) : null}
+        <p className="hint -mt-2">{lead}</p>
+      </div>
+      {view === undefined ? <Notice>Cargando caja…</Notice> : null}
+      {view !== undefined ? <CashTotal cash={view.cash} /> : null}
+      {createInDrawer ? null : form(reload)}
       {view !== undefined ? (
-        <section className="catalog-section" aria-label="Cuentas">
-          <h2>Cuentas</h2>
+        <section aria-label="Cuentas">
           <AccountTable accounts={view.accounts} balances={view.balances} />
         </section>
       ) : null}
       {showMovements ? <TreasuryPanel /> : null}
-      <p className="catalog-note">
+      <p className="hint">
         Los saldos salen de los movimientos confirmados. El canje no entra en estos movimientos.
       </p>
+      <Drawer
+        open={createInDrawer && creating}
+        title="Nueva cuenta"
+        onClose={() => setCreating(false)}
+      >
+        {form((message) => {
+          setCreating(false);
+          toast(message);
+          reload();
+        })}
+      </Drawer>
     </div>
   );
 }
 
 function CashTotal({ cash }: { cash: CashView["cash"] }) {
   if (cash.status !== "ok") {
-    return <p className="catalog-message">{loadMessage(cash)}</p>;
+    return <Notice>{loadMessage(cash)}</Notice>;
   }
   return (
-    <div className="cash-total">
-      <p className="cash-total-label">Caja consolidada</p>
-      <p className="cash-total-value">{formatArsMinor(cash.data.balanceMinor)}</p>
-    </div>
+    <Card>
+      <p className="text-sm text-[#6B6578]">Caja consolidada</p>
+      <p className="amount mt-1 text-2xl font-semibold whitespace-nowrap">
+        {formatArsMinor(cash.data.balanceMinor)}
+      </p>
+      <p className="hint mt-1">No incluye cheques en cartera.</p>
+    </Card>
   );
 }
 
@@ -106,10 +145,10 @@ function AccountTable({
   balances: CashView["balances"];
 }) {
   if (accounts.status !== "ok") {
-    return <p className="catalog-message">{loadMessage(accounts)}</p>;
+    return <Notice>{loadMessage(accounts)}</Notice>;
   }
   if (accounts.data.length === 0) {
-    return <p className="catalog-message">Todavía no hay cuentas.</p>;
+    return <EmptyState title="Todavía no hay cuentas." />;
   }
   const byAccount = new Map<string, CatalogBalance>();
   if (balances.status === "ok") {
@@ -118,16 +157,16 @@ function AccountTable({
     }
   }
   return (
-    <>
-      {balances.status === "ok" ? null : <p className="catalog-message">{loadMessage(balances)}</p>}
-      <table className="catalog-table">
+    <div className="grid gap-3">
+      {balances.status === "ok" ? null : <Notice>{loadMessage(balances)}</Notice>}
+      <Table label="Cuentas">
         <thead>
           <tr>
-            <th>Cuenta</th>
-            <th>Tipo</th>
-            <th>Moneda</th>
-            <th>En la caja</th>
-            <th className="catalog-amount">Saldo</th>
+            <Th>Cuenta</Th>
+            <Th>Tipo</Th>
+            <Th>Moneda</Th>
+            <Th>En la caja</Th>
+            <Th numeric>Saldo</Th>
           </tr>
         </thead>
         <tbody>
@@ -140,8 +179,8 @@ function AccountTable({
             />
           ))}
         </tbody>
-      </table>
-    </>
+      </Table>
+    </div>
   );
 }
 
@@ -161,11 +200,11 @@ function AccountRow({
       : formatArsMinor(balance.balanceMinor);
   return (
     <tr>
-      <td>{account.name}</td>
-      <td>{KIND_LABEL[account.kind]}</td>
-      <td>{account.currency}</td>
-      <td>{account.includedInCash ? "Sí" : "No"}</td>
-      <td className="catalog-amount">{amount}</td>
+      <Td>{account.name}</Td>
+      <Td>{KIND_LABEL[account.kind]}</Td>
+      <Td>{account.currency}</Td>
+      <Td>{account.includedInCash ? "Sí" : "No"}</Td>
+      <Td numeric>{amount}</Td>
     </tr>
   );
 }

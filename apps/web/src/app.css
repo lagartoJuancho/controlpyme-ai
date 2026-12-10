@@ -29,3 +29,90 @@
     font-variant-numeric: tabular-nums;
   }
 }
+
+@layer components {
+  .form fieldset {
+    display: grid;
+    gap: 0.875rem;
+    min-width: 0;
+    margin: 0;
+    padding: 1rem;
+    border: 1px solid #e5e0d8;
+    border-radius: 1rem;
+    background: #fff;
+  }
+
+  .form legend {
+    padding: 0 0.35rem;
+    font-weight: 600;
+  }
+
+  .form label {
+    display: grid;
+    gap: 0.3rem;
+    font-size: 0.875rem;
+    font-weight: 500;
+  }
+
+  .form input:not([type="checkbox"]),
+  .form select {
+    width: 100%;
+    min-width: 0;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid #d6d0c8;
+    border-radius: 0.5rem;
+    background: #fff;
+    font-size: 0.875rem;
+    font-weight: 400;
+  }
+
+  .form label.check {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+  }
+
+  /* Inside a drawer the panel title already names the form. */
+  [role="dialog"] .form > fieldset {
+    padding: 0;
+    border: 0;
+  }
+
+  [role="dialog"] .form > fieldset > legend {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .form-footer {
+    display: grid;
+    gap: 0.5rem;
+  }
+
+  /* Summary and submit button stay visible while a long drawer form scrolls. */
+  [role="dialog"] .form-footer {
+    position: sticky;
+    bottom: -1.25rem;
+    margin: 0 -1.25rem -1.25rem;
+    padding: 0.875rem 1.25rem 1.25rem;
+    border-top: 1px solid #e5e0d8;
+    background: #fff;
+  }
+
+  .hint {
+    font-size: 0.8125rem;
+    color: #6b6578;
+  }
+
+  .form-message {
+    padding: 0.625rem 0.875rem;
+    border: 1px solid #e5e0d8;
+    border-radius: 0.5rem;
+    background: #f8f5ef;
+    font-size: 0.875rem;
+    color: #4e4859;
+  }
+}

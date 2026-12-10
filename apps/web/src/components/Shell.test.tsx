@@ -37,8 +37,9 @@ describe("Shell", () => {
     viSession("ADMIN");
     renderAt("/", "ADMIN");
     await waitFor(() => {
-      expect(screen.getByRole("link", { name: "Inicio" })).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Gastos" })).toBeInTheDocument();
     });
+    expect(screen.getByRole("link", { name: "Inicio" })).toBeInTheDocument();
     expect(screen.getByText("Principal")).toBeInTheDocument();
     expect(screen.getByText("Operación")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Comprobantes" })).toBeInTheDocument();
@@ -66,6 +67,33 @@ describe("Shell", () => {
     expect(screen.queryByRole("link", { name: "Tesorería" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Socios" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Configuración" })).not.toBeInTheDocument();
+  });
+
+  it.each(["/gastos", "/tesoreria", "/socios", "/configuracion"])(
+    "stops a seller at %s without asking the API for its data",
+    async (path) => {
+      const requested: string[] = [];
+      vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+        requested.push(String(input));
+        return new Response(JSON.stringify({ role: "SELLER", csrfToken: "csrf" }), { status: 200 });
+      });
+      renderAt(path, "SELLER");
+      expect(await screen.findByText("No tenés acceso a esta sección")).toBeInTheDocument();
+      expect(requested.filter((url) => url !== "/auth/me")).toEqual([]);
+    },
+  );
+
+  it("shows the workspace name in the header when the session sends it", async () => {
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL) =>
+      String(input) === "/auth/me"
+        ? new Response(
+            JSON.stringify({ role: "ADMIN", csrfToken: "csrf", workspaceName: "Trazzo" }),
+            { status: 200 },
+          )
+        : new Response("no", { status: 500 }),
+    );
+    renderAt("/", "ADMIN");
+    expect((await screen.findAllByText("Trazzo")).length).toBeGreaterThan(0);
   });
 
   it("hides Nuevo from an owner", async () => {

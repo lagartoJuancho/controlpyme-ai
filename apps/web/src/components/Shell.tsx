@@ -16,7 +16,9 @@ import {
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import {
+  canAccess,
   createActionsFor,
+  isRestrictedPath,
   navigationFor,
   roleLabel,
   type AppRole,
@@ -24,13 +26,19 @@ import {
 } from "../navigation/model.js";
 import { isAppRole } from "../navigation/model.js";
 import { Logo } from "./Logo.js";
-import { Button } from "./ui/index.js";
+import { RoleContext } from "./role.js";
+import { Button, EmptyState } from "./ui/index.js";
+import { ToastProvider } from "./ui/toast.js";
 
 interface ShellSession {
   status: "ready";
   role: AppRole;
   csrfToken: string;
+  workspaceName?: string;
 }
+
+/** /auth/me does not send the workspace name yet; the build can provide it meanwhile. */
+const FALLBACK_WORKSPACE: string | undefined = import.meta.env["VITE_WORKSPACE_NAME"] || undefined;
 
 interface ShellProps {
   children: ReactNode;
@@ -44,9 +52,20 @@ async function loadShellSession(): Promise<ShellSession | { status: "hidden" }> 
     if (!response.ok) {
       return { status: "hidden" };
     }
-    const body = (await response.json()) as { role?: unknown; csrfToken?: unknown };
+    const body = (await response.json()) as {
+      role?: unknown;
+      csrfToken?: unknown;
+      workspaceName?: unknown;
+    };
     if (isAppRole(body.role) && typeof body.csrfToken === "string" && body.csrfToken.length > 0) {
-      return { status: "ready", role: body.role, csrfToken: body.csrfToken };
+      return {
+        status: "ready",
+        role: body.role,
+        csrfToken: body.csrfToken,
+        ...(typeof body.workspaceName === "string" && body.workspaceName.length > 0
+          ? { workspaceName: body.workspaceName }
+          : {}),
+      };
     }
     return { status: "hidden" };
   } catch {
@@ -128,6 +147,10 @@ export function Shell({
   const role = actor?.status === "ready" ? actor.role : null;
   const nav = navigationFor(role);
   const actions = createActionsFor(role);
+  const workspaceName =
+    (actor?.status === "ready" ? actor.workspaceName : undefined) ?? FALLBACK_WORKSPACE;
+  const waiting = actor === undefined && isRestrictedPath(pathname);
+  const denied = role !== null && !canAccess(role, pathname);
 
   return (
     <div className="min-h-screen bg-[#F8F5EF] font-sans text-[#1B1726]">
@@ -176,7 +199,7 @@ export function Shell({
         </nav>
         <div className="mt-4 border-t border-[#E5E0D8] px-2 pt-3 text-sm">
           <p className="font-semibold">{role === null ? "Sin sesión" : roleLabel(role)}</p>
-          <p className="text-[#6B6578]">ControlPyme</p>
+          <p className="text-[#6B6578]">{workspaceName ?? "ControlPyme"}</p>
         </div>
       </aside>
       <div className="md:pl-60">
@@ -189,7 +212,7 @@ export function Shell({
           >
             {menuOpen ? <X size={18} /> : <Menu size={18} />}
           </button>
-          <p className="text-sm font-semibold">Empresa</p>
+          <p className="truncate text-sm font-semibold">{workspaceName ?? "Mi empresa"}</p>
           <div className="ml-auto flex items-center gap-2">
             {role === null ? null : (
               <span className="hidden text-sm text-[#6B6578] sm:inline">{roleLabel(role)}</span>
@@ -251,9 +274,35 @@ export function Shell({
           </div>
         </header>
         <main className="px-4 py-6 md:px-8" role="main">
-          {children}
+          <RoleContext.Provider value={actor === undefined ? undefined : role}>
+            <ToastProvider>
+              {waiting ? (
+                <p className="text-sm text-[#6B6578]">Cargando…</p>
+              ) : denied ? (
+                <NoAccess />
+              ) : (
+                children
+              )}
+            </ToastProvider>
+          </RoleContext.Provider>
         </main>
       </div>
+    </div>
+  );
+}
+
+function NoAccess() {
+  return (
+    <div className="mx-auto max-w-lg">
+      <EmptyState
+        title="No tenés acceso a esta sección"
+        detail="Tu usuario no usa esta pantalla. Si la necesitás, pedísela a un administrador."
+      />
+      <p className="mt-4 text-center">
+        <Link to="/" className="text-sm font-semibold text-[#5B44DA]">
+          Volver al inicio
+        </Link>
+      </p>
     </div>
   );
 }

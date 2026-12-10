@@ -56,6 +56,34 @@ export function navigationFor(role: AppRole | null): {
   };
 }
 
+const OFFICE_ONLY = [
+  "/gastos",
+  "/tesoreria",
+  "/caja",
+  "/cheques",
+  "/socios",
+  "/impuestos",
+  "/forecast",
+];
+const ADMIN_ONLY = ["/configuracion", "/auditoria"];
+
+function under(pathname: string, prefixes: readonly string[]): boolean {
+  return prefixes.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
+}
+
+/** Screens that wait for the role before rendering, so they never fetch what it cannot see. */
+export function isRestrictedPath(pathname: string): boolean {
+  return under(pathname, OFFICE_ONLY) || under(pathname, ADMIN_ONLY);
+}
+
+/** UI guard only. The API is the authority and keeps enforcing every permission. */
+export function canAccess(role: AppRole, pathname: string): boolean {
+  if (under(pathname, ADMIN_ONLY)) {
+    return role === "ADMIN";
+  }
+  return role !== "SELLER" || !under(pathname, OFFICE_ONLY);
+}
+
 export function createActionsFor(role: AppRole | null): CreateAction[] {
   const venta = { id: "venta", label: "Venta", href: "/ventas?nuevo=venta" };
   const gasto = { id: "gasto", label: "Gasto", href: "/gastos?nuevo=gasto" };

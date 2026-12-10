@@ -1,8 +1,12 @@
-import type {
-  ButtonHTMLAttributes,
-  InputHTMLAttributes,
-  ReactNode,
-  SelectHTMLAttributes,
+import {
+  useEffect,
+  useRef,
+  type ButtonHTMLAttributes,
+  type InputHTMLAttributes,
+  type ReactNode,
+  type SelectHTMLAttributes,
+  type TdHTMLAttributes,
+  type ThHTMLAttributes,
 } from "react";
 
 const buttonClass = {
@@ -10,6 +14,7 @@ const buttonClass = {
   secondary:
     "border border-[#D6D0C8] bg-white text-[#1B1726] hover:bg-[#F6F6FF] disabled:opacity-50",
   ghost: "text-[#5B44DA] hover:bg-[#EBEAFF] disabled:opacity-50",
+  danger: "border border-[#F3C2CA] bg-white text-[#C81E45] hover:bg-[#FFE9EB] disabled:opacity-50",
 } as const;
 
 export function Button({
@@ -149,6 +154,26 @@ export function Drawer({
   onClose: () => void;
   children: ReactNode;
 }) {
+  const panel = useRef<HTMLElement>(null);
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    if (!open) {
+      return;
+    }
+    const previous = document.activeElement as HTMLElement | null;
+    panel.current?.focus();
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        close.current();
+      }
+    }
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("keydown", onKeyDown);
+      previous?.focus?.();
+    };
+  }, [open]);
   if (!open) {
     return null;
   }
@@ -161,6 +186,8 @@ export function Drawer({
         onClick={onClose}
       />
       <aside
+        ref={panel}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-label={title}
@@ -185,6 +212,87 @@ export function Table({ children, label }: { children: ReactNode; label: string 
         {children}
       </table>
     </div>
+  );
+}
+
+export function Th({
+  numeric = false,
+  className = "",
+  ...props
+}: ThHTMLAttributes<HTMLTableCellElement> & { numeric?: boolean }) {
+  return (
+    <th
+      scope="col"
+      {...props}
+      className={`border-b border-[#E5E0D8] px-3 py-2.5 text-xs font-semibold tracking-wide whitespace-nowrap text-[#6B6578] uppercase ${numeric ? "text-right" : "text-left"} ${className}`}
+    />
+  );
+}
+
+/** Numeric cells never wrap, so "$" stays on the same line as the figure. */
+export function Td({
+  numeric = false,
+  className = "",
+  ...props
+}: TdHTMLAttributes<HTMLTableCellElement> & { numeric?: boolean }) {
+  return (
+    <td
+      {...props}
+      className={`border-b border-[#E5E0D8] px-3 py-2.5 align-top ${numeric ? "text-right whitespace-nowrap" : "text-left"} ${className}`}
+    />
+  );
+}
+
+export function Notice({ children }: { children: ReactNode }) {
+  return (
+    <p className="rounded-xl border border-[#E5E0D8] bg-white px-4 py-3 text-sm text-[#6B6578]">
+      {children}
+    </p>
+  );
+}
+
+export function SectionHeader({ title, actions }: { title: string; actions?: ReactNode }) {
+  return (
+    <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+      <h2 className="text-base font-semibold">{title}</h2>
+      {actions === undefined ? null : <div className="flex flex-wrap gap-2">{actions}</div>}
+    </div>
+  );
+}
+
+export function CurrencyField({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <label>
+      Moneda
+      <select name="currency" value={value} onChange={(event) => onChange(event.target.value)}>
+        <option value="ARS">ARS · Pesos</option>
+        <option value="USD">USD · Dólares</option>
+        {value === "ARS" || value === "USD" ? null : <option value={value}>{value}</option>}
+      </select>
+    </label>
+  );
+}
+
+/** Live "neto + IVA = total" summary shown before saving. */
+export function Breakdown({ rows }: { rows: readonly { label: string; value: string }[] }) {
+  return (
+    <dl className="grid gap-1 rounded-xl bg-[#F6F6FF] px-3 py-2.5 text-sm">
+      {rows.map((row, index) => (
+        <div
+          key={row.label}
+          className={`flex justify-between gap-3 ${index === rows.length - 1 ? "border-t border-[#D6D0C8] pt-1 font-semibold" : ""}`}
+        >
+          <dt>{row.label}</dt>
+          <dd className="amount whitespace-nowrap">{row.value}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 

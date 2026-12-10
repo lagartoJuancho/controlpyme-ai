@@ -1,6 +1,19 @@
 import { useState } from "react";
 import type { CatalogParty, CatalogSeller, LoadResult } from "../catalog/types.js";
 import { loadMessage } from "../catalog/messages.js";
+import {
+  Badge,
+  Breakdown,
+  Button,
+  Card,
+  CurrencyField,
+  Drawer,
+  EmptyState,
+  Notice,
+  SectionHeader,
+} from "../components/ui/index.js";
+import { useToast } from "../components/ui/toast.js";
+import { formatDay } from "../dashboard/range.js";
 import { formatArsMinor } from "../money/format-ars.js";
 import { parseArsToMinor } from "../money/parse-ars.js";
 import type { SalesOutcome } from "./load.js";
@@ -10,6 +23,7 @@ import type {
   ProposalResolutionInput,
   SaleProposalRow,
 } from "./types.js";
+import { saleBreakdown } from "./vat.js";
 
 export function ProposalPanel({
   role,
@@ -22,7 +36,9 @@ export function ProposalPanel({
   confirmProposal,
   rejectProposal,
   onSaved,
+  onCreated,
   hideCreateForm = false,
+  hideList = false,
 }: {
   role: "ADMIN" | "SELLER";
   sellerPartyId?: string;
@@ -34,67 +50,118 @@ export function ProposalPanel({
   confirmProposal: (input: ProposalResolutionInput) => Promise<SalesOutcome>;
   rejectProposal: (input: ProposalResolutionInput) => Promise<SalesOutcome>;
   onSaved: () => void;
+  /** Called after a new draft is saved, instead of onSaved. */
+  onCreated?: (message: string) => void;
   hideCreateForm?: boolean;
+  hideList?: boolean;
 }) {
   const lockedSeller = role === "SELLER" ? sellerPartyId : undefined;
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const toast = useToast();
+  const editing =
+    proposals?.status === "ok"
+      ? proposals.data.find((proposal) => proposal.proposalId === editingId)
+      : undefined;
+  const customerName = new Map(customers.map((party) => [party.partyId, party.displayName]));
+  const sellerName = new Map(sellers.map((party) => [party.partyId, party.displayName]));
+
   return (
-    <section>
+    <section className="grid gap-4">
       {hideCreateForm ? null : (
         <ProposalForm
           legend="Cargar venta"
           customers={customers}
           sellers={sellers}
-          lockedSellerId={lockedSeller}
+          {...(lockedSeller === undefined ? {} : { lockedSellerId: lockedSeller })}
           submit={submitProposal}
-          onSaved={onSaved}
+          onSaved={onCreated ?? onSaved}
           success="Venta cargada. Queda pendiente hasta que un administrador la confirme."
           note="Cargar la venta no calcula el IVA ni abre una cuenta por cobrar."
         />
       )}
-      <h2>Borradores pendientes</h2>
-      {proposals === undefined ? null : proposals.status === "ok" ? (
-        proposals.data.length === 0 ? (
-          <p>No hay borradores pendientes.</p>
-        ) : (
-          <ul>
-            {proposals.data.map((proposal) => (
-              <li key={proposal.proposalId}>
-                <p>
-                  {proposal.description} · {formatArsMinor(proposal.netAmountMinor)} · versión{" "}
-                  {proposal.currentVersion}
-                </p>
-                {role === "ADMIN" ? (
-                  <>
-                    <ProposalForm
-                      legend="Corregir borrador"
-                      customers={customers}
-                      sellers={sellers}
-                      initial={proposal}
-                      submit={(input) =>
-                        correctProposal({
-                          ...input,
-                          proposalId: proposal.proposalId,
-                          expectedVersion: proposal.currentVersion,
-                        })
-                      }
-                      onSaved={onSaved}
-                      success="Borrador corregido. La versión anterior queda guardada."
-                    />
-                    <ResolutionButtons
-                      proposal={proposal}
-                      confirmProposal={confirmProposal}
-                      rejectProposal={rejectProposal}
-                      onSaved={onSaved}
-                    />
-                  </>
-                ) : null}
-              </li>
-            ))}
-          </ul>
-        )
-      ) : (
-        <p>{loadMessage(proposals)}</p>
+      {hideList ? null : (
+        <div>
+          <SectionHeader title="Borradores pendientes" />
+          {proposals === undefined ? (
+            <Notice>Cargando borradores…</Notice>
+          ) : proposals.status !== "ok" ? (
+            <Notice>{loadMessage(proposals)}</Notice>
+          ) : proposals.data.length === 0 ? (
+            <EmptyState title="No hay borradores pendientes." />
+          ) : (
+            <ul className="grid gap-3">
+              {proposals.data.map((proposal) => (
+                <li key={proposal.proposalId}>
+                  <Card>
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="font-semibold">{proposal.description}</p>
+                        <p className="mt-0.5 text-sm text-[#6B6578]">
+                          {customerName.get(proposal.customerPartyId) ?? "Cliente"} ·{" "}
+                          {sellerName.get(proposal.sellerPartyId) ?? "Vendedor"} ·{" "}
+                          {formatDay(proposal.saleDate)} · vence {formatDay(proposal.dueDate)}
+                        </p>
+                        <p className="mt-1">
+                          <Badge tone="warning">
+                            Pendiente · versión {proposal.currentVersion}
+                          </Badge>
+                        </p>
+                      </div>
+                      <p className="text-right">
+                        <span className="amount block text-lg font-semibold whitespace-nowrap">
+                          {formatArsMinor(proposal.netAmountMinor)}
+                        </span>
+                        <span className="text-xs text-[#6B6578]">Neto, sin IVA</span>
+                      </p>
+                    </div>
+                    {role === "ADMIN" ? (
+                      <ResolutionButtons
+                        key={`${proposal.proposalId}:${proposal.currentVersion}`}
+                        proposal={proposal}
+                        confirmProposal={confirmProposal}
+                        rejectProposal={rejectProposal}
+                        onEdit={() => setEditingId(proposal.proposalId)}
+                        onSaved={(message) => {
+                          toast(message);
+                          onSaved();
+                        }}
+                      />
+                    ) : null}
+                  </Card>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       )}
+      <Drawer
+        open={editing !== undefined}
+        title="Editar borrador"
+        onClose={() => setEditingId(null)}
+      >
+        {editing === undefined ? null : (
+          <ProposalForm
+            key={editing.proposalId}
+            legend="Corregir borrador"
+            customers={customers}
+            sellers={sellers}
+            initial={editing}
+            submit={(input) =>
+              correctProposal({
+                ...input,
+                proposalId: editing.proposalId,
+                expectedVersion: editing.currentVersion,
+              })
+            }
+            onSaved={(message) => {
+              setEditingId(null);
+              toast(message);
+              onSaved();
+            }}
+            success="Borrador corregido. La versión anterior queda guardada."
+          />
+        )}
+      </Drawer>
     </section>
   );
 }
@@ -116,7 +183,7 @@ function ProposalForm({
   lockedSellerId?: string;
   initial?: SaleProposalRow;
   submit: (input: ProposalInput) => Promise<SalesOutcome>;
-  onSaved: () => void;
+  onSaved: (message: string) => void;
   success: string;
   note?: string;
 }) {
@@ -150,10 +217,11 @@ function ProposalForm({
     setSignature(currentSignature);
     setCommand(newCommand());
   }
+  const netPreview = parseArsToMinor(net);
 
   return (
     <form
-      className="catalog-form"
+      className="form"
       onSubmit={(event) => {
         event.preventDefault();
         const netAmountMinor = parseArsToMinor(net);
@@ -192,7 +260,7 @@ function ProposalForm({
               setNet("");
             }
             setMessage(success);
-            onSaved();
+            onSaved(success);
             return;
           }
           setMessage(outcomeMessage(outcome));
@@ -215,7 +283,7 @@ function ProposalForm({
             onChange={setSellerPartyId}
           />
         ) : (
-          <p>
+          <p className="text-sm">
             Vendedor:{" "}
             {sellers.find((party) => party.partyId === lockedSellerId)?.displayName ?? "Tu usuario"}
           </p>
@@ -237,30 +305,26 @@ function ProposalForm({
           <input type="date" value={dueDate} onChange={(event) => setDueDate(event.target.value)} />
         </label>
         <label>
-          Fecha de caja
+          Fecha estimada de cobro
           <input
             type="date"
             value={expectedCashDate}
             onChange={(event) => setExpectedCashDate(event.target.value)}
           />
         </label>
-        <label>
-          Moneda
-          <input
-            value={currency}
-            maxLength={3}
-            onChange={(event) => setCurrency(event.target.value.toUpperCase())}
-          />
-        </label>
+        <CurrencyField value={currency} onChange={setCurrency} />
         <label>
           Neto
           <input value={net} inputMode="decimal" onChange={(event) => setNet(event.target.value)} />
         </label>
-        {note === undefined ? null : <p className="catalog-note">{note}</p>}
-        <button type="submit" disabled={pending}>
-          {legend}
-        </button>
-        {message === undefined ? null : <p className="catalog-message">{message}</p>}
+        {note === undefined ? null : <p className="hint">{note}</p>}
+        <div className="form-footer">
+          {netPreview === undefined ? null : <Breakdown rows={saleBreakdown(netPreview)} />}
+          <Button type="submit" disabled={pending}>
+            {legend}
+          </Button>
+          {message === undefined ? null : <p className="form-message">{message}</p>}
+        </div>
       </fieldset>
     </form>
   );
@@ -270,12 +334,14 @@ function ResolutionButtons({
   proposal,
   confirmProposal,
   rejectProposal,
+  onEdit,
   onSaved,
 }: {
   proposal: SaleProposalRow;
   confirmProposal: (input: ProposalResolutionInput) => Promise<SalesOutcome>;
   rejectProposal: (input: ProposalResolutionInput) => Promise<SalesOutcome>;
-  onSaved: () => void;
+  onEdit: () => void;
+  onSaved: (message: string) => void;
 }) {
   const [confirmCommand] = useState(newCommand);
   const [rejectCommand] = useState(newCommand);
@@ -300,7 +366,7 @@ function ResolutionButtons({
       setPending(false);
       if (outcome === "ok") {
         setMessage(success);
-        onSaved();
+        onSaved(success);
         return;
       }
       setMessage(outcomeMessage(outcome));
@@ -308,30 +374,34 @@ function ResolutionButtons({
   }
 
   return (
-    <div>
-      <button
-        type="button"
-        disabled={pending}
-        onClick={() =>
-          run(
-            confirmCommand,
-            confirmProposal,
-            "Borrador confirmado. El IVA y la cuenta por cobrar se calculan ahora, sin emitir factura.",
-          )
-        }
-      >
-        Confirmar borrador
-      </button>
-      <button
-        type="button"
-        disabled={pending}
-        onClick={() =>
-          run(rejectCommand, rejectProposal, "Borrador rechazado. No se generó una venta.")
-        }
-      >
-        Rechazar borrador
-      </button>
-      {message === undefined ? null : <p className="catalog-message">{message}</p>}
+    <div className="mt-3 grid gap-2 border-t border-[#E5E0D8] pt-3">
+      <div className="flex flex-wrap gap-2">
+        <Button
+          disabled={pending}
+          onClick={() =>
+            run(
+              confirmCommand,
+              confirmProposal,
+              "Borrador confirmado. El IVA y la cuenta por cobrar se calculan ahora, sin emitir factura.",
+            )
+          }
+        >
+          Confirmar borrador
+        </Button>
+        <Button variant="secondary" disabled={pending} onClick={onEdit}>
+          Editar
+        </Button>
+        <Button
+          variant="danger"
+          disabled={pending}
+          onClick={() =>
+            run(rejectCommand, rejectProposal, "Borrador rechazado. No se generó una venta.")
+          }
+        >
+          Rechazar borrador
+        </Button>
+      </div>
+      {message === undefined ? null : <p className="text-sm text-[#4E4859]">{message}</p>}
     </div>
   );
 }
