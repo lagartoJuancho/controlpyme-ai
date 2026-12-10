@@ -37,7 +37,7 @@ interface ShellSession {
   workspaceName?: string;
 }
 
-/** /auth/me does not send the workspace name yet; the build can provide it meanwhile. */
+/** Used only when /auth/me has no workspace name. The API sends the database name when it has one. */
 const FALLBACK_WORKSPACE: string | undefined = import.meta.env["VITE_WORKSPACE_NAME"] || undefined;
 
 interface ShellProps {

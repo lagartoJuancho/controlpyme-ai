@@ -1,0 +1,17 @@
+:80 {
+	encode zstd gzip
+
+	@api path /auth* /api* /health* /ready* /catalog* /sales* /expenses* /treasury* /commissions* /checks* /documents* /dashboard*
+	handle @api {
+		reverse_proxy api:3001 {
+			header_up X-Forwarded-Proto https
+			header_up X-Forwarded-Host {host}
+		}
+	}
+
+	handle {
+		root * /srv/web
+		try_files {path} /index.html
+		file_server
+	}
+}

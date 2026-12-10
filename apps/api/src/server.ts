@@ -45,7 +45,7 @@ export async function createApiApp(
         preTenant,
         catalog,
       }),
-      new FastifyAdapter({ logger: false }),
+      new FastifyAdapter({ logger: false, trustProxy: true }),
       { abortOnError: false, logger: false },
     );
     await app.register(import("@fastify/multipart"), {

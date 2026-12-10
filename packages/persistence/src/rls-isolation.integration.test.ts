@@ -229,6 +229,7 @@ describe.runIf(runIntegration)("runtime RLS isolation (PostgreSQL 18)", () => {
       "access.lookup_membership",
       "access.lookup_session_by_token_hash",
       "access.lookup_user_by_workos_user_id",
+      "access.lookup_workspace_by_id",
       "access.lookup_workspace_by_workos_organization_id",
       "access.revoke_session",
       "access.revoke_sessions_for_user",

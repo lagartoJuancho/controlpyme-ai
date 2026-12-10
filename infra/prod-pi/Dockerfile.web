@@ -1,0 +1,11 @@
+FROM node:24-bookworm-slim AS build
+
+WORKDIR /app
+COPY . .
+RUN corepack enable && corepack prepare pnpm@11.22.0 --activate \
+  && pnpm install --frozen-lockfile --ignore-scripts \
+  && pnpm --filter @controlpyme/web build
+
+FROM caddy:2-alpine
+COPY infra/prod-pi/Caddyfile /etc/caddy/Caddyfile
+COPY --from=build /app/apps/web/dist /srv/web

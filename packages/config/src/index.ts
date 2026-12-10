@@ -13,8 +13,11 @@ export { financialRuntimeConfig, type FinancialRuntimeConfig } from "./financial
 export {
   configEnvWithoutSecretValues,
   createLocalSecretResolver,
+  createMountedSecretResolver,
   loadRuntimeConfig,
+  omitDirectSecretValues,
   parseRuntimeConfig,
+  type SecretFileReader,
 } from "./parse.js";
 export {
   createSecretReference,

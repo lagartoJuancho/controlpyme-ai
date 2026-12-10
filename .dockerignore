@@ -14,6 +14,9 @@ evals
 performance
 coverage
 infra
+!infra
+!infra/prod-pi
+!infra/prod-pi/**
 backend
 tmp
 temp
@@ -56,7 +59,8 @@ quality/pr-gates.yml
 quality/requirements-map.yml
 quality/security-gates.md
 apps/web/**
-!apps/web/package.json
+!apps/web
+!apps/web/**
 apps/*/src/**/*.test.ts
 apps/*/README.md
 packages/*/README.md

@@ -1,0 +1,105 @@
+name: controlpyme
+
+services:
+  postgres:
+    image: postgres:18
+    restart: unless-stopped
+    env_file:
+      - /etc/stacks/controlpyme.env
+    environment:
+      POSTGRES_USER: controlpyme
+      POSTGRES_DB: controlpyme
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - controlpyme
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U controlpyme -d controlpyme"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+    mem_limit: 1536m
+    cpus: 1.0
+
+  api:
+    build:
+      context: ../..
+      dockerfile: infra/prod-pi/Dockerfile.api
+    restart: unless-stopped
+    env_file:
+      - /etc/stacks/controlpyme.env
+    environment:
+      APP_ENV: production
+      SERVICE_NAME: cpy-api
+      HTTP_HOST: 0.0.0.0
+      HTTP_PORT: "3001"
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: "5432"
+      POSTGRES_USER: controlpyme_runtime
+      POSTGRES_PASSWORD_SECRET_REF: production/postgres-password
+      CPY_DOCUMENT_BLOB_DIR: /var/lib/controlpyme/document-blobs
+    volumes:
+      - document_blobs:/var/lib/controlpyme/document-blobs
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - controlpyme
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3001/health').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 12
+      start_period: 40s
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+    mem_limit: 768m
+    cpus: 1.0
+
+  web:
+    build:
+      context: ../..
+      dockerfile: infra/prod-pi/Dockerfile.web
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8080:80"
+    networks:
+      - controlpyme
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:80/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+    mem_limit: 128m
+    cpus: 0.25
+
+volumes:
+  postgres_data:
+  document_blobs:
+
+networks:
+  controlpyme:
+    name: controlpyme

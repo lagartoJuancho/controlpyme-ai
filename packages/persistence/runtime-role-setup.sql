@@ -157,6 +157,7 @@ GRANT EXECUTE ON FUNCTION
   access.delete_expired_sessions(timestamptz),
   access.lookup_user_by_workos_user_id(text),
   access.lookup_workspace_by_workos_organization_id(text),
+  access.lookup_workspace_by_id(uuid),
   access.lookup_membership(uuid, uuid)
 TO controlpyme_runtime;
 

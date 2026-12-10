@@ -1,6 +1,11 @@
 import { readFileSync } from "node:fs";
 import type { EnvSource, SecretReference } from "@controlpyme/config";
-import { configEnvWithoutSecretValues, createLocalSecretResolver } from "@controlpyme/config";
+import {
+  configEnvWithoutSecretValues,
+  createLocalSecretResolver,
+  createMountedSecretResolver,
+  omitDirectSecretValues,
+} from "@controlpyme/config";
 
 export type StartupEnv = {
   readonly configEnv: EnvSource;
@@ -9,16 +14,19 @@ export type StartupEnv = {
 
 /**
  * `.env.local` is read only when the process is not already staging, production, or test.
- * Process env wins over the file. Secret values stay out of the config parser and are
- * available to the local resolver only when the merged APP_ENV is local.
+ * Process env wins over the file. Secret values stay out of the config parser.
+ * Local resolves them from CPY_LOCAL_SECRET_*. Staging and production resolve them
+ * from the process env or a mounted file, never from .env.local.
  */
 export function resolveStartupEnv(processEnv: EnvSource, fileEnv: EnvSource | null): StartupEnv {
-  if (
-    processEnv.APP_ENV === "staging" ||
-    processEnv.APP_ENV === "production" ||
-    processEnv.APP_ENV === "test"
-  ) {
+  if (processEnv.APP_ENV === "test") {
     return { configEnv: processEnv };
+  }
+  if (processEnv.APP_ENV === "staging" || processEnv.APP_ENV === "production") {
+    return {
+      configEnv: omitDirectSecretValues(processEnv),
+      resolveSecret: createMountedSecretResolver(processEnv, (path) => readFileSync(path, "utf8")),
+    };
   }
   const merged: EnvSource = { ...(fileEnv ?? {}), ...processEnv };
   if (merged.APP_ENV !== "local") {
