@@ -31,6 +31,19 @@ export function loadExpenses(): Promise<LoadResult<ExpenseRow[]>> {
   return getJson("/expenses");
 }
 
+export type ListedExpensePayment = {
+  paymentId: string;
+  paymentDate: string;
+  supplierName: string;
+  accountName: string;
+  amountMinor: string;
+  expenseLabel: string;
+};
+
+export function loadExpensePayments(): Promise<LoadResult<ListedExpensePayment[]>> {
+  return getJson("/expenses/payments");
+}
+
 export function loadExpenseSuppliers(): Promise<LoadResult<CatalogParty[]>> {
   return getJson("/catalog/suppliers");
 }

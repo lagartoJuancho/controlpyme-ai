@@ -178,6 +178,23 @@ export const saleProposalResponseSchema = z.object({
   proposal: saleProposalSchema,
 });
 
+const listedCollectionSchema = z.object({
+  collectionId: z.uuid(),
+  collectionDate: z.string(),
+  instrument: z.enum(["cash", "transfer", "check", "canje"]),
+  customerPartyId: z.uuid(),
+  customerName: z.string(),
+  financialAccountId: z.uuid().nullable(),
+  accountName: z.string().nullable(),
+  amountMinor: z.string(),
+  withholdingAmountMinor: z.string(),
+  withholdingKind: z.string().nullable(),
+  appliedAmountMinor: z.string(),
+  saleLabel: z.string(),
+});
+
+export const listedCollectionsSchema = z.array(listedCollectionSchema);
+
 export const confirmedSaleProposalResponseSchema = z.object({
   replayed: z.boolean(),
   commandId: z.uuid(),

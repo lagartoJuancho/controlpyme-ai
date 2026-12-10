@@ -45,6 +45,7 @@ const invitationSchema = z.object({
   email: z.string().trim().email().max(320),
   role: z.enum(["ADMIN", "ACCOUNTANT", "SELLER"]),
   displayName: z.string().trim().max(120).optional(),
+  sellerPartyId: z.uuid().optional(),
 });
 
 const roleSchema = z.object({
@@ -92,6 +93,9 @@ export class AccessController {
     if (workspace === null) {
       throw new NotFoundException(MISSING);
     }
+    if (body.data.sellerPartyId !== undefined && body.data.role !== "SELLER") {
+      throw new BadRequestException(INVALID);
+    }
     const email = body.data.email.toLowerCase();
     const current = await this.access.listWorkspaceAccess(actor.workspaceId);
     if (
@@ -124,6 +128,7 @@ export class AccessController {
       role: body.data.role,
       workosInvitationId,
       invitedByUserId: actor.userId,
+      linkedSellerPartyId: body.data.sellerPartyId ?? null,
     });
     if (!created.ok) {
       if (remote) {

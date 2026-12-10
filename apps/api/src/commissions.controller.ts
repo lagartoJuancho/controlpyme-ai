@@ -32,6 +32,7 @@ import { Actor } from "./actor.decorator.js";
 import { CapabilityGuard, RequireCapability } from "./authorization.guard.js";
 import { CATALOG } from "./catalog.controller.js";
 import {
+  listedCommissionPaymentsSchema,
   recordCommissionPaymentBodySchema,
   recordCommissionPaymentResponseSchema,
   saleCommissionsSchema,
@@ -108,6 +109,17 @@ export class CommissionsController {
     return this.read(
       () => this.catalog.listSaleCommissions(actor.workspaceId, this.sellerParty(actor)),
       saleCommissionsSchema,
+    );
+  }
+
+  @Get("payments")
+  @UseGuards(...READ_GUARDS)
+  @RequireCapability("session.use")
+  @RequireRole(...READ_ROLES)
+  async payments(@Actor() actor: ActorContext) {
+    return this.read(
+      () => this.catalog.listCommissionPayments(actor.workspaceId, this.sellerParty(actor)),
+      listedCommissionPaymentsSchema,
     );
   }
 

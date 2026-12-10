@@ -48,6 +48,21 @@ export const saleCommissionSchema = z
 
 export const saleCommissionsSchema = z.array(saleCommissionSchema);
 
+const listedCommissionPaymentSchema = z
+  .object({
+    paymentId: z.uuid(),
+    paymentDate: z.string(),
+    sellerPartyId: z.uuid(),
+    sellerName: z.string(),
+    financialAccountId: z.uuid(),
+    accountName: z.string(),
+    amountMinor: z.string(),
+    saleLabel: z.string(),
+  })
+  .strict();
+
+export const listedCommissionPaymentsSchema = z.array(listedCommissionPaymentSchema);
+
 export const recordCommissionPaymentBodySchema = z
   .object({
     paymentId: z.uuid(),

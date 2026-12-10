@@ -1,16 +1,20 @@
-import { loadChecks } from "../checks/load.js";
 import { formatDay } from "../dashboard/range.js";
-import { loadExpenses } from "../expenses/load.js";
+import { loadCommissionPayments } from "../commissions/load.js";
+import { loadExpensePayments, loadExpenses } from "../expenses/load.js";
 import { formatArsMinor } from "../money/format-ars.js";
-import { loadSales } from "../sales/load.js";
+import { loadCollections, loadSales } from "../sales/load.js";
 import type { DocumentClassification, DocumentSubjectType } from "./types.js";
 
 export type SubjectOption = { id: string; label: string };
 
-/**
- * Operations the API can list today. Collections only come through their checks, and payments
- * have no list, so both can still need the identifier typed by hand.
- */
+const INSTRUMENT_LABEL = {
+  cash: "Efectivo",
+  transfer: "Transferencia",
+  check: "Cheque",
+  canje: "Canje",
+} as const;
+
+/** Operations the API lists. The identifier can still be typed when a row is missing. */
 export async function loadSubjectOptions(type: DocumentSubjectType): Promise<SubjectOption[]> {
   if (type === "sale") {
     const sales = await loadSales();
@@ -31,15 +35,30 @@ export async function loadSubjectOptions(type: DocumentSubjectType): Promise<Sub
       : [];
   }
   if (type === "collection") {
-    const checks = await loadChecks("");
-    return checks.status === "ok"
-      ? checks.data.map((check) => ({
-          id: check.collectionId,
-          label: `Cheque ${check.checkNumber} · ${check.saleLabel} · ${formatArsMinor(check.amountMinor)}`,
+    const collections = await loadCollections();
+    return collections.status === "ok"
+      ? collections.data.map((row) => ({
+          id: row.collectionId,
+          label: `${formatDay(row.collectionDate)} · ${INSTRUMENT_LABEL[row.instrument]} · ${row.customerName} · ${formatArsMinor(row.amountMinor)}`,
         }))
       : [];
   }
-  return [];
+  if (type === "payment") {
+    const payments = await loadExpensePayments();
+    return payments.status === "ok"
+      ? payments.data.map((row) => ({
+          id: row.paymentId,
+          label: `${formatDay(row.paymentDate)} · ${row.supplierName} · ${row.expenseLabel} · ${formatArsMinor(row.amountMinor)}`,
+        }))
+      : [];
+  }
+  const payments = await loadCommissionPayments();
+  return payments.status === "ok"
+    ? payments.data.map((row) => ({
+        id: row.paymentId,
+        label: `${formatDay(row.paymentDate)} · ${row.sellerName} · ${row.saleLabel} · ${formatArsMinor(row.amountMinor)}`,
+      }))
+    : [];
 }
 
 /** What a file most likely documents, given how it was classified. */

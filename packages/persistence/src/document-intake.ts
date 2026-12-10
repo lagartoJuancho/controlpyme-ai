@@ -18,7 +18,7 @@ export const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024;
 
 const MEDIA_TYPES = ["application/pdf", "image/jpeg", "image/png", "image/webp"] as const;
 const CLASSIFICATIONS = ["invoice", "transfer_receipt", "ticket"] as const;
-const SUBJECT_TYPES = ["sale", "expense", "collection", "payment"] as const;
+const SUBJECT_TYPES = ["sale", "expense", "collection", "payment", "commission_payment"] as const;
 const UPLOAD_ROLES = ["ADMIN", "OPERATOR", "OWNER", "SELLER"] as const;
 const REVIEW_ROLES = ["ADMIN", "OPERATOR"] as const;
 
@@ -571,6 +571,9 @@ function subjectLookup(type: DocumentSubjectType): string {
   if (type === "collection") {
     return `SELECT NULL::text AS seller_party_id FROM treasury.collection WHERE workspace_id = $1 AND id = $2`;
   }
+  if (type === "commission_payment") {
+    return `SELECT NULL::text AS seller_party_id FROM commissions.commission_payment WHERE workspace_id = $1 AND id = $2`;
+  }
   return `SELECT NULL::text AS seller_party_id FROM treasury.payment WHERE workspace_id = $1 AND id = $2`;
 }
 
@@ -663,6 +666,9 @@ function linkTable(type: DocumentSubjectType): string {
   if (type === "collection") {
     return "documents.document_collection_link";
   }
+  if (type === "commission_payment") {
+    return "documents.document_commission_payment_link";
+  }
   return "documents.document_payment_link";
 }
 
@@ -745,7 +751,9 @@ function requireClassification(value: string): DocumentClassification {
 
 function requireSubject(subject: DocumentSubject): DocumentSubject {
   if (!SUBJECT_TYPES.includes(subject.type)) {
-    throw new CommandInputError("subject type is not a sale, expense, collection or payment");
+    throw new CommandInputError(
+      "subject type is not a sale, expense, collection, payment or commission payment",
+    );
   }
   return { type: subject.type, id: requireToken(subject.id, "subjectId") };
 }

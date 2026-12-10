@@ -5,7 +5,8 @@ export type DocumentSession =
 
 export type DocumentClassification = "invoice" | "transfer_receipt" | "ticket";
 
-export type DocumentSubjectType = "sale" | "expense" | "collection" | "payment";
+export type DocumentSubjectType =
+  "sale" | "expense" | "collection" | "payment" | "commission_payment";
 
 export type DocumentRow = {
   documentId: string;

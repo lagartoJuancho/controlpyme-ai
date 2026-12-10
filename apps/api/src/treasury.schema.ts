@@ -118,3 +118,42 @@ export const partnersSchema = z.array(
     status: z.enum(["active", "inactive"]),
   }),
 );
+
+const cashbookMovementSchema = z
+  .object({
+    movementId: z.uuid(),
+    movementDate: z.string(),
+    kind: z.enum([
+      "opening",
+      "collection",
+      "check_clearance",
+      "expense_payment",
+      "commission_payment",
+      "transfer",
+      "partner_withdrawal",
+    ]),
+    description: z.string(),
+    counterparty: z.string(),
+    accountId: z.uuid(),
+    accountName: z.string(),
+    direction: z.enum(["in", "out"]),
+    amountMinor: z.string(),
+    balanceMinor: z.string(),
+  })
+  .strict();
+
+export const cashbookSchema = z.array(cashbookMovementSchema);
+
+export const cashbookQuerySchema = z
+  .object({
+    accountId: z.uuid().optional(),
+    from: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .optional(),
+    to: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .optional(),
+  })
+  .strict();

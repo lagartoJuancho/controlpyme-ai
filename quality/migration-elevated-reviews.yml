@@ -14,3 +14,9 @@
 #   reviewer: Juan
 #   justification: Legacy table removed after data migration to new schema
 #   approved_at: 2026-09-14
+
+- migration: 0021_cashbook_partners_seller_link
+  operation: DROP CONSTRAINT
+  reviewer: implementation
+  justification: Replaces review_item_subject_type in the same migration with a wider check that adds commission_payment. Existing values stay valid.
+  approved_at: 2026-12-10

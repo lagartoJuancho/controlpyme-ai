@@ -30,6 +30,45 @@ async function getJson<T>(path: string): Promise<LoadResult<T>> {
   }
 }
 
+export type CashbookRow = {
+  movementId: string;
+  movementDate: string;
+  kind:
+    | "opening"
+    | "collection"
+    | "check_clearance"
+    | "expense_payment"
+    | "commission_payment"
+    | "transfer"
+    | "partner_withdrawal";
+  description: string;
+  counterparty: string;
+  accountId: string;
+  accountName: string;
+  direction: "in" | "out";
+  amountMinor: string;
+  balanceMinor: string;
+};
+
+export function loadCashbook(query: {
+  accountId: string;
+  from: string;
+  to: string;
+}): Promise<LoadResult<CashbookRow[]>> {
+  const params = new URLSearchParams();
+  if (query.accountId !== "") {
+    params.set("accountId", query.accountId);
+  }
+  if (query.from !== "") {
+    params.set("from", query.from);
+  }
+  if (query.to !== "") {
+    params.set("to", query.to);
+  }
+  const suffix = params.size === 0 ? "" : `?${params.toString()}`;
+  return getJson(`/treasury/movements${suffix}`);
+}
+
 export function loadOpenings(): Promise<LoadResult<OpeningRow[]>> {
   return getJson("/treasury/openings");
 }

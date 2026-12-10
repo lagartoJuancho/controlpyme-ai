@@ -35,6 +35,22 @@ export function loadSales(): Promise<LoadResult<ConfirmedSaleRow[]>> {
   return getJson("/sales");
 }
 
+export type ListedCollection = {
+  collectionId: string;
+  collectionDate: string;
+  instrument: "cash" | "transfer" | "check" | "canje";
+  customerName: string;
+  accountName: string | null;
+  amountMinor: string;
+  withholdingAmountMinor: string;
+  appliedAmountMinor: string;
+  saleLabel: string;
+};
+
+export function loadCollections(): Promise<LoadResult<ListedCollection[]>> {
+  return getJson("/sales/collections");
+}
+
 export function loadSaleProposals(): Promise<LoadResult<SaleProposalRow[]>> {
   return getJson("/sales/proposals");
 }

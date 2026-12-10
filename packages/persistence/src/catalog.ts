@@ -9,6 +9,16 @@
  */
 import { join } from "node:path";
 import pg from "pg";
+import {
+  listCashbook,
+  listCollections,
+  listCommissionPayments,
+  listExpensePayments,
+  type CashbookMovement,
+  type ListedCollection,
+  type ListedCommissionPaymentRow,
+  type ListedExpensePayment,
+} from "./activity-lists.js";
 import type { CommandSuccess } from "./command-runtime.js";
 import {
   readOperationalDashboard,
@@ -171,6 +181,16 @@ export type CatalogRead = {
   listConfirmedSales(workspaceId: string, actorId: string): Promise<readonly ConfirmedSale[]>;
   confirmSale(input: SaleConfirmation): Promise<CommandSuccess<ConfirmedSale>>;
   recordCollection(input: CollectionRecording): Promise<CommandSuccess<RecordedCollection>>;
+  listCollections(workspaceId: string, sellerPartyId: string | null): Promise<ListedCollection[]>;
+  listExpensePayments(workspaceId: string): Promise<ListedExpensePayment[]>;
+  listCommissionPayments(
+    workspaceId: string,
+    sellerPartyId: string | null,
+  ): Promise<ListedCommissionPaymentRow[]>;
+  listCashbook(
+    workspaceId: string,
+    query: { accountId: string | null; from: string | null; to: string | null },
+  ): Promise<CashbookMovement[]>;
   listReceivedChecks(
     workspaceId: string,
     sellerPartyId: string | null,
@@ -400,6 +420,12 @@ export function openCatalogRead(connectionString: string, storage?: BlobStore): 
       listConfirmedSalesQuery(pool, workspaceId, actorId),
     confirmSale: (input) => confirmSaleCommand(pool, input),
     recordCollection: (input) => recordCollectionCommand(pool, input),
+    listCollections: (workspaceId, sellerPartyId) =>
+      listCollections(pool, workspaceId, sellerPartyId),
+    listExpensePayments: (workspaceId) => listExpensePayments(pool, workspaceId),
+    listCommissionPayments: (workspaceId, sellerPartyId) =>
+      listCommissionPayments(pool, workspaceId, sellerPartyId),
+    listCashbook: (workspaceId, query) => listCashbook(pool, workspaceId, query),
     listReceivedChecks: (workspaceId, sellerPartyId, status) =>
       listReceivedChecksQuery(pool, workspaceId, sellerPartyId, status),
     depositReceivedCheck: (input) => depositReceivedCheckCommand(pool, input),

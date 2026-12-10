@@ -157,8 +157,11 @@ describe("workspace access HTTP", () => {
         cookie: `${OAUTH_STATE_COOKIE}=${cookieValue(login.headers, OAUTH_STATE_COOKIE)}; ${PKCE_COOKIE}=${cookieValue(login.headers, PKCE_COOKIE)}`,
       },
     });
-    expect(callback.statusCode).toBe(401);
+    expect(callback.statusCode).toBe(302);
     const pending = await http.access.listWorkspaceAccess(WORKSPACE);
+    const marcos = pending.members.find((member) => member.email === "marcos@example.com");
+    expect(marcos?.role).toBe("SELLER");
+    expect(http.access.sellerPartyFor(WORKSPACE, marcos?.userId ?? "")).toEqual(expect.any(String));
     expect(
       pending.invitations.some(
         (item) => item.email === "marcos@example.com" && item.status === "pending",
@@ -196,10 +199,15 @@ async function boot(role: "ADMIN" | "SELLER") {
     workosClient: workos,
     catalog: {
       ...createEmptyCatalog(),
-      resolveSeller: async () =>
-        role === "SELLER"
+      resolveSeller: async (workspaceId, userId) => {
+        const linked = access.sellerPartyFor(workspaceId, userId);
+        if (linked !== null) {
+          return { outcome: "resolved" as const, sellerId: linked };
+        }
+        return role === "SELLER"
           ? { outcome: "resolved" as const, sellerId: "44444444-4444-4444-8444-444444444444" }
-          : { outcome: "absent" as const },
+          : { outcome: "absent" as const };
+      },
     },
   });
   await app.init();

@@ -22,8 +22,10 @@ import { parseArsToMinor } from "../money/parse-ars.js";
 import {
   confirmExpense,
   loadExpenseAccounts,
+  loadExpensePayments,
   loadExpenses,
   loadExpenseSession,
+  type ListedExpensePayment,
   loadExpenseSuppliers,
   recordPayment,
   type ExpenseOutcome,
@@ -706,10 +708,56 @@ function PaidTable({
           ))}
         </tbody>
       </Table>
-      <p className="hint">
-        Resumen por gasto. El detalle de cada pago (fecha y cuenta) todavía no está disponible.
-      </p>
+      <ExpensePaymentTable />
     </div>
+  );
+}
+
+function ExpensePaymentTable() {
+  const [rows, setRows] = useState<LoadResult<ListedExpensePayment[]> | undefined>();
+  useEffect(() => {
+    let active = true;
+    void loadExpensePayments().then((next) => {
+      if (active) {
+        setRows(next);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+  if (rows === undefined) {
+    return <Notice>Cargando pagos registrados…</Notice>;
+  }
+  if (rows.status !== "ok") {
+    return <Notice>{loadMessage(rows)}</Notice>;
+  }
+  if (rows.data.length === 0) {
+    return <EmptyState title="Todavía no hay pagos registrados." />;
+  }
+  return (
+    <Table label="Pagos registrados">
+      <thead>
+        <tr>
+          <Th>Fecha</Th>
+          <Th>Gasto</Th>
+          <Th>Proveedor</Th>
+          <Th>Cuenta</Th>
+          <Th numeric>Monto</Th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.data.map((row) => (
+          <tr key={row.paymentId}>
+            <Td className="whitespace-nowrap">{formatDay(row.paymentDate)}</Td>
+            <Td className="min-w-40">{row.expenseLabel}</Td>
+            <Td>{row.supplierName}</Td>
+            <Td>{row.accountName}</Td>
+            <Td numeric>{formatArsMinor(row.amountMinor)}</Td>
+          </tr>
+        ))}
+      </tbody>
+    </Table>
   );
 }
 

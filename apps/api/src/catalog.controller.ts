@@ -39,6 +39,7 @@ import {
   consolidatedCashSchema,
   openAccountBodySchema,
   openAccountResponseSchema,
+  registerPartnerBodySchema,
   registerPartyBodySchema,
   registerPartyResponseSchema,
 } from "./catalog.schema.js";
@@ -145,6 +146,36 @@ export class CatalogController {
         supplier: input.supplier === true,
         partner: false,
         ...(input.sellerUserId === undefined ? {} : { sellerUserId: input.sellerUserId }),
+      });
+      return { replayed: saved.replayed, commandId: saved.commandId, party: saved.result };
+    }, registerPartyResponseSchema);
+  }
+
+  @Post("partners")
+  @HttpCode(200)
+  @UseGuards(...WRITE_GUARDS)
+  @RequireCapability("session.use")
+  @RequireRole("ADMIN")
+  async createPartner(@Actor() actor: ActorContext, @Req() request: FastifyRequest) {
+    const body = registerPartnerBodySchema.safeParse(request.body);
+    if (!body.success) {
+      throw new BadRequestException(INVALID);
+    }
+    const input = body.data;
+    return this.command(async () => {
+      const saved = await this.catalog.registerParty({
+        workspaceId: actor.workspaceId,
+        actorId: actor.userId,
+        idempotencyKey: idempotencyKey(request),
+        commandId: randomUUID(),
+        correlationId: randomUUID(),
+        partyId: input.partyId,
+        displayName: input.displayName,
+        ...(input.taxId === undefined ? {} : { taxId: input.taxId }),
+        customer: false,
+        seller: false,
+        supplier: false,
+        partner: true,
       });
       return { replayed: saved.replayed, commandId: saved.commandId, party: saved.result };
     }, registerPartyResponseSchema);

@@ -45,6 +45,7 @@ export type WorkspaceInvitationView = {
   workosInvitationId: string;
   status: InvitationStatus;
   invitedByUserId: string | null;
+  linkedSellerPartyId: string | null;
   createdAt: Date;
 };
 
@@ -106,6 +107,7 @@ export function createStoredInvitation(
     role: string;
     workosInvitationId: string;
     invitedByUserId: string | null;
+    linkedSellerPartyId?: string | null;
     now: Date;
   },
 ):
@@ -138,6 +140,7 @@ export function createStoredInvitation(
     workosInvitationId: input.workosInvitationId,
     status: "pending",
     invitedByUserId: input.invitedByUserId,
+    linkedSellerPartyId: input.linkedSellerPartyId ?? null,
     createdAt: input.now,
   };
   invitations.push(invitation);
@@ -359,9 +362,10 @@ export function createSqlWorkspaceAccess(query: Queryable["query"]) {
       role: InvitationRole;
       workosInvitationId: string;
       invitedByUserId: string | null;
+      linkedSellerPartyId?: string | null;
     }) {
       try {
-        await query(`SELECT access.create_workspace_invitation($1, $2, $3, $4, $5, $6, $7)`, [
+        await query(`SELECT access.create_workspace_invitation($1, $2, $3, $4, $5, $6, $7, $8)`, [
           input.id,
           input.workspaceId,
           input.email,
@@ -369,13 +373,14 @@ export function createSqlWorkspaceAccess(query: Queryable["query"]) {
           input.role,
           input.workosInvitationId,
           input.invitedByUserId,
+          input.linkedSellerPartyId ?? null,
         ]);
       } catch (error) {
         const message = messageOf(error);
         if (message.includes("invitation_exists")) {
           return { ok: false as const, conflict: "exists" as const };
         }
-        if (message.includes("invitation_invalid")) {
+        if (message.includes("invitation_invalid") || message.includes("seller_link_missing")) {
           return { ok: false as const, conflict: "invalid" as const };
         }
         throw error;
@@ -463,6 +468,10 @@ function invitationFromRow(row: Record<string, unknown>): WorkspaceInvitationVie
       row.invited_by_user_id === null || row.invited_by_user_id === undefined
         ? null
         : String(row.invited_by_user_id),
+    linkedSellerPartyId:
+      row.linked_seller_party_id === null || row.linked_seller_party_id === undefined
+        ? null
+        : String(row.linked_seller_party_id),
     createdAt: row.created_at instanceof Date ? row.created_at : new Date(String(row.created_at)),
   };
 }

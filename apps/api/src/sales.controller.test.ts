@@ -46,6 +46,57 @@ let app: NestFastifyApplication | undefined;
 let observability: ObservabilityRuntime | undefined;
 
 describe("sales HTTP", () => {
+  it("lists every collection for an admin and only the seller's collections for a seller", async () => {
+    const seen: Array<string | null> = [];
+    const row = {
+      collectionId: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+      collectionDate: "2026-12-01",
+      instrument: "cash" as const,
+      customerPartyId: CUSTOMER,
+      customerName: "Norte",
+      financialAccountId: ACCOUNT,
+      accountName: "Caja",
+      amountMinor: "1000",
+      withholdingAmountMinor: "0",
+      withholdingKind: null,
+      appliedAmountMinor: "1000",
+      saleLabel: "Servicio",
+    };
+    const admin = await boot(
+      "ADMIN",
+      catalog({
+        listCollections: async (_workspaceId, sellerPartyId) => {
+          seen.push(sellerPartyId);
+          return [row];
+        },
+      }),
+    );
+    const listed = await admin.http.inject({
+      method: "GET",
+      url: "/sales/collections",
+      headers: { cookie: `${SESSION_COOKIE_NAME}=${admin.session}` },
+    });
+    expect(listed.statusCode).toBe(200);
+    expect(listed.json()).toEqual([row]);
+
+    const seller = await boot(
+      "SELLER",
+      catalog({
+        listCollections: async (_workspaceId, sellerPartyId) => {
+          seen.push(sellerPartyId);
+          return [];
+        },
+      }),
+    );
+    const own = await seller.http.inject({
+      method: "GET",
+      url: "/sales/collections",
+      headers: { cookie: `${SESSION_COOKIE_NAME}=${seller.session}` },
+    });
+    expect(own.statusCode).toBe(200);
+    expect(seen).toEqual([null, SELLER]);
+  });
+
   afterEach(async () => {
     if (app !== undefined) {
       await app.close();
@@ -571,6 +622,10 @@ function catalog(overrides: Partial<CatalogRead> = {}): CatalogRead {
     recordCollection: async () => {
       throw new Error("not used");
     },
+    listCollections: async () => [],
+    listExpensePayments: async () => [],
+    listCommissionPayments: async () => [],
+    listCashbook: async () => [],
     listReceivedChecks: async () => [],
     depositReceivedCheck: async () => {
       throw new Error("not used");

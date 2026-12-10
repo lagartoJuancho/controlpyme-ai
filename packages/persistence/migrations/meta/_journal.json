@@ -148,6 +148,13 @@
       "when": 1796914400000,
       "tag": "0020_workspace_invitation_functions",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796917409794,
+      "tag": "0021_cashbook_partners_seller_link",
+      "breakpoints": true
     }
   ]
 }

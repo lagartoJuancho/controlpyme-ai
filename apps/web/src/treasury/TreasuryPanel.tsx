@@ -194,15 +194,7 @@ export function TreasuryPanel({
       >
         {transferForm(savedInDrawer)}
       </Drawer>
-      {focus === "movements" ? (
-        <Ledger
-          openings={openings}
-          withdrawals={withdrawals}
-          transfers={transfers}
-          accounts={accountRows}
-          partners={partnerRows}
-        />
-      ) : null}
+      {focus === "movements" ? <Ledger accounts={accountRows} /> : null}
       {shows("opening") ? <OpeningTable rows={openings} accounts={accountRows} /> : null}
       {shows("withdrawal") ? (
         <WithdrawalTable rows={withdrawals} accounts={accountRows} partners={partnerRows} />

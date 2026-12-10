@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { loadMessage } from "../catalog/messages.js";
 import type { CatalogAccount, CatalogParty, LoadResult } from "../catalog/types.js";
 import {
@@ -14,7 +14,18 @@ import {
 } from "../components/ui/index.js";
 import { formatDay } from "../dashboard/range.js";
 import { formatArsMinor, formatUsdMinor } from "../money/format-ars.js";
+import { loadCashbook, type CashbookRow } from "./load.js";
 import type { OpeningRow, TransferRow, WithdrawalRow } from "./types.js";
+
+const KIND_LABEL: Record<CashbookRow["kind"], string> = {
+  opening: "Saldo inicial",
+  collection: "Cobro",
+  check_clearance: "Cheque acreditado",
+  expense_payment: "Pago de gasto",
+  commission_payment: "Pago de comisión",
+  transfer: "Transferencia",
+  partner_withdrawal: "Retiro de socio",
+};
 
 export function OpeningTable({
   rows,
@@ -135,91 +146,23 @@ export function TransferTable({
   );
 }
 
-type LedgerEntry = {
-  id: string;
-  date: string;
-  type: "Saldo inicial" | "Retiro de socio" | "Transferencia";
-  detail: string;
-  accountId: string;
-  signedMinor: string;
-};
-
-/**
- * One list for every movement the API exposes. Each transfer is two entries (out and in).
- * There is no running balance: collections and payments are not listed by the API yet.
- */
-export function Ledger({
-  openings,
-  withdrawals,
-  transfers,
-  accounts,
-  partners,
-}: {
-  openings: LoadResult<OpeningRow[]> | undefined;
-  withdrawals: LoadResult<WithdrawalRow[]> | undefined;
-  transfers: LoadResult<TransferRow[]> | undefined;
-  accounts: CatalogAccount[];
-  partners: CatalogParty[];
-}) {
+/** Chronological cash book. The balance includes movements before the selected dates. */
+export function Ledger({ accounts }: { accounts: CatalogAccount[] }) {
   const [accountId, setAccountId] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
-  if (openings === undefined || withdrawals === undefined || transfers === undefined) {
-    return <Notice>Cargando movimientos…</Notice>;
-  }
-  if (openings.status !== "ok") {
-    return <Notice>{loadMessage(openings)}</Notice>;
-  }
-  if (withdrawals.status !== "ok") {
-    return <Notice>{loadMessage(withdrawals)}</Notice>;
-  }
-  if (transfers.status !== "ok") {
-    return <Notice>{loadMessage(transfers)}</Notice>;
-  }
-  const entries: LedgerEntry[] = [
-    ...openings.data.map((row) => ({
-      id: row.openingBalanceId,
-      date: row.balanceDate,
-      type: "Saldo inicial" as const,
-      detail: row.provenance,
-      accountId: row.financialAccountId,
-      signedMinor: row.amountMinor,
-    })),
-    ...withdrawals.data.map((row) => ({
-      id: row.withdrawalId,
-      date: row.withdrawalDate,
-      type: "Retiro de socio" as const,
-      detail: partnerName(partners, row.partnerPartyId),
-      accountId: row.financialAccountId,
-      signedMinor: `-${row.amountMinor}`,
-    })),
-    ...transfers.data.flatMap((row) => [
-      {
-        id: `${row.transferId}:out`,
-        date: row.transferDate,
-        type: "Transferencia" as const,
-        detail: `A ${accountName(accounts, row.destinationAccountId)}`,
-        accountId: row.sourceAccountId,
-        signedMinor: `-${row.amountMinor}`,
-      },
-      {
-        id: `${row.transferId}:in`,
-        date: row.transferDate,
-        type: "Transferencia" as const,
-        detail: `Desde ${accountName(accounts, row.sourceAccountId)}`,
-        accountId: row.destinationAccountId,
-        signedMinor: row.amountMinor,
-      },
-    ]),
-  ];
-  const visible = entries
-    .filter(
-      (entry) =>
-        (accountId === "" || entry.accountId === accountId) &&
-        (from === "" || entry.date >= from) &&
-        (to === "" || entry.date <= to),
-    )
-    .sort((a, b) => b.date.localeCompare(a.date));
+  const [rows, setRows] = useState<LoadResult<CashbookRow[]> | undefined>();
+  useEffect(() => {
+    let active = true;
+    void loadCashbook({ accountId, from, to }).then((next) => {
+      if (active) {
+        setRows(next);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [accountId, from, to]);
 
   return (
     <div className="grid gap-3">
@@ -231,7 +174,7 @@ export function Ledger({
             value={accountId}
             onChange={(event) => setAccountId(event.target.value)}
           >
-            <option value="">Todas las cuentas</option>
+            <option value="">Caja consolidada</option>
             {accounts.map((account) => (
               <option key={account.accountId} value={account.accountId}>
                 {account.name}
@@ -258,7 +201,11 @@ export function Ledger({
           />
         </label>
       </div>
-      {visible.length === 0 ? (
+      {rows === undefined ? (
+        <Notice>Cargando movimientos…</Notice>
+      ) : rows.status !== "ok" ? (
+        <Notice>{loadMessage(rows)}</Notice>
+      ) : rows.data.length === 0 ? (
         <EmptyState title="No hay movimientos para mostrar." />
       ) : (
         <Table label="Movimientos">
@@ -266,31 +213,38 @@ export function Ledger({
             <tr>
               <Th>Fecha</Th>
               <Th>Tipo</Th>
+              <Th>Descripción</Th>
               <Th>Cuenta</Th>
-              <Th>Detalle</Th>
-              <Th numeric>Importe</Th>
+              <Th numeric>Entrada</Th>
+              <Th numeric>Salida</Th>
+              <Th numeric>Saldo</Th>
             </tr>
           </thead>
           <tbody>
-            {visible.map((entry) => (
-              <tr key={entry.id}>
-                <Td className="whitespace-nowrap">{formatDay(entry.date)}</Td>
+            {rows.data.map((row) => (
+              <tr key={row.movementId}>
+                <Td className="whitespace-nowrap">{formatDay(row.movementDate)}</Td>
                 <Td>
-                  <Badge tone={entry.signedMinor.startsWith("-") ? "neutral" : "success"}>
-                    {entry.type}
+                  <Badge tone={row.direction === "out" ? "neutral" : "success"}>
+                    {KIND_LABEL[row.kind]}
                   </Badge>
                 </Td>
-                <Td>{accountName(accounts, entry.accountId)}</Td>
-                <Td>{entry.detail}</Td>
-                <Td numeric>{formatArsMinor(entry.signedMinor)}</Td>
+                <Td>
+                  {row.description}
+                  {row.counterparty === "" ? "" : ` · ${row.counterparty}`}
+                </Td>
+                <Td>{row.accountName}</Td>
+                <Td numeric>{row.direction === "in" ? formatArsMinor(row.amountMinor) : ""}</Td>
+                <Td numeric>{row.direction === "out" ? formatArsMinor(row.amountMinor) : ""}</Td>
+                <Td numeric>{formatArsMinor(row.balanceMinor)}</Td>
               </tr>
             ))}
           </tbody>
         </Table>
       )}
       <p className="hint">
-        Incluye saldos iniciales, retiros y transferencias. Los cobros, pagos de gastos, comisiones
-        y cheques acreditados todavía no aparecen en esta lista, aunque sí impactan en los saldos.
+        El saldo arrastra los movimientos anteriores al rango. Los aportes de capital no se cargan
+        en tesorería.
       </p>
     </div>
   );

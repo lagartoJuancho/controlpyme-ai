@@ -10,6 +10,7 @@ import {
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 import { collection } from "./collection.js";
+import { commissionPayment } from "./commission.js";
 import { sale } from "./confirmed-sale.js";
 import { expense } from "./expense.js";
 import { payment } from "./payment.js";
@@ -112,8 +113,9 @@ function documentLinkTable(
     | "document_sale_link"
     | "document_expense_link"
     | "document_collection_link"
-    | "document_payment_link",
-  subject: "sale" | "expense" | "collection" | "payment",
+    | "document_payment_link"
+    | "document_commission_payment_link",
+  subject: "sale" | "expense" | "collection" | "payment" | "commission",
   foreignWorkspaceId: AnyPgColumn,
   foreignId: AnyPgColumn,
 ) {
@@ -177,6 +179,12 @@ export const documentPaymentLink = documentLinkTable(
   payment.workspaceId,
   payment.id,
 );
+export const documentCommissionPaymentLink = documentLinkTable(
+  "document_commission_payment_link",
+  "commission",
+  commissionPayment.workspaceId,
+  commissionPayment.id,
+);
 
 export const documentReviewItem = documentsSchema
   .table(
@@ -207,7 +215,7 @@ export const documentReviewItem = documentsSchema
       check("review_item_source", sql`${table.source} IN ('human_upload', 'ai_proposal')`),
       check(
         "review_item_subject_type",
-        sql`${table.subjectType} IS NULL OR ${table.subjectType} IN ('sale', 'expense', 'collection', 'payment')`,
+        sql`${table.subjectType} IS NULL OR ${table.subjectType} IN ('sale', 'expense', 'collection', 'payment', 'commission_payment')`,
       ),
       check(
         "review_item_resolution",

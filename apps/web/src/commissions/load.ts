@@ -35,6 +35,19 @@ export function loadSaleCommissions(): Promise<LoadResult<SaleCommission[]>> {
   return getJson("/commissions");
 }
 
+export type ListedCommissionPayment = {
+  paymentId: string;
+  paymentDate: string;
+  sellerName: string;
+  accountName: string;
+  amountMinor: string;
+  saleLabel: string;
+};
+
+export function loadCommissionPayments(): Promise<LoadResult<ListedCommissionPayment[]>> {
+  return getJson("/commissions/payments");
+}
+
 export function loadCommissionAccounts(): Promise<LoadResult<CatalogAccount[]>> {
   return getJson("/catalog/accounts");
 }
