@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import { Module, type DynamicModule } from "@nestjs/common";
 import type { RuntimeConfig, SecretReference } from "@controlpyme/config";
 import type { ObservabilityRuntime } from "@controlpyme/observability";
@@ -12,6 +13,7 @@ import {
 import {
   createInMemoryPreTenantAccess,
   createPreTenantAccess,
+  LocalDiskBlobStore,
   openCatalogRead,
   type CatalogRead,
   type PreTenantHandle,
@@ -37,7 +39,7 @@ import { HealthController } from "./health.controller.js";
 import { CsrfGuard } from "./csrf.guard.js";
 import { RoleGuard } from "./role.guard.js";
 import { SessionGuard } from "./session.guard.js";
-import { OBSERVABILITY_RUNTIME, RUNTIME_CONFIG } from "./tokens.js";
+import { OBSERVABILITY_RUNTIME, RUNTIME_CONFIG, WORKSPACE_LOOKUP } from "./tokens.js";
 
 export class ApiConfigurationError extends Error {
   constructor(message: string) {
@@ -153,7 +155,19 @@ export async function resolveCatalog(
   const database = encodeURIComponent(config.postgres.database);
   return openCatalogRead(
     `postgresql://${user}:${secret}@${config.postgres.host}:${config.postgres.port}/${database}`,
+    new LocalDiskBlobStore(documentBlobDirectory()),
   );
+}
+
+export function documentBlobDirectory(
+  env: NodeJS.ProcessEnv = process.env,
+  cwd = process.cwd(),
+): string {
+  const configured = env.CPY_DOCUMENT_BLOB_DIR?.trim();
+  if (configured) {
+    return configured;
+  }
+  return join(cwd, "data", "document-blobs");
 }
 
 export async function resolvePreTenant(
@@ -214,6 +228,7 @@ export class AppModule {
         { provide: RUNTIME_CONFIG, useValue: config },
         { provide: OBSERVABILITY_RUNTIME, useValue: observability },
         { provide: PRE_TENANT, useValue: preTenant },
+        { provide: WORKSPACE_LOOKUP, useValue: preTenant },
         { provide: CATALOG, useValue: catalog },
         { provide: WORKOS_CLIENT, useValue: workosClient },
         { provide: IdentityResolutionService, useValue: identity },

@@ -1,0 +1,18 @@
+FROM node:24-bookworm-slim
+
+WORKDIR /app
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends ca-certificates \
+  && rm -rf /var/lib/apt/lists/*
+
+COPY . .
+RUN corepack enable && corepack prepare pnpm@11.22.0 --activate \
+  && pnpm install --frozen-lockfile --ignore-scripts
+
+COPY infra/prod-pi/api-entrypoint.sh /usr/local/bin/api-entrypoint
+RUN chmod 0755 /usr/local/bin/api-entrypoint
+
+ENV NODE_ENV=production
+EXPOSE 3001
+ENTRYPOINT ["api-entrypoint"]
+CMD ["pnpm", "--filter", "@controlpyme/api", "start"]

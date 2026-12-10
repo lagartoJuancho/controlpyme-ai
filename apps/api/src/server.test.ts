@@ -48,8 +48,25 @@ describe("API bootstrap", () => {
       mode: "disabled",
     });
     const app = await createApiApp(config, observability);
+    const protocols: string[] = [];
+    app
+      .getHttpAdapter()
+      .getInstance()
+      .addHook("onRequest", async (request) => {
+        protocols.push(request.protocol);
+      });
     await app.init();
     expect(app.getHttpAdapter().getType()).toBe("fastify");
+    const forwarded = await app
+      .getHttpAdapter()
+      .getInstance()
+      .inject({
+        method: "GET",
+        url: "/health",
+        headers: { "x-forwarded-proto": "https" },
+      });
+    expect(forwarded.statusCode).toBe(200);
+    expect(protocols).toContain("https");
     await app.close();
     await observability.shutdown();
   });

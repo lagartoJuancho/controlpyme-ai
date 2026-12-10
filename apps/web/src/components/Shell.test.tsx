@@ -110,8 +110,9 @@ describe("Shell", () => {
     viSession("ADMIN");
     renderAt("/ventas", "ADMIN");
     await waitFor(() => {
-      expect(screen.getByRole("link", { name: "Ventas" })).toHaveAttribute("aria-current", "page");
+      expect(screen.getByRole("link", { name: "Gastos" })).toBeInTheDocument();
     });
+    expect(screen.getByRole("link", { name: "Ventas" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("link", { name: "Gastos" })).not.toHaveAttribute("aria-current");
   });
 

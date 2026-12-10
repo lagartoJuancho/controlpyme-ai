@@ -19,6 +19,8 @@
     "build": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "migrate": "tsx src/cli-migrate.ts",
+    "migrate:prod": "tsx src/cli-migrate-prod.ts",
+    "bootstrap:prod": "tsx src/cli-bootstrap-prod.ts",
     "seed:local": "tsx src/cli-seed-local.ts",
     "generate": "drizzle-kit generate",
     "check": "tsx src/cli-check.ts && tsx src/cli-migration-drift.ts && tsx src/cli-destructive-migration-gate.ts"

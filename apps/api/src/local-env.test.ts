@@ -36,17 +36,33 @@ EMPTY
     );
   });
 
-  it("ignores .env.local when the process is already staging, production, or test", () => {
-    for (const APP_ENV of ["staging", "production", "test"] as const) {
+  it("ignores .env.local when the process is already staging, production, or test", async () => {
+    const testStartup = resolveStartupEnv(
+      { APP_ENV: "test", SERVICE_NAME: "cpy-api", POSTGRES_PASSWORD: "should-stay-rejected" },
+      { APP_ENV: "local", POSTGRES_PASSWORD: "from-file", CPY_LOCAL_DEV_AUTH: "true" },
+    );
+    expect(testStartup.resolveSecret).toBeUndefined();
+    expect(testStartup.configEnv).toMatchObject({
+      APP_ENV: "test",
+      POSTGRES_PASSWORD: "should-stay-rejected",
+    });
+
+    for (const APP_ENV of ["staging", "production"] as const) {
       const startup = resolveStartupEnv(
-        { APP_ENV, SERVICE_NAME: "cpy-api", POSTGRES_PASSWORD: "should-stay-rejected" },
+        {
+          APP_ENV,
+          SERVICE_NAME: "cpy-api",
+          POSTGRES_PASSWORD: "from-process",
+          POSTGRES_PASSWORD_SECRET_REF: "production/postgres-password",
+        },
         { APP_ENV: "local", POSTGRES_PASSWORD: "from-file", CPY_LOCAL_DEV_AUTH: "true" },
       );
-      expect(startup.resolveSecret).toBeUndefined();
-      expect(startup.configEnv).toMatchObject({
-        APP_ENV,
-        POSTGRES_PASSWORD: "should-stay-rejected",
-      });
+      expect(startup.configEnv.POSTGRES_PASSWORD).toBeUndefined();
+      expect(startup.configEnv.CPY_LOCAL_DEV_AUTH).toBeUndefined();
+      expect(startup.configEnv.APP_ENV).toBe(APP_ENV);
+      await expect(
+        startup.resolveSecret?.(createSecretReference("production/postgres-password")),
+      ).resolves.toBe("from-process");
     }
   });
 

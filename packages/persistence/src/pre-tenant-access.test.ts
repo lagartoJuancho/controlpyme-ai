@@ -311,4 +311,29 @@ describe("in-memory pre-tenant access", () => {
     await access.reset();
     expect(await access.findMembership("user-1", "workspace-1")).toBeNull();
   });
+
+  it("reads one workspace by id through the definer function", async () => {
+    const memory = createInMemoryPreTenantAccess();
+    expect(await memory.findWorkspaceById("workspace-1")).toBeNull();
+    await memory.insertWorkspace({
+      id: "workspace-1",
+      name: "Trazzo",
+      workosOrganizationId: "org_trazzo",
+    });
+    expect(await memory.findWorkspaceById("workspace-1")).toMatchObject({ name: "Trazzo" });
+
+    const db = scripted([
+      {
+        rows: [{ id: "workspace-1", name: "Trazzo", workos_organization_id: "org_trazzo" }],
+      },
+    ]);
+    const access = createSqlPreTenantAccess(db);
+    expect(await access.findWorkspaceById("workspace-1")).toEqual({
+      id: "workspace-1",
+      name: "Trazzo",
+      workosOrganizationId: "org_trazzo",
+    });
+    expect(db.calls[0]?.text).toContain("lookup_workspace_by_id");
+    expect(db.calls[0]?.text).not.toContain("FROM access.workspace");
+  });
 });

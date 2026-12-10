@@ -209,18 +209,28 @@ export function parseRuntimeConfig(source: EnvSource): RuntimeConfig {
 }
 
 /**
- * Drops raw secret values before parseRuntimeConfig. Only legal for APP_ENV=local.
- * Staging and production must keep failing closed when those keys are present.
+ * Copies an env source without the raw secret keys that parseRuntimeConfig rejects.
+ * The caller keeps the original source for a resolver. This does not authorize
+ * putting those values into RuntimeConfig.
  */
-export function configEnvWithoutSecretValues(source: EnvSource): EnvSource {
-  if (source.APP_ENV !== "local") {
-    throw new Error("refusing to strip secret values outside APP_ENV=local");
-  }
+export function omitDirectSecretValues(source: EnvSource): EnvSource {
   const next: Record<string, string | undefined> = { ...source };
   for (const key of REJECTED_SECRET_VALUE_KEYS) {
     delete next[key];
   }
   return next;
+}
+
+/**
+ * Drops raw secret values before parseRuntimeConfig. Only legal for APP_ENV=local.
+ * Staging and production must keep failing closed when those keys are present
+ * on a direct parseRuntimeConfig call.
+ */
+export function configEnvWithoutSecretValues(source: EnvSource): EnvSource {
+  if (source.APP_ENV !== "local") {
+    throw new Error("refusing to strip secret values outside APP_ENV=local");
+  }
+  return omitDirectSecretValues(source);
 }
 
 function localSecretEnvKey(id: string): string {
@@ -269,4 +279,75 @@ export function createLocalSecretResolver(
 
 export function loadRuntimeConfig(source: EnvSource): RuntimeConfig {
   return parseRuntimeConfig(source);
+}
+
+function mountedSecretEnvKey(id: string): string {
+  return `CPY_SECRET_${id.replaceAll("/", "__")}`;
+}
+
+export type SecretFileReader = (path: string) => string;
+
+function readMountedFile(readFile: SecretFileReader, path: string): string {
+  let text: string;
+  try {
+    text = readFile(path);
+  } catch {
+    throw new Error("mounted secret file cannot be read");
+  }
+  const value = text.trim();
+  if (value === "") {
+    throw new Error("mounted secret is empty");
+  }
+  return value;
+}
+
+function firstNonEmpty(source: EnvSource, key: string): string | undefined {
+  const value = source[key]?.trim();
+  return value === undefined || value === "" ? undefined : value;
+}
+
+/**
+ * Resolves a SecretReference for APP_ENV=staging or production from process env
+ * or a mounted file. Direct parseRuntimeConfig still rejects raw secret keys.
+ * The error text never includes the secret value or the file path.
+ */
+export function createMountedSecretResolver(
+  source: EnvSource,
+  readFile: SecretFileReader,
+): (secret: import("./secret-reference.js").SecretReference) => Promise<string> {
+  return async (secret) => {
+    if (source.APP_ENV !== "staging" && source.APP_ENV !== "production") {
+      throw new Error("mounted secret resolver is refused outside staging and production");
+    }
+    const namedKey = mountedSecretEnvKey(secret.id);
+    const named = firstNonEmpty(source, namedKey);
+    if (named !== undefined) {
+      return named;
+    }
+    const namedFile = firstNonEmpty(source, `${namedKey}_FILE`);
+    if (namedFile !== undefined) {
+      return readMountedFile(readFile, namedFile);
+    }
+    if (secret.id === source.POSTGRES_PASSWORD_SECRET_REF?.trim()) {
+      const password = firstNonEmpty(source, "POSTGRES_PASSWORD");
+      if (password !== undefined) {
+        return password;
+      }
+      const passwordFile = firstNonEmpty(source, "POSTGRES_PASSWORD_FILE");
+      if (passwordFile !== undefined) {
+        return readMountedFile(readFile, passwordFile);
+      }
+    }
+    if (secret.id === source.WORKOS_API_KEY_SECRET_REF?.trim()) {
+      const apiKey = firstNonEmpty(source, "WORKOS_API_KEY");
+      if (apiKey !== undefined) {
+        return apiKey;
+      }
+      const apiKeyFile = firstNonEmpty(source, "WORKOS_API_KEY_FILE");
+      if (apiKeyFile !== undefined) {
+        return readMountedFile(readFile, apiKeyFile);
+      }
+    }
+    throw new Error("mounted secret is unset");
+  };
 }

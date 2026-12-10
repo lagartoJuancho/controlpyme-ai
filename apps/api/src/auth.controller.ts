@@ -38,7 +38,12 @@ import {
   RequireCapability,
 } from "./authorization.guard.js";
 import { SESSION_COOKIE_NAME, SessionGuard } from "./session.guard.js";
-import { OBSERVABILITY_RUNTIME, RUNTIME_CONFIG } from "./tokens.js";
+import {
+  OBSERVABILITY_RUNTIME,
+  RUNTIME_CONFIG,
+  WORKSPACE_LOOKUP,
+  type WorkspaceLookup,
+} from "./tokens.js";
 
 export const WORKOS_CLIENT = Symbol("WORKOS_CLIENT");
 export const IDENTITY_RESOLVER = Symbol("IDENTITY_RESOLVER");
@@ -112,6 +117,7 @@ export class AuthController {
     @Inject(OBSERVABILITY_RUNTIME) private readonly observability: ObservabilityRuntime,
     @Inject(AUTH_COOKIE_POLICY) private readonly cookies: AuthCookiePolicy,
     @Inject(RUNTIME_CONFIG) private readonly config: RuntimeConfig,
+    @Inject(WORKSPACE_LOOKUP) private readonly workspaces: WorkspaceLookup,
   ) {}
 
   @Get("login")
@@ -167,8 +173,8 @@ export class AuthController {
       if (resolved.membershipStatus !== "ACTIVE") {
         throw new IdentityResolutionError("Membership is not active", "membership_not_found");
       }
-      const csrfToken = await this.openSession(reply, resolved, authResult.sessionId);
-      return reply.status(HttpStatus.OK).send({ authenticated: true, csrfToken });
+      await this.openSession(reply, resolved, authResult.sessionId);
+      return reply.redirect("/", 302);
     } catch (error) {
       this.logAuthFailure(error);
       return reply.status(HttpStatus.UNAUTHORIZED).send(GENERIC_AUTH_ERROR);
@@ -198,8 +204,10 @@ export class AuthController {
   @RequireCapability("session.use")
   async me(@Actor() actor: ActorContext, @Req() request: FastifyRequest) {
     const csrfCookie = request.cookies?.[CSRF_COOKIE_NAME];
+    const workspace = await this.workspaces.findWorkspaceById(actor.workspaceId);
     return {
       ...toActorView(actor),
+      workspaceName: workspace?.name ?? null,
       csrfToken: typeof csrfCookie === "string" && csrfCookie.length > 0 ? csrfCookie : null,
     };
   }

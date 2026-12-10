@@ -7,6 +7,7 @@ import {
   ConfigValidationError,
   configEnvWithoutSecretValues,
   createLocalSecretResolver,
+  createMountedSecretResolver,
   createSecretReference,
   isSecretReference,
   loadRuntimeConfig,
@@ -232,6 +233,87 @@ describe("runtime config", () => {
         createSecretReference("local/dev-postgres-password"),
       ),
     ).rejects.toThrow(/local secret is unset/);
+  });
+
+  it("resolves staging and production secrets from env or a mounted file", async () => {
+    const secret = "replace-me";
+    const unread = () => {
+      throw new Error("file reader was not needed");
+    };
+    const resolver = createMountedSecretResolver(
+      {
+        APP_ENV: "production",
+        POSTGRES_PASSWORD_SECRET_REF: "production/postgres-password",
+        POSTGRES_PASSWORD: secret,
+        "CPY_SECRET_production__workos-api-key": "workos-value",
+        "CPY_SECRET_production__from-file_FILE": "/run/secrets/from-file",
+      },
+      unread,
+    );
+    await expect(resolver(createSecretReference("production/postgres-password"))).resolves.toBe(
+      secret,
+    );
+    await expect(resolver(createSecretReference("production/workos-api-key"))).resolves.toBe(
+      "workos-value",
+    );
+    await expect(
+      createMountedSecretResolver(
+        {
+          APP_ENV: "staging",
+          CPY_SECRET_staging__blob_FILE: "/run/secrets/blob",
+        },
+        () => `  ${secret}\n`,
+      )(createSecretReference("staging/blob")),
+    ).resolves.toBe(secret);
+    await expect(
+      createMountedSecretResolver(
+        { APP_ENV: "production", CPY_SECRET_production__missing_FILE: "/missing" },
+        () => {
+          throw new Error(`ENOENT super-secret ${secret}`);
+        },
+      )(createSecretReference("production/missing")),
+    ).rejects.toThrow(/^mounted secret file cannot be read$/);
+    await expect(
+      createMountedSecretResolver(
+        { APP_ENV: "local", POSTGRES_PASSWORD: secret },
+        unread,
+      )(createSecretReference("production/postgres-password")),
+    ).rejects.toThrow(/refused outside staging and production/);
+    await expect(resolver(createSecretReference("production/absent"))).rejects.toThrow(
+      /mounted secret is unset/,
+    );
+    await expect(
+      createMountedSecretResolver(
+        {
+          APP_ENV: "production",
+          POSTGRES_PASSWORD_SECRET_REF: "production/postgres-password",
+          POSTGRES_PASSWORD_FILE: "/run/secrets/db",
+          WORKOS_API_KEY_SECRET_REF: "production/workos-api-key",
+          WORKOS_API_KEY: "workos-direct",
+        },
+        () => "from-file",
+      )(createSecretReference("production/postgres-password")),
+    ).resolves.toBe("from-file");
+    await expect(
+      createMountedSecretResolver(
+        {
+          APP_ENV: "production",
+          WORKOS_API_KEY_SECRET_REF: "production/workos-api-key",
+          WORKOS_API_KEY: "workos-direct",
+        },
+        unread,
+      )(createSecretReference("production/workos-api-key")),
+    ).resolves.toBe("workos-direct");
+    await expect(
+      createMountedSecretResolver(
+        {
+          APP_ENV: "production",
+          WORKOS_API_KEY_SECRET_REF: "production/workos-api-key",
+          WORKOS_API_KEY_FILE: "/run/secrets/workos",
+        },
+        () => "   ",
+      )(createSecretReference("production/workos-api-key")),
+    ).rejects.toThrow(/^mounted secret is empty$/);
   });
 
   it("fails closed for an invalid HTTP port", () => {

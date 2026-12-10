@@ -65,6 +65,7 @@ export interface PreTenantAccess {
   deleteExpiredSessions(now: Date): Promise<number>;
   findUsersByWorkosUserId(workosUserId: string): Promise<PreTenantUser[]>;
   findWorkspacesByWorkosOrganizationId(workosOrganizationId: string): Promise<PreTenantWorkspace[]>;
+  findWorkspaceById(workspaceId: string): Promise<PreTenantWorkspace | null>;
 }
 
 export interface PreTenantFixtures {
@@ -288,6 +289,16 @@ export function createSqlPreTenantAccess(db: SqlQueryable): PreTenantHandle {
       return result.rows.map((item) => workspaceFromRow(row(item)));
     },
 
+    async findWorkspaceById(workspaceId) {
+      const result = await query(
+        `SELECT id, name, workos_organization_id
+         FROM access.lookup_workspace_by_id($1)`,
+        [workspaceId],
+      );
+      const first = result.rows[0];
+      return first === undefined ? null : workspaceFromRow(row(first));
+    },
+
     async reset() {
       await query("DELETE FROM access.session");
       await query("DELETE FROM access.membership");
@@ -475,6 +486,11 @@ export class InMemoryPreTenantAccess implements PreTenantHandle {
       .filter((workspace) => workspace.workosOrganizationId === workosOrganizationId)
       .slice(0, 2)
       .map((workspace) => ({ ...workspace }));
+  }
+
+  async findWorkspaceById(workspaceId: string): Promise<PreTenantWorkspace | null> {
+    const workspace = this.workspaces.find((item) => item.id === workspaceId);
+    return workspace === undefined ? null : { ...workspace };
   }
 
   async reset(): Promise<void> {

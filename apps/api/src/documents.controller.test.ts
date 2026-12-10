@@ -772,7 +772,7 @@ async function boot(role: "ADMIN" | "OPERATOR" | "OWNER" | "SELLER", catalogRead
     url: `/auth/callback?code=good&state=${encodeURIComponent(state)}`,
     headers: { cookie: `${OAUTH_STATE_COOKIE}=${state}; ${PKCE_COOKIE}=${verifier}` },
   });
-  expect(callback.statusCode).toBe(200);
+  expect(callback.statusCode).toBe(302);
   return {
     http,
     session: cookieValue(callback.headers, SESSION_COOKIE_NAME),

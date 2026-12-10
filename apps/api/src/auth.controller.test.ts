@@ -205,13 +205,11 @@ describe("auth HTTP", () => {
       url: `/auth/callback?code=good&state=${encodeURIComponent(state)}`,
       headers: { cookie: `${OAUTH_STATE_COOKIE}=${state}; ${PKCE_COOKIE}=${verifier}` },
     });
-    expect(callback.statusCode).toBe(200);
-    const body = callback.json() as { authenticated: boolean; csrfToken: string };
-    expect(body.authenticated).toBe(true);
-    expect(body).not.toHaveProperty("message");
+    expect(callback.statusCode).toBe(302);
+    expect(callback.headers.location).toBe("/");
     const session = cookieValue(callback.headers, SESSION_COOKIE_NAME);
     const csrf = cookieValue(callback.headers, CSRF_COOKIE_NAME);
-    expect(csrf).toBe(body.csrfToken);
+    expect(csrf.length).toBeGreaterThan(0);
     expect(
       cookieLines(callback.headers).find((line) => line.startsWith(`${SESSION_COOKIE_NAME}=`)),
     ).toContain("HttpOnly");
@@ -230,6 +228,7 @@ describe("auth HTTP", () => {
       workspaceId: WORKSPACE,
       authorizationVersion: 3,
       role: "ADMIN",
+      workspaceName: "Acme",
       capabilities: ["session.use", "access.membership.read", "access.membership.mutate"],
       authAssurance: { level: "session" },
     });
