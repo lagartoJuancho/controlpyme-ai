@@ -1,4 +1,15 @@
-import { index, integer, pgSchema, primaryKey, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import {
+  check,
+  index,
+  integer,
+  pgSchema,
+  primaryKey,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
 import { tenantWorkspacePolicy, userVisibleInCurrentWorkspacePolicy } from "./rls.js";
 
 /**
@@ -20,6 +31,7 @@ export const membershipRoleEnum = accessSchema.enum("membership_role", [
   "OPERATOR",
   "SELLER",
   "OWNER",
+  "ACCOUNTANT",
 ]);
 
 /**
@@ -152,6 +164,47 @@ export const session = accessSchema
       // Expired sessions cleanup
       index("session_expires_at_idx").on(table.expiresAt),
       tenantWorkspacePolicy("session_workspace"),
+    ],
+  )
+  .enableRLS();
+
+/**
+ * Email invitation to a workspace. Acceptance is a pre-tenant function because
+ * the invited person has no session yet. RLS still hides the table from a
+ * pooled session that has no workspace.
+ */
+export const workspaceInvitation = accessSchema
+  .table(
+    "workspace_invitation",
+    {
+      id: uuid("id").primaryKey().notNull(),
+      workspaceId: uuid("workspace_id")
+        .notNull()
+        .references(() => workspace.id, { onDelete: "cascade" }),
+      email: text("email").notNull(),
+      displayName: text("display_name"),
+      role: membershipRoleEnum("role").notNull(),
+      workosInvitationId: text("workos_invitation_id").notNull(),
+      status: text("status").notNull(),
+      invitedByUserId: uuid("invited_by_user_id").references(() => user.id, {
+        onDelete: "set null",
+      }),
+      createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
+        .notNull()
+        .defaultNow(),
+      updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" })
+        .notNull()
+        .defaultNow(),
+    },
+    (table) => [
+      uniqueIndex("workspace_invitation_pending_email")
+        .on(table.workspaceId, table.email)
+        .where(sql`${table.status} = 'pending'`),
+      check(
+        "workspace_invitation_status",
+        sql`${table.status} IN ('pending', 'accepted', 'revoked')`,
+      ),
+      tenantWorkspacePolicy("workspace_invitation_workspace"),
     ],
   )
   .enableRLS();

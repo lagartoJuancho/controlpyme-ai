@@ -45,7 +45,7 @@ export type PaymentInput = {
   allocations: Array<{ expenseId: string; amountMinor: string }>;
 };
 
-export type ExpenseRole = "ADMIN" | "OPERATOR" | "OWNER" | "SELLER";
+export type ExpenseRole = "ADMIN" | "OPERATOR" | "OWNER" | "SELLER" | "ACCOUNTANT";
 
 export type ExpenseSession =
   { status: "hidden" } | { status: "ready"; role: ExpenseRole; csrfToken: string };

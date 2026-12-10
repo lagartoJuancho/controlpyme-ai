@@ -6,3 +6,4 @@ export type WorkspaceLookup = {
 };
 
 export const WORKSPACE_LOOKUP = Symbol("WORKSPACE_LOOKUP");
+export const PRE_TENANT = Symbol("PRE_TENANT");

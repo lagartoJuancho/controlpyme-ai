@@ -141,7 +141,13 @@ function sellerPartyId(scopes: unknown): string | undefined {
 }
 
 function isSalesRole(role: unknown): role is SalesRole {
-  return role === "ADMIN" || role === "OPERATOR" || role === "OWNER" || role === "SELLER";
+  return (
+    role === "ADMIN" ||
+    role === "OPERATOR" ||
+    role === "OWNER" ||
+    role === "SELLER" ||
+    role === "ACCOUNTANT"
+  );
 }
 
 async function postCommand(

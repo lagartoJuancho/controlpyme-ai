@@ -10,6 +10,12 @@ export interface WorkOSAuthResult {
   name?: string;
   organizationId: string;
   sessionId?: string;
+  emailVerified?: boolean;
+}
+
+export interface WorkOSInvitationRequest {
+  email: string;
+  organizationId: string;
 }
 
 export interface AuthorizationUrlParams {
@@ -24,6 +30,8 @@ export interface AuthorizationUrlParams {
 export interface IWorkOSClient {
   verifyAuthCode(code: string, codeVerifier: string): Promise<WorkOSAuthResult>;
   getAuthorizationUrl(params: AuthorizationUrlParams): string;
+  sendInvitation(input: WorkOSInvitationRequest): Promise<{ id: string }>;
+  revokeInvitation(invitationId: string): Promise<void>;
 }
 
 /**
@@ -32,6 +40,8 @@ export interface IWorkOSClient {
 export class FakeWorkOSClient implements IWorkOSClient {
   private codes = new Map<string, WorkOSAuthResult>();
   private shouldFailClosed = false;
+  readonly sentInvitations: WorkOSInvitationRequest[] = [];
+  readonly revokedInvitations: string[] = [];
 
   registerCode(code: string, result: WorkOSAuthResult): void {
     this.codes.set(code, result);
@@ -53,6 +63,15 @@ export class FakeWorkOSClient implements IWorkOSClient {
       throw new Error("Invalid auth code");
     }
     return result;
+  }
+
+  async sendInvitation(input: WorkOSInvitationRequest): Promise<{ id: string }> {
+    this.sentInvitations.push(input);
+    return { id: `invitation_test_${this.sentInvitations.length}` };
+  }
+
+  async revokeInvitation(invitationId: string): Promise<void> {
+    this.revokedInvitations.push(invitationId);
   }
 
   getAuthorizationUrl(params: AuthorizationUrlParams): string {

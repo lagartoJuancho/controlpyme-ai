@@ -86,7 +86,13 @@ export function recordTransfer(csrfToken: string, input: TransferInput): Promise
 }
 
 function isTreasuryRole(role: unknown): role is TreasuryRole {
-  return role === "ADMIN" || role === "OPERATOR" || role === "OWNER" || role === "SELLER";
+  return (
+    role === "ADMIN" ||
+    role === "OPERATOR" ||
+    role === "OWNER" ||
+    role === "SELLER" ||
+    role === "ACCOUNTANT"
+  );
 }
 
 async function postCommand(

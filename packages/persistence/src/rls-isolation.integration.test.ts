@@ -224,8 +224,12 @@ describe.runIf(runIntegration)("runtime RLS isolation (PostgreSQL 18)", () => {
        ORDER BY 1`,
     );
     expect(executable.rows.map((row) => row.signature)).toEqual([
+      "access.accept_workspace_invitation",
+      "access.create_workspace_invitation",
       "access.delete_expired_sessions",
       "access.insert_session",
+      "access.list_workspace_invitations",
+      "access.list_workspace_members",
       "access.lookup_membership",
       "access.lookup_session_by_token_hash",
       "access.lookup_user_by_workos_user_id",
@@ -233,6 +237,9 @@ describe.runIf(runIntegration)("runtime RLS isolation (PostgreSQL 18)", () => {
       "access.lookup_workspace_by_workos_organization_id",
       "access.revoke_session",
       "access.revoke_sessions_for_user",
+      "access.revoke_workspace_invitation",
+      "access.set_workspace_member_role",
+      "access.set_workspace_member_status",
       "access.touch_session",
     ]);
   });

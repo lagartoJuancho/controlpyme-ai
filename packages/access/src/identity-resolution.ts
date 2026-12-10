@@ -9,7 +9,7 @@ import type { PreTenantAccess } from "@controlpyme/persistence";
 export interface ResolvedIdentity {
   userId: string;
   workspaceId: string;
-  role: "ADMIN" | "OPERATOR" | "SELLER" | "OWNER";
+  role: "ADMIN" | "OPERATOR" | "SELLER" | "OWNER" | "ACCOUNTANT";
   membershipStatus: "INVITED" | "ACTIVE" | "SUSPENDED" | "DEACTIVATED";
   authorizationVersion: number;
 }

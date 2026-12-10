@@ -149,6 +149,13 @@ $$;
 -- ============================================================================
 
 GRANT EXECUTE ON FUNCTION
+  access.accept_workspace_invitation(uuid, text, text, text, text),
+  access.create_workspace_invitation(uuid, uuid, text, text, text, text, uuid),
+  access.list_workspace_invitations(uuid),
+  access.list_workspace_members(uuid),
+  access.revoke_workspace_invitation(uuid, uuid),
+  access.set_workspace_member_role(uuid, uuid, text),
+  access.set_workspace_member_status(uuid, uuid, text),
   access.lookup_session_by_token_hash(text),
   access.insert_session(uuid, text, uuid, uuid, text, timestamptz, integer, timestamptz, timestamptz, timestamptz, timestamptz),
   access.touch_session(uuid, timestamptz),

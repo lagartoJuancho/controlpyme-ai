@@ -50,7 +50,7 @@ export type CollectionInput = {
   allocations: Array<{ saleId: string; amountMinor: string }>;
 };
 
-export type SalesRole = "ADMIN" | "OPERATOR" | "OWNER" | "SELLER";
+export type SalesRole = "ADMIN" | "OPERATOR" | "OWNER" | "SELLER" | "ACCOUNTANT";
 
 export type SalesSession =
   | { status: "hidden" }

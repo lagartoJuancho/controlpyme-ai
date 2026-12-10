@@ -35,7 +35,9 @@ import { ChecksController } from "./checks.controller.js";
 import { CommissionsController } from "./commissions.controller.js";
 import { TreasuryController } from "./treasury.controller.js";
 import { SalesController } from "./sales.controller.js";
+import { AccessController } from "./access.controller.js";
 import { HealthController } from "./health.controller.js";
+import { PRE_TENANT } from "./tokens.js";
 import { CsrfGuard } from "./csrf.guard.js";
 import { RoleGuard } from "./role.guard.js";
 import { SessionGuard } from "./session.guard.js";
@@ -57,6 +59,8 @@ function localDevWorkosClient(): IWorkOSClient {
   return {
     getAuthorizationUrl: refused,
     verifyAuthCode: async () => refused(),
+    sendInvitation: async () => refused(),
+    revokeInvitation: async () => refused(),
   };
 }
 
@@ -66,8 +70,6 @@ export type ApiAppOptions = {
   workosClient?: IWorkOSClient;
   catalog?: CatalogRead;
 };
-
-export const PRE_TENANT = Symbol("PRE_TENANT");
 
 async function resolveSecretValue(
   secret: SecretReference,
@@ -223,6 +225,7 @@ export class AppModule {
         CommissionsController,
         ChecksController,
         DocumentsController,
+        AccessController,
       ],
       providers: [
         { provide: RUNTIME_CONFIG, useValue: config },

@@ -183,7 +183,13 @@ function movementBody(input: MovementInput): unknown {
 }
 
 function isDocumentRole(role: unknown): role is DocumentRole {
-  return role === "ADMIN" || role === "OPERATOR" || role === "OWNER" || role === "SELLER";
+  return (
+    role === "ADMIN" ||
+    role === "OPERATOR" ||
+    role === "OWNER" ||
+    role === "SELLER" ||
+    role === "ACCOUNTANT"
+  );
 }
 
 async function send(

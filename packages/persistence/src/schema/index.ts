@@ -85,4 +85,5 @@ export {
   session,
   user,
   workspace,
+  workspaceInvitation,
 } from "./access-identity.js";

@@ -62,6 +62,7 @@ const READ_ROLES = [
   "OPERATOR",
   "OWNER",
   "SELLER",
+  "ACCOUNTANT",
 ] as const satisfies readonly MembershipRole[];
 const COLLECT_ROLES = ["ADMIN", "OPERATOR", "SELLER"] as const satisfies readonly MembershipRole[];
 const PROPOSE_ROLES = ["ADMIN", "SELLER"] as const satisfies readonly MembershipRole[];

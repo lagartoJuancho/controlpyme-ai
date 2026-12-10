@@ -93,6 +93,7 @@ describe("pre-tenant SQL adapter", () => {
       { rows: [] },
       { rows: [] },
       { rows: [] },
+      { rows: [] },
     ]);
     const access = createSqlPreTenantAccess(db);
 

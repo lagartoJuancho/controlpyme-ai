@@ -70,7 +70,13 @@ export function recordCommissionPayment(
 }
 
 function isCommissionRole(role: unknown): role is CommissionRole {
-  return role === "ADMIN" || role === "OPERATOR" || role === "OWNER" || role === "SELLER";
+  return (
+    role === "ADMIN" ||
+    role === "OPERATOR" ||
+    role === "OWNER" ||
+    role === "SELLER" ||
+    role === "ACCOUNTANT"
+  );
 }
 
 async function postCommand(

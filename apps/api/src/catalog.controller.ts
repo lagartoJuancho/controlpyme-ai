@@ -55,8 +55,13 @@ const OPERATING_ROLES = [
   "OPERATOR",
   "OWNER",
   "SELLER",
+  "ACCOUNTANT",
 ] as const satisfies readonly MembershipRole[];
 const TREASURY_ROLES = ["ADMIN", "OPERATOR", "OWNER"] as const satisfies readonly MembershipRole[];
+const TREASURY_READ_ROLES = [
+  ...TREASURY_ROLES,
+  "ACCOUNTANT",
+] as const satisfies readonly MembershipRole[];
 const WRITE_GUARDS = [SessionGuard, CapabilityGuard, RoleGuard, CsrfGuard] as const;
 const UNREADABLE = { error: "No pudimos leer el catálogo." };
 const INVALID = { error: "Revisá los datos." };
@@ -85,7 +90,7 @@ export class CatalogController {
 
   @Get("suppliers")
   @RequireCapability("session.use")
-  @RequireRole(...TREASURY_ROLES)
+  @RequireRole(...TREASURY_READ_ROLES)
   async suppliers(@Actor() actor: ActorContext) {
     return this.read(() => this.catalog.listSuppliers(actor.workspaceId), catalogPartiesSchema);
   }
@@ -99,14 +104,14 @@ export class CatalogController {
 
   @Get("balances")
   @RequireCapability("session.use")
-  @RequireRole(...TREASURY_ROLES)
+  @RequireRole(...TREASURY_READ_ROLES)
   async balances(@Actor() actor: ActorContext) {
     return this.read(() => this.catalog.listBalances(actor.workspaceId), catalogBalancesSchema);
   }
 
   @Get("cash")
   @RequireCapability("session.use")
-  @RequireRole(...TREASURY_ROLES)
+  @RequireRole(...TREASURY_READ_ROLES)
   async cash(@Actor() actor: ActorContext) {
     return this.read(async () => {
       const balanceMinor = await this.catalog.readConsolidatedCash(actor.workspaceId);

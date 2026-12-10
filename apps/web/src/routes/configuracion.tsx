@@ -8,6 +8,7 @@ import { CommissionsPanel } from "../commissions/CommissionsPanel.js";
 import { useSearchParam } from "../navigation/search.js";
 import { TreasuryPanel } from "../treasury/TreasuryPanel.js";
 import { ModulePlaceholder } from "../components/ModulePlaceholder.js";
+import { UsersPanel } from "../access/UsersPanel.js";
 
 const SECTIONS = [
   { id: "cuentas", label: "Cuentas y cajas" },
@@ -17,6 +18,7 @@ const SECTIONS = [
   { id: "vendedores", label: "Vendedores y comisiones" },
   { id: "socios", label: "Socios" },
   { id: "auditoria", label: "Auditoría" },
+  { id: "usuarios", label: "Usuarios" },
 ] as const;
 
 type SectionId = (typeof SECTIONS)[number]["id"];
@@ -73,6 +75,7 @@ function ConfiguracionPage() {
             </div>
           ) : null}
           {section === "socios" ? <PartnerList /> : null}
+          {section === "usuarios" ? <UsersPanel /> : null}
           {section === "auditoria" ? (
             <ModulePlaceholder
               moduleName="Auditoría"

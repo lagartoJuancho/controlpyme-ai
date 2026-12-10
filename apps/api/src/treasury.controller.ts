@@ -56,6 +56,7 @@ const READ_ROLES = [
   "OPERATOR",
   "OWNER",
   "SELLER",
+  "ACCOUNTANT",
 ] as const satisfies readonly MembershipRole[];
 const WRITE_ROLES = ["ADMIN", "OPERATOR"] as const satisfies readonly MembershipRole[];
 const UNREADABLE = { error: "No pudimos leer la caja." };

@@ -34,7 +34,7 @@ export interface AuthAssurance {
 /**
  * Membership role (D-ARCH-244).
  */
-export type MembershipRole = "ADMIN" | "OPERATOR" | "SELLER" | "OWNER";
+export type MembershipRole = "ADMIN" | "OPERATOR" | "SELLER" | "OWNER" | "ACCOUNTANT";
 
 /**
  * Membership lifecycle status (D-ARCH-272).

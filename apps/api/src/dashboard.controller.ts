@@ -32,6 +32,7 @@ const OPERATING_ROLES = [
   "OPERATOR",
   "OWNER",
   "SELLER",
+  "ACCOUNTANT",
 ] as const satisfies readonly MembershipRole[];
 const INVALID_RANGE = { error: "Revisá el rango de fechas." };
 const UNREADABLE = { error: "No pudimos leer el inicio." };

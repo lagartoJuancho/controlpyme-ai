@@ -12,6 +12,7 @@ export const API_PROXY_PREFIXES = [
   "/checks",
   "/documents",
   "/dashboard",
+  "/access",
 ] as const;
 
 export function apiDevProxy(target = process.env.VITE_API_PROXY_TARGET || "http://127.0.0.1:3001") {

@@ -1,4 +1,4 @@
-export type CommissionRole = "ADMIN" | "OPERATOR" | "OWNER" | "SELLER";
+export type CommissionRole = "ADMIN" | "OPERATOR" | "OWNER" | "SELLER" | "ACCOUNTANT";
 
 export type CommissionSession =
   { status: "hidden" } | { status: "ready"; role: CommissionRole; csrfToken: string };

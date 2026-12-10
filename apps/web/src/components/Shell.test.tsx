@@ -96,6 +96,17 @@ describe("Shell", () => {
     expect((await screen.findAllByText("Trazzo")).length).toBeGreaterThan(0);
   });
 
+  it("lets an accountant read the company and hides configuration and Nuevo", async () => {
+    viSession("ACCOUNTANT");
+    renderAt("/", "ACCOUNTANT");
+    await waitFor(() => {
+      expect(screen.getByRole("link", { name: "Tesorería" })).toBeInTheDocument();
+    });
+    expect(screen.getByRole("link", { name: "Auditoría" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Configuración" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Nuevo" })).not.toBeInTheDocument();
+  });
+
   it("hides Nuevo from an owner", async () => {
     viSession("OWNER");
     renderAt("/", "OWNER");

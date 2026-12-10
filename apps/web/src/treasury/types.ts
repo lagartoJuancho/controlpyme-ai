@@ -1,4 +1,4 @@
-export type TreasuryRole = "ADMIN" | "OPERATOR" | "OWNER" | "SELLER";
+export type TreasuryRole = "ADMIN" | "OPERATOR" | "OWNER" | "SELLER" | "ACCOUNTANT";
 
 export type TreasurySession =
   { status: "hidden" } | { status: "ready"; role: TreasuryRole; csrfToken: string };

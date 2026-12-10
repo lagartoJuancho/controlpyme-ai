@@ -1,4 +1,4 @@
-export type AppRole = "ADMIN" | "OPERATOR" | "OWNER" | "SELLER";
+export type AppRole = "ADMIN" | "OPERATOR" | "OWNER" | "SELLER" | "ACCOUNTANT";
 
 export interface NavItem {
   to: string;
@@ -19,14 +19,24 @@ const tesoreria: NavItem = { to: "/tesoreria", label: "Tesorería" };
 const socios: NavItem = { to: "/socios", label: "Socios" };
 const comisiones: NavItem = { to: "/comisiones", label: "Comisiones" };
 const configuracion: NavItem = { to: "/configuracion", label: "Configuración" };
+const auditoria: NavItem = { to: "/auditoria", label: "Auditoría" };
 
 export function isAppRole(role: unknown): role is AppRole {
-  return role === "ADMIN" || role === "OPERATOR" || role === "OWNER" || role === "SELLER";
+  return (
+    role === "ADMIN" ||
+    role === "OPERATOR" ||
+    role === "OWNER" ||
+    role === "SELLER" ||
+    role === "ACCOUNTANT"
+  );
 }
 
 export function roleLabel(role: AppRole): string {
   if (role === "ADMIN") {
     return "Administrador";
+  }
+  if (role === "ACCOUNTANT") {
+    return "Contadora / Contador";
   }
   if (role === "OPERATOR") {
     return "Operador";
@@ -52,7 +62,7 @@ export function navigationFor(role: AppRole | null): {
   return {
     principal: [inicio, comprobantes],
     operation: [ventas, gastos, tesoreria, socios, comisiones],
-    settings: role === "ADMIN" ? [configuracion] : [],
+    settings: role === "ADMIN" ? [configuracion] : role === "ACCOUNTANT" ? [auditoria] : [],
   };
 }
 
@@ -65,7 +75,8 @@ const OFFICE_ONLY = [
   "/impuestos",
   "/forecast",
 ];
-const ADMIN_ONLY = ["/configuracion", "/auditoria"];
+const SETTINGS_ONLY = ["/configuracion"];
+const AUDIT_ONLY = ["/auditoria"];
 
 function under(pathname: string, prefixes: readonly string[]): boolean {
   return prefixes.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
@@ -73,13 +84,18 @@ function under(pathname: string, prefixes: readonly string[]): boolean {
 
 /** Screens that wait for the role before rendering, so they never fetch what it cannot see. */
 export function isRestrictedPath(pathname: string): boolean {
-  return under(pathname, OFFICE_ONLY) || under(pathname, ADMIN_ONLY);
+  return (
+    under(pathname, OFFICE_ONLY) || under(pathname, SETTINGS_ONLY) || under(pathname, AUDIT_ONLY)
+  );
 }
 
 /** UI guard only. The API is the authority and keeps enforcing every permission. */
 export function canAccess(role: AppRole, pathname: string): boolean {
-  if (under(pathname, ADMIN_ONLY)) {
+  if (under(pathname, SETTINGS_ONLY)) {
     return role === "ADMIN";
+  }
+  if (under(pathname, AUDIT_ONLY)) {
+    return role === "ADMIN" || role === "ACCOUNTANT";
   }
   return role !== "SELLER" || !under(pathname, OFFICE_ONLY);
 }

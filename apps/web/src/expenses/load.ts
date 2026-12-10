@@ -67,7 +67,13 @@ export function recordPayment(csrfToken: string, input: PaymentInput): Promise<E
 }
 
 function isExpenseRole(role: unknown): role is ExpenseRole {
-  return role === "ADMIN" || role === "OPERATOR" || role === "OWNER" || role === "SELLER";
+  return (
+    role === "ADMIN" ||
+    role === "OPERATOR" ||
+    role === "OWNER" ||
+    role === "SELLER" ||
+    role === "ACCOUNTANT"
+  );
 }
 
 async function postCommand(
