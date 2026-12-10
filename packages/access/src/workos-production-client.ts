@@ -35,7 +35,13 @@ export class WorkOSAuthenticationError extends Error {
 const SID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 
 export type WorkOsAuthenticationResponse = {
-  user: { id: string; email: string; firstName?: string | null; lastName?: string | null };
+  user: {
+    id: string;
+    email: string;
+    firstName?: string | null;
+    lastName?: string | null;
+    emailVerified?: boolean;
+  };
   organizationId?: string | null;
   accessToken: string;
   impersonator?: unknown;
@@ -77,6 +83,7 @@ export function mapWorkOsAuthentication(response: WorkOsAuthenticationResponse):
     email: response.user.email,
     ...(name.length > 0 ? { name } : {}),
     organizationId: response.organizationId,
+    emailVerified: response.user.emailVerified === true,
     ...(sid === null ? {} : { sessionId: sid }),
   };
 }
@@ -114,6 +121,21 @@ export class ProductionWorkOSClient implements IWorkOSClient {
       }
       throw new WorkOSAuthenticationError("WorkOS authentication failed");
     }
+  }
+
+  async sendInvitation(input: { email: string; organizationId: string }): Promise<{ id: string }> {
+    const invitation = await this.workos.userManagement.sendInvitation({
+      email: input.email,
+      organizationId: input.organizationId,
+    });
+    if (typeof invitation.id !== "string" || invitation.id.length === 0) {
+      throw new WorkOSAuthenticationError("WorkOS invitation failed");
+    }
+    return { id: invitation.id };
+  }
+
+  async revokeInvitation(invitationId: string): Promise<void> {
+    await this.workos.userManagement.revokeInvitation(invitationId);
   }
 
   getAuthorizationUrl(params: AuthorizationUrlParams): string {

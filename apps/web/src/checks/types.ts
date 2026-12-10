@@ -19,7 +19,7 @@ export type ReceivedCheckRow = {
   clearedFinancialAccountId: string | null;
 };
 
-export type CheckRole = "ADMIN" | "OPERATOR" | "OWNER" | "SELLER";
+export type CheckRole = "ADMIN" | "OPERATOR" | "OWNER" | "SELLER" | "ACCOUNTANT";
 
 export type CheckSession =
   { status: "hidden" } | { status: "ready"; role: CheckRole; csrfToken: string };

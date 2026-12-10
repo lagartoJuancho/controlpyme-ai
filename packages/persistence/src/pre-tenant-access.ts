@@ -16,8 +16,22 @@
  */
 import pg from "pg";
 import { resolveHarnessConnectionString } from "./connection.js";
+import {
+  acceptStoredInvitation,
+  createSqlWorkspaceAccess,
+  createStoredInvitation,
+  listWorkspaceInvitations,
+  listWorkspaceMembers,
+  revokeStoredInvitation,
+  setStoredMemberRole,
+  setStoredMemberStatus,
+  type AccessRole,
+  type InvitationRole,
+  type MemberActivity,
+  type StoredInvitation,
+} from "./workspace-access.js";
 
-export type PreTenantMembershipRole = "ADMIN" | "OPERATOR" | "SELLER" | "OWNER";
+export type PreTenantMembershipRole = "ADMIN" | "OPERATOR" | "SELLER" | "OWNER" | "ACCOUNTANT";
 export type PreTenantMembershipStatus = "INVITED" | "ACTIVE" | "SUSPENDED" | "DEACTIVATED";
 
 export type PreTenantMembership = {
@@ -66,7 +80,40 @@ export interface PreTenantAccess {
   findUsersByWorkosUserId(workosUserId: string): Promise<PreTenantUser[]>;
   findWorkspacesByWorkosOrganizationId(workosOrganizationId: string): Promise<PreTenantWorkspace[]>;
   findWorkspaceById(workspaceId: string): Promise<PreTenantWorkspace | null>;
+  listWorkspaceAccess(workspaceId: string): ReturnType<SqlWorkspaceAccess["listWorkspaceAccess"]>;
+  createWorkspaceInvitation(input: {
+    id: string;
+    workspaceId: string;
+    email: string;
+    displayName?: string | null;
+    role: InvitationRole;
+    workosInvitationId: string;
+    invitedByUserId: string | null;
+  }): ReturnType<SqlWorkspaceAccess["createWorkspaceInvitation"]>;
+  revokeWorkspaceInvitation(
+    workspaceId: string,
+    invitationId: string,
+  ): ReturnType<SqlWorkspaceAccess["revokeWorkspaceInvitation"]>;
+  setWorkspaceMemberRole(
+    workspaceId: string,
+    userId: string,
+    role: AccessRole,
+  ): ReturnType<SqlWorkspaceAccess["setWorkspaceMemberRole"]>;
+  setWorkspaceMemberStatus(
+    workspaceId: string,
+    userId: string,
+    status: MemberActivity,
+  ): ReturnType<SqlWorkspaceAccess["setWorkspaceMemberStatus"]>;
+  acceptPendingInvitation(input: {
+    userId: string;
+    workosUserId: string;
+    email: string;
+    name: string;
+    workosOrganizationId: string;
+  }): ReturnType<SqlWorkspaceAccess["acceptPendingInvitation"]>;
 }
+
+type SqlWorkspaceAccess = ReturnType<typeof createSqlWorkspaceAccess>;
 
 export interface PreTenantFixtures {
   reset(): Promise<void>;
@@ -300,6 +347,7 @@ export function createSqlPreTenantAccess(db: SqlQueryable): PreTenantHandle {
     },
 
     async reset() {
+      await query("DELETE FROM access.workspace_invitation");
       await query("DELETE FROM access.session");
       await query("DELETE FROM access.membership");
       await query(`DELETE FROM ${USER_TABLE}`);
@@ -356,6 +404,8 @@ export function createSqlPreTenantAccess(db: SqlQueryable): PreTenantHandle {
       closed = true;
       await db.end();
     },
+
+    ...createSqlWorkspaceAccess(query),
   };
 }
 
@@ -407,6 +457,8 @@ export class InMemoryPreTenantAccess implements PreTenantHandle {
   private readonly memberships = new Map<string, PreTenantMembership>();
   private readonly sessionsById = new Map<string, PreTenantSession>();
   private readonly sessionsByHash = new Map<string, string>();
+  private readonly invitations: StoredInvitation[] = [];
+  private readonly sellerLinks = new Set<string>();
   private closed = false;
 
   listSessions(): PreTenantSession[] {
@@ -499,6 +551,69 @@ export class InMemoryPreTenantAccess implements PreTenantHandle {
     this.memberships.clear();
     this.sessionsById.clear();
     this.sessionsByHash.clear();
+    this.invitations.length = 0;
+    this.sellerLinks.clear();
+  }
+
+  linkSeller(workspaceId: string, userId: string): void {
+    this.sellerLinks.add(`${workspaceId}\0${userId}`);
+  }
+
+  async listWorkspaceAccess(workspaceId: string) {
+    return {
+      members: listWorkspaceMembers(this.users, [...this.memberships.values()], workspaceId),
+      invitations: listWorkspaceInvitations(this.invitations, workspaceId),
+    };
+  }
+
+  async createWorkspaceInvitation(input: {
+    id: string;
+    workspaceId: string;
+    email: string;
+    displayName?: string | null;
+    role: InvitationRole;
+    workosInvitationId: string;
+    invitedByUserId: string | null;
+  }) {
+    return createStoredInvitation(this.invitations, { ...input, now: new Date() });
+  }
+
+  async revokeWorkspaceInvitation(workspaceId: string, invitationId: string) {
+    return revokeStoredInvitation(this.invitations, workspaceId, invitationId);
+  }
+
+  async setWorkspaceMemberRole(workspaceId: string, userId: string, role: AccessRole) {
+    return setStoredMemberRole([...this.memberships.values()], {
+      workspaceId,
+      userId,
+      role,
+      sellerCount: this.sellerLinks.has(`${workspaceId}\0${userId}`) ? 1 : 0,
+    });
+  }
+
+  async setWorkspaceMemberStatus(workspaceId: string, userId: string, status: MemberActivity) {
+    return setStoredMemberStatus([...this.memberships.values()], { workspaceId, userId, status });
+  }
+
+  async acceptPendingInvitation(input: {
+    userId: string;
+    workosUserId: string;
+    email: string;
+    name: string;
+    workosOrganizationId: string;
+  }) {
+    const workspace = this.workspaces.find(
+      (item) => item.workosOrganizationId === input.workosOrganizationId,
+    );
+    const memberships = [...this.memberships.values()];
+    const accepted = acceptStoredInvitation(this.users, memberships, this.invitations, {
+      ...input,
+      workspaceId: workspace?.id ?? null,
+    });
+    for (const membership of memberships) {
+      this.memberships.set(membershipKey(membership.workspaceId, membership.userId), membership);
+    }
+    return accepted;
   }
 
   async insertWorkspace(workspace: PreTenantWorkspace): Promise<void> {

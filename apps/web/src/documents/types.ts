@@ -1,4 +1,4 @@
-export type DocumentRole = "ADMIN" | "OPERATOR" | "OWNER" | "SELLER";
+export type DocumentRole = "ADMIN" | "OPERATOR" | "OWNER" | "SELLER" | "ACCOUNTANT";
 
 export type DocumentSession =
   { status: "hidden" } | { status: "ready"; role: DocumentRole; csrfToken: string };

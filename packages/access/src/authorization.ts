@@ -29,6 +29,8 @@ const ROLE_CAPABILITIES: Record<MembershipRole, readonly FoundationCapability[]>
   OPERATOR: ["session.use"],
   OWNER: ["session.use"],
   SELLER: ["session.use"],
+  // Read-only workspace profile. It can open a session. It cannot mutate access.
+  ACCOUNTANT: ["session.use"],
 };
 
 export type UnauthorizedReason =

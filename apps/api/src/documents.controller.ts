@@ -70,7 +70,15 @@ const UPLOAD_ROLES = [
   "OWNER",
   "SELLER",
 ] as const satisfies readonly MembershipRole[];
+const DOCUMENT_READ_ROLES = [
+  ...UPLOAD_ROLES,
+  "ACCOUNTANT",
+] as const satisfies readonly MembershipRole[];
 const REVIEW_ROLES = ["ADMIN", "OPERATOR"] as const satisfies readonly MembershipRole[];
+const REVIEW_READ_ROLES = [
+  ...REVIEW_ROLES,
+  "ACCOUNTANT",
+] as const satisfies readonly MembershipRole[];
 const UNREADABLE = { error: "No pudimos leer los comprobantes." };
 const INVALID = { error: "Revisá los datos." };
 const TOO_LARGE = { error: "El archivo supera el tamaño permitido." };
@@ -94,7 +102,7 @@ export class DocumentsController {
   @Get()
   @UseGuards(...READ_GUARDS)
   @RequireCapability("session.use")
-  @RequireRole(...UPLOAD_ROLES)
+  @RequireRole(...DOCUMENT_READ_ROLES)
   async documents(@Actor() actor: ActorContext) {
     return this.read(
       () => this.catalog.listDocuments(actor.workspaceId, ownActor(actor)),
@@ -105,7 +113,7 @@ export class DocumentsController {
   @Get(":documentId/file")
   @UseGuards(...READ_GUARDS)
   @RequireCapability("session.use")
-  @RequireRole(...UPLOAD_ROLES)
+  @RequireRole(...DOCUMENT_READ_ROLES)
   async file(
     @Actor() actor: ActorContext,
     @Param("documentId") documentId: string,
@@ -168,7 +176,7 @@ export class DocumentsController {
   @Get("reviews")
   @UseGuards(...READ_GUARDS)
   @RequireCapability("session.use")
-  @RequireRole(...REVIEW_ROLES)
+  @RequireRole(...REVIEW_READ_ROLES)
   async reviews(@Actor() actor: ActorContext) {
     return this.read(
       () => this.catalog.listPendingDocumentReviews(actor.workspaceId),

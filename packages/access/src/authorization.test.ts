@@ -23,6 +23,7 @@ const GRANTS: Record<MembershipRole, readonly string[]> = {
   OPERATOR: ["session.use"],
   OWNER: ["session.use"],
   SELLER: ["session.use"],
+  ACCOUNTANT: ["session.use"],
 };
 
 function input(overrides: Partial<ActorContextInput> = {}): ActorContextInput {
@@ -41,7 +42,7 @@ function input(overrides: Partial<ActorContextInput> = {}): ActorContextInput {
 
 describe("authorization matrix", () => {
   it("grants only the closed foundation set and ignores the role name at decision time", () => {
-    for (const role of ["ADMIN", "OPERATOR", "OWNER", "SELLER"] as const) {
+    for (const role of ["ADMIN", "OPERATOR", "OWNER", "SELLER", "ACCOUNTANT"] as const) {
       const actor = buildActorContext(
         input({
           role,

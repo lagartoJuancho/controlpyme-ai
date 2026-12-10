@@ -6,7 +6,7 @@
  * Issue #65.
  */
 
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import {
   Controller,
   Get,
@@ -29,7 +29,7 @@ import {
   type IdentityResolutionService,
   type IWorkOSClient,
 } from "@controlpyme/access";
-import { localDevPilot } from "@controlpyme/persistence";
+import { localDevPilot, type PreTenantAccess } from "@controlpyme/persistence";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { Actor } from "./actor.decorator.js";
 import {
@@ -40,6 +40,7 @@ import {
 import { SESSION_COOKIE_NAME, SessionGuard } from "./session.guard.js";
 import {
   OBSERVABILITY_RUNTIME,
+  PRE_TENANT,
   RUNTIME_CONFIG,
   WORKSPACE_LOOKUP,
   type WorkspaceLookup,
@@ -118,6 +119,7 @@ export class AuthController {
     @Inject(AUTH_COOKIE_POLICY) private readonly cookies: AuthCookiePolicy,
     @Inject(RUNTIME_CONFIG) private readonly config: RuntimeConfig,
     @Inject(WORKSPACE_LOOKUP) private readonly workspaces: WorkspaceLookup,
+    @Inject(PRE_TENANT) private readonly preTenant: PreTenantAccess,
   ) {}
 
   @Get("login")
@@ -166,10 +168,7 @@ export class AuthController {
 
     try {
       const authResult = await this.workosClient.verifyAuthCode(code, verifier);
-      const resolved = await this.identityResolver.resolveIdentity(
-        authResult.userId,
-        authResult.organizationId,
-      );
+      const resolved = await this.resolveOrAcceptInvitation(authResult);
       if (resolved.membershipStatus !== "ACTIVE") {
         throw new IdentityResolutionError("Membership is not active", "membership_not_found");
       }
@@ -210,6 +209,41 @@ export class AuthController {
       workspaceName: workspace?.name ?? null,
       csrfToken: typeof csrfCookie === "string" && csrfCookie.length > 0 ? csrfCookie : null,
     };
+  }
+
+  private async resolveOrAcceptInvitation(authResult: {
+    userId: string;
+    email: string;
+    name?: string;
+    organizationId: string;
+    emailVerified?: boolean;
+  }) {
+    try {
+      return await this.identityResolver.resolveIdentity(
+        authResult.userId,
+        authResult.organizationId,
+      );
+    } catch (error) {
+      const acceptable =
+        error instanceof IdentityResolutionError &&
+        (error.reason === "user_not_found" || error.reason === "membership_not_found");
+      const remote =
+        this.config.environment === "staging" || this.config.environment === "production";
+      if (!acceptable || (remote && authResult.emailVerified !== true)) {
+        throw error;
+      }
+      const accepted = await this.preTenant.acceptPendingInvitation({
+        userId: randomUUID(),
+        workosUserId: authResult.userId,
+        email: authResult.email,
+        name: authResult.name ?? "",
+        workosOrganizationId: authResult.organizationId,
+      });
+      if (accepted === null) {
+        throw error;
+      }
+      return this.identityResolver.resolveIdentity(authResult.userId, authResult.organizationId);
+    }
   }
 
   private async localDevLogin(asRole: string | undefined, reply: FastifyReply) {

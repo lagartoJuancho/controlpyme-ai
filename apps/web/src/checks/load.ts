@@ -73,7 +73,13 @@ export function bounceCheck(csrfToken: string, input: BounceInput): Promise<Chec
 }
 
 function isCheckRole(role: unknown): role is CheckRole {
-  return role === "ADMIN" || role === "OPERATOR" || role === "OWNER" || role === "SELLER";
+  return (
+    role === "ADMIN" ||
+    role === "OPERATOR" ||
+    role === "OWNER" ||
+    role === "SELLER" ||
+    role === "ACCOUNTANT"
+  );
 }
 
 async function postCommand(
