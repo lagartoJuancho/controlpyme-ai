@@ -1,0 +1,133 @@
+import { useEffect, useState } from "react";
+import { loadMessage } from "../catalog/messages.js";
+import type { CatalogParty, LoadResult } from "../catalog/types.js";
+import type { ReceivedCheckRow } from "../checks/types.js";
+import { CHECK_STATUS_LABEL, CHECK_STATUS_TONE, WITHHOLDING_LABEL } from "../checks/labels.js";
+import { Badge, EmptyState, Notice, SectionHeader, Table, Td, Th } from "../components/ui/index.js";
+import { formatDay } from "../dashboard/range.js";
+import { formatArsMinor } from "../money/format-ars.js";
+import type { ConfirmedSaleRow } from "./types.js";
+
+/**
+ * The API has no list of collections yet. This shows what it does expose: how much of each sale
+ * is already cancelled, and the detail of the collections made by check.
+ */
+export function CollectionsView({
+  sales,
+  customers,
+  loadChecks,
+}: {
+  sales: LoadResult<ConfirmedSaleRow[]> | undefined;
+  customers: CatalogParty[];
+  loadChecks: () => Promise<LoadResult<ReceivedCheckRow[]>>;
+}) {
+  const [checks, setChecks] = useState<LoadResult<ReceivedCheckRow[]> | undefined>();
+  useEffect(() => {
+    let active = true;
+    void loadChecks().then((next) => {
+      if (active) {
+        setChecks(next);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [loadChecks, sales]);
+
+  if (sales === undefined) {
+    return <Notice>Cargando cobros…</Notice>;
+  }
+  if (sales.status !== "ok") {
+    return <Notice>{loadMessage(sales)}</Notice>;
+  }
+  const collected = sales.data.filter((sale) => sale.collectionState !== "pending");
+  const names = new Map(customers.map((party) => [party.partyId, party.displayName]));
+
+  return (
+    <div className="grid gap-6">
+      <section aria-label="Cobrado por venta">
+        <SectionHeader title="Cobrado por venta" />
+        {collected.length === 0 ? (
+          <EmptyState title="Todavía no hay cobros." />
+        ) : (
+          <Table label="Cobrado por venta">
+            <thead>
+              <tr>
+                <Th>Fecha de venta</Th>
+                <Th>Cliente</Th>
+                <Th>Venta</Th>
+                <Th numeric>Total</Th>
+                <Th numeric>Cancelado</Th>
+                <Th numeric>Pendiente</Th>
+              </tr>
+            </thead>
+            <tbody>
+              {collected.map((sale) => (
+                <tr key={sale.saleId}>
+                  <Td className="whitespace-nowrap">{formatDay(sale.saleDate)}</Td>
+                  <Td>{names.get(sale.customerPartyId) ?? sale.customerPartyId}</Td>
+                  <Td className="min-w-40">{sale.description}</Td>
+                  <Td numeric>{formatArsMinor(sale.totalAmountMinor)}</Td>
+                  <Td numeric>
+                    {formatArsMinor(
+                      (
+                        BigInt(sale.totalAmountMinor) - BigInt(sale.receivableOpenAmountMinor)
+                      ).toString(),
+                    )}
+                  </Td>
+                  <Td numeric>{formatArsMinor(sale.receivableOpenAmountMinor)}</Td>
+                </tr>
+              ))}
+            </tbody>
+          </Table>
+        )}
+        <p className="hint mt-2">
+          Cancelado incluye retenciones y canje. El detalle de cobros en efectivo, transferencia o
+          canje todavía no está disponible.
+        </p>
+      </section>
+      {checks?.status === "ok" && checks.data.length > 0 ? (
+        <section aria-label="Cobros con cheque">
+          <SectionHeader title="Cobros con cheque" />
+          <Table label="Cobros con cheque">
+            <thead>
+              <tr>
+                <Th>Vencimiento</Th>
+                <Th>Venta</Th>
+                <Th>Cheque</Th>
+                <Th>Estado</Th>
+                <Th numeric>Retención</Th>
+                <Th numeric>Importe</Th>
+              </tr>
+            </thead>
+            <tbody>
+              {checks.data.map((check) => (
+                <tr key={check.checkId}>
+                  <Td className="whitespace-nowrap">{formatDay(check.dueDate)}</Td>
+                  <Td className="min-w-40">
+                    {check.saleLabel} · {check.customerName}
+                  </Td>
+                  <Td>
+                    {check.checkNumber} · {check.issuerBank}
+                  </Td>
+                  <Td>
+                    <Badge tone={CHECK_STATUS_TONE[check.status]}>
+                      {CHECK_STATUS_LABEL[check.status]}
+                    </Badge>
+                  </Td>
+                  <Td numeric>
+                    {formatArsMinor(check.withholdingAmountMinor)}
+                    {check.withholdingKind === null
+                      ? ""
+                      : ` ${WITHHOLDING_LABEL[check.withholdingKind]}`}
+                  </Td>
+                  <Td numeric>{formatArsMinor(check.amountMinor)}</Td>
+                </tr>
+              ))}
+            </tbody>
+          </Table>
+        </section>
+      ) : null}
+    </div>
+  );
+}

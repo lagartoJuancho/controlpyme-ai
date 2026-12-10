@@ -1,15 +1,36 @@
 import { useEffect, useState } from "react";
-import "./catalog.css";
+import {
+  Badge,
+  Button,
+  Drawer,
+  EmptyState,
+  Notice,
+  PageHeader,
+  SectionHeader,
+  Table,
+  Td,
+  Th,
+} from "../components/ui/index.js";
+import { useToast } from "../components/ui/toast.js";
 import { PartyCreateForm } from "./CreateForms.js";
 import { createParty, loadPartyCatalog, loadWriteSession, type WriteSession } from "./load.js";
 import { loadMessage } from "./messages.js";
 import type { CatalogParty, CatalogSeller, LoadResult, PartyView } from "./types.js";
+
+const KINDS = [
+  { section: "customers", role: "customer", title: "Clientes", singular: "cliente" },
+  { section: "sellers", role: "seller", title: "Vendedores", singular: "vendedor" },
+  { section: "suppliers", role: "supplier", title: "Proveedores", singular: "proveedor" },
+] as const;
+
+type Kind = (typeof KINDS)[number];
 
 interface PartyListsProps {
   load?: () => Promise<PartyView>;
   session?: () => Promise<WriteSession>;
   createParty?: typeof createParty;
   section?: "all" | "customers" | "sellers" | "suppliers";
+  /** Inside Configuración the create form opens in a drawer. */
   embedded?: boolean;
 }
 
@@ -23,6 +44,8 @@ export function PartyLists({
   const [view, setView] = useState<PartyView | undefined>();
   const [write, setWrite] = useState<WriteSession>({ status: "hidden" });
   const [version, setVersion] = useState(0);
+  const [creating, setCreating] = useState<Kind | null>(null);
+  const toast = useToast();
 
   useEffect(() => {
     let active = true;
@@ -48,146 +71,139 @@ export function PartyLists({
     };
   }, [session]);
 
+  const kinds = KINDS.filter((kind) => section === "all" || kind.section === section);
+  const reload = () => setVersion((current) => current + 1);
+  const form = (kind: Kind, onSaved: (message: string) => void) =>
+    write.status === "ready" ? (
+      <PartyCreateForm
+        key={kind.role}
+        legend={`Nuevo ${kind.singular}`}
+        submitLabel={`Guardar ${kind.singular}`}
+        role={kind.role}
+        submit={(input) => saveParty(write.csrfToken, input)}
+        onSaved={onSaved}
+      />
+    ) : null;
+
   return (
-    <div className="catalog-page">
+    <div className="grid gap-4">
       {embedded ? null : (
-        <>
-          <h1>Configuración</h1>
-          <p className="catalog-lead">Clientes, vendedores y proveedores de la empresa.</p>
-        </>
+        <PageHeader
+          title="Configuración"
+          description="Clientes, vendedores y proveedores de la empresa."
+        />
       )}
-      {view === undefined ? <p className="catalog-message">Cargando catálogos…</p> : null}
-      {write.status === "ready" ? (
-        <>
-          {section === "all" || section === "customers" ? (
-            <PartyCreateForm
-              legend="Nuevo cliente"
-              submitLabel="Guardar cliente"
-              role="customer"
-              submit={(input) => saveParty(write.csrfToken, input)}
-              onSaved={() => setVersion((current) => current + 1)}
-            />
-          ) : null}
-          {section === "all" || section === "sellers" ? (
-            <PartyCreateForm
-              legend="Nuevo vendedor"
-              submitLabel="Guardar vendedor"
-              role="seller"
-              submit={(input) => saveParty(write.csrfToken, input)}
-              onSaved={() => setVersion((current) => current + 1)}
-            />
-          ) : null}
-          {section === "all" || section === "suppliers" ? (
-            <PartyCreateForm
-              legend="Nuevo proveedor"
-              submitLabel="Guardar proveedor"
-              role="supplier"
-              submit={(input) => saveParty(write.csrfToken, input)}
-              onSaved={() => setVersion((current) => current + 1)}
-            />
-          ) : null}
-        </>
-      ) : null}
-      {view === undefined ? null : (
-        <>
-          {section === "all" || section === "customers" ? (
-            <PartySection
-              title="Clientes"
-              result={view.customers}
-              empty="Todavía no hay clientes."
-            />
-          ) : null}
-          {section === "all" || section === "sellers" ? (
-            <SellerSection result={view.sellers} />
-          ) : null}
-          {section === "all" || section === "suppliers" ? (
-            <PartySection
-              title="Proveedores"
-              result={view.suppliers}
-              empty="Todavía no hay proveedores."
-            />
-          ) : null}
-        </>
-      )}
-      <p className="catalog-note">Usuarios, IVA y categorías siguen en construcción.</p>
+      {view === undefined ? <Notice>Cargando catálogos…</Notice> : null}
+      {embedded ? null : kinds.map((kind) => form(kind, reload))}
+      {view === undefined
+        ? null
+        : kinds.map((kind) => (
+            <section key={kind.section} aria-label={kind.title}>
+              <SectionHeader
+                title={kind.title}
+                {...(embedded && write.status === "ready"
+                  ? {
+                      actions: (
+                        <Button onClick={() => setCreating(kind)}>+ Nuevo {kind.singular}</Button>
+                      ),
+                    }
+                  : {})}
+              />
+              {kind.section === "sellers" ? (
+                <SellerList result={view.sellers} />
+              ) : (
+                <PartyList
+                  result={view[kind.section]}
+                  empty={`Todavía no hay ${kind.title.toLowerCase()}.`}
+                />
+              )}
+            </section>
+          ))}
+      <Drawer
+        open={creating !== null}
+        title={creating === null ? "" : `Nuevo ${creating.singular}`}
+        onClose={() => setCreating(null)}
+      >
+        {creating === null
+          ? null
+          : form(creating, (message) => {
+              setCreating(null);
+              toast(message);
+              reload();
+            })}
+      </Drawer>
     </div>
   );
 }
 
-function PartySection({
-  title,
-  result,
-  empty,
-}: {
-  title: string;
-  result: LoadResult<CatalogParty[]>;
-  empty: string;
-}) {
+function PartyList({ result, empty }: { result: LoadResult<CatalogParty[]>; empty: string }) {
+  if (result.status !== "ok") {
+    return <Notice>{loadMessage(result)}</Notice>;
+  }
+  if (result.data.length === 0) {
+    return <EmptyState title={empty} />;
+  }
   return (
-    <section className="catalog-section" aria-label={title}>
-      <h2>{title}</h2>
-      {result.status !== "ok" ? <p className="catalog-message">{loadMessage(result)}</p> : null}
-      {result.status === "ok" && result.data.length === 0 ? (
-        <p className="catalog-message">{empty}</p>
-      ) : null}
-      {result.status === "ok" && result.data.length > 0 ? <PartyTable rows={result.data} /> : null}
-    </section>
-  );
-}
-
-function SellerSection({ result }: { result: LoadResult<CatalogSeller[]> }) {
-  return (
-    <section className="catalog-section" aria-label="Vendedores">
-      <h2>Vendedores</h2>
-      {result.status !== "ok" ? <p className="catalog-message">{loadMessage(result)}</p> : null}
-      {result.status === "ok" && result.data.length === 0 ? (
-        <p className="catalog-message">Todavía no hay vendedores.</p>
-      ) : null}
-      {result.status === "ok" && result.data.length > 0 ? (
-        <table className="catalog-table">
-          <thead>
-            <tr>
-              <th>Nombre</th>
-              <th>Identificación fiscal</th>
-              <th>Estado</th>
-              <th>Usuario</th>
-            </tr>
-          </thead>
-          <tbody>
-            {result.data.map((seller) => (
-              <tr key={seller.partyId}>
-                <td>{seller.displayName}</td>
-                <td>{seller.taxId ?? "Sin identificación"}</td>
-                <td>{seller.status === "active" ? "Activo" : "Inactivo"}</td>
-                <td>{seller.userId === null ? "Sin usuario" : "Con usuario"}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      ) : null}
-    </section>
-  );
-}
-
-function PartyTable({ rows }: { rows: CatalogParty[] }) {
-  return (
-    <table className="catalog-table">
+    <Table label="Listado">
       <thead>
         <tr>
-          <th>Nombre</th>
-          <th>Identificación fiscal</th>
-          <th>Estado</th>
+          <Th>Nombre</Th>
+          <Th>Identificación fiscal</Th>
+          <Th>Estado</Th>
         </tr>
       </thead>
       <tbody>
-        {rows.map((party) => (
+        {result.data.map((party) => (
           <tr key={party.partyId}>
-            <td>{party.displayName}</td>
-            <td>{party.taxId ?? "Sin identificación"}</td>
-            <td>{party.status === "active" ? "Activo" : "Inactivo"}</td>
+            <Td>{party.displayName}</Td>
+            <Td>{party.taxId ?? "Sin identificación"}</Td>
+            <Td>
+              <StatusBadge status={party.status} />
+            </Td>
           </tr>
         ))}
       </tbody>
-    </table>
+    </Table>
+  );
+}
+
+function SellerList({ result }: { result: LoadResult<CatalogSeller[]> }) {
+  if (result.status !== "ok") {
+    return <Notice>{loadMessage(result)}</Notice>;
+  }
+  if (result.data.length === 0) {
+    return <EmptyState title="Todavía no hay vendedores." />;
+  }
+  return (
+    <Table label="Vendedores">
+      <thead>
+        <tr>
+          <Th>Nombre</Th>
+          <Th>Identificación fiscal</Th>
+          <Th>Estado</Th>
+          <Th>Usuario</Th>
+        </tr>
+      </thead>
+      <tbody>
+        {result.data.map((seller) => (
+          <tr key={seller.partyId}>
+            <Td>{seller.displayName}</Td>
+            <Td>{seller.taxId ?? "Sin identificación"}</Td>
+            <Td>
+              <StatusBadge status={seller.status} />
+            </Td>
+            <Td>{seller.userId === null ? "Sin usuario" : "Con usuario"}</Td>
+          </tr>
+        ))}
+      </tbody>
+    </Table>
+  );
+}
+
+function StatusBadge({ status }: { status: CatalogParty["status"] }) {
+  return (
+    <Badge tone={status === "active" ? "success" : "neutral"}>
+      {status === "active" ? "Activo" : "Inactivo"}
+    </Badge>
   );
 }

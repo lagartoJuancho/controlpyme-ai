@@ -1,9 +1,21 @@
 import { useEffect, useState } from "react";
 import { loadMessage } from "../catalog/messages.js";
 import type { CatalogAccount, LoadResult } from "../catalog/types.js";
-import { argentinaToday } from "../dashboard/range.js";
+import {
+  Badge,
+  Button,
+  Drawer,
+  EmptyState,
+  Notice,
+  Table,
+  Tabs,
+  Td,
+  Th,
+} from "../components/ui/index.js";
+import { useToast } from "../components/ui/toast.js";
+import { argentinaToday, formatDay } from "../dashboard/range.js";
 import { formatArsMinor } from "../money/format-ars.js";
-import "../catalog/catalog.css";
+import { CHECK_STATUS_LABEL, CHECK_STATUS_TONE, WITHHOLDING_LABEL } from "./labels.js";
 import {
   bounceCheck,
   clearCheck,
@@ -22,20 +34,25 @@ import type {
   ReceivedCheckRow,
 } from "./types.js";
 
-const STATUS_LABEL: Record<CheckStatus, string> = {
-  in_portfolio: "En cartera",
-  deposited: "Depositado",
-  cleared: "Acreditado",
-  bounced: "Rechazado",
-};
+const FILTERS = [
+  { id: "all", label: "Todos" },
+  { id: "in_portfolio", label: "En cartera" },
+  { id: "deposited", label: "Depositados" },
+  { id: "cleared", label: "Acreditados" },
+  { id: "bounced", label: "Rechazados" },
+];
 
-const KIND_LABEL: Record<string, string> = {
-  iibb: "IIBB",
-  ganancias: "Ganancias",
-  suss: "SUSS",
-  iva: "IVA",
-  otra: "Otra",
-};
+type ActionKind = "deposit" | "clear" | "bounce";
+
+const ACTION = {
+  deposit: { title: "Depositar cheque", confirm: "Confirmar depósito", done: "Cheque depositado." },
+  clear: {
+    title: "Acreditar cheque",
+    confirm: "Confirmar acreditación",
+    done: "Cheque acreditado. Ya entró en la caja.",
+  },
+  bounce: { title: "Rechazar cheque", confirm: "Confirmar rechazo", done: "Cheque rechazado." },
+} as const;
 
 interface ChecksPanelProps {
   loadChecks?: (status: CheckStatus | "") => Promise<LoadResult<ReceivedCheckRow[]>>;
@@ -59,6 +76,10 @@ export function ChecksPanel({
   const [write, setWrite] = useState<CheckSession>({ status: "hidden" });
   const [status, setStatus] = useState<CheckStatus | "">("");
   const [version, setVersion] = useState(0);
+  const [selected, setSelected] = useState<{ kind: ActionKind; row: ReceivedCheckRow } | null>(
+    null,
+  );
+  const toast = useToast();
 
   useEffect(() => {
     let active = true;
@@ -79,6 +100,7 @@ export function ChecksPanel({
 
   const canWrite =
     write.status === "ready" && (write.role === "ADMIN" || write.role === "OPERATOR");
+  const csrfToken = write.status === "ready" ? write.csrfToken : "";
   const banks =
     accounts?.status === "ok"
       ? accounts.data.filter(
@@ -91,88 +113,181 @@ export function ChecksPanel({
       : [];
 
   return (
-    <section className="catalog-section" aria-label="Cheques">
-      <h1>Cheques</h1>
-      <p className="catalog-lead">
+    <section className="grid gap-4" aria-label="Cheques">
+      <p className="hint">
         Cheques recibidos en cartera. Entran en la caja recién cuando se acreditan.
       </p>
-      {rows !== undefined && rows.status !== "ok" ? (
-        <p className="catalog-message">{loadMessage(rows)}</p>
-      ) : null}
-      <label>
-        Estado
-        <select
-          value={status}
-          onChange={(event) => setStatus(event.target.value as CheckStatus | "")}
-        >
-          <option value="">Todos</option>
-          <option value="in_portfolio">En cartera</option>
-          <option value="deposited">Depositado</option>
-          <option value="cleared">Acreditado</option>
-          <option value="bounced">Rechazado</option>
-        </select>
-      </label>
-      {rows?.status === "ok" ? (
-        <CheckTable
-          rows={rows.data}
-          banks={banks}
-          canWrite={canWrite}
-          csrfToken={write.status === "ready" ? write.csrfToken : ""}
-          deposit={saveDeposit}
-          clear={saveClear}
-          bounce={saveBounce}
-          onSaved={() => setVersion((value) => value + 1)}
-        />
-      ) : null}
+      <Tabs
+        label="Estado del cheque"
+        value={status === "" ? "all" : status}
+        onChange={(id) => setStatus(id === "all" ? "" : (id as CheckStatus))}
+        tabs={FILTERS}
+      />
+      {rows === undefined ? (
+        <Notice>Cargando cheques…</Notice>
+      ) : rows.status !== "ok" ? (
+        <Notice>{loadMessage(rows)}</Notice>
+      ) : rows.data.length === 0 ? (
+        <EmptyState title="No hay cheques." />
+      ) : (
+        <Table label="Cheques">
+          <thead>
+            <tr>
+              <Th>Cheque</Th>
+              <Th>Vence</Th>
+              <Th>Venta</Th>
+              <Th>Vendedor</Th>
+              <Th>Estado</Th>
+              <Th numeric>Importe</Th>
+              <Th numeric>Retención</Th>
+              <Th numeric>Cancela CxC</Th>
+              {canWrite ? <Th>Acción</Th> : null}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.data.map((row) => (
+              <tr key={row.checkId}>
+                <Td>
+                  {row.checkNumber} · {row.issuerBank}
+                </Td>
+                <Td className="whitespace-nowrap">{formatDay(row.dueDate)}</Td>
+                <Td className="min-w-40">
+                  {row.saleLabel} · {row.customerName}
+                </Td>
+                <Td>{row.sellerName}</Td>
+                <Td className="whitespace-nowrap">
+                  <Badge tone={CHECK_STATUS_TONE[row.status]}>
+                    {CHECK_STATUS_LABEL[row.status]}
+                  </Badge>
+                </Td>
+                <Td numeric>{formatArsMinor(row.amountMinor)}</Td>
+                <Td numeric>
+                  {formatArsMinor(row.withholdingAmountMinor)}
+                  {row.withholdingKind === null ? "" : ` ${WITHHOLDING_LABEL[row.withholdingKind]}`}
+                </Td>
+                <Td numeric>{formatArsMinor(row.receivableAppliedAmountMinor)}</Td>
+                {canWrite ? (
+                  <Td>
+                    <div className="flex gap-2">
+                      {row.status === "in_portfolio" ? (
+                        <Button
+                          variant="secondary"
+                          onClick={() => setSelected({ kind: "deposit", row })}
+                        >
+                          Depositar
+                        </Button>
+                      ) : null}
+                      {row.status === "deposited" ? (
+                        <Button onClick={() => setSelected({ kind: "clear", row })}>
+                          Acreditar
+                        </Button>
+                      ) : null}
+                      {row.status === "in_portfolio" || row.status === "deposited" ? (
+                        <Button
+                          variant="danger"
+                          onClick={() => setSelected({ kind: "bounce", row })}
+                        >
+                          Rechazar
+                        </Button>
+                      ) : null}
+                    </div>
+                  </Td>
+                ) : null}
+              </tr>
+            ))}
+          </tbody>
+        </Table>
+      )}
+      <Drawer
+        open={selected !== null}
+        title={selected === null ? "" : ACTION[selected.kind].title}
+        onClose={() => setSelected(null)}
+      >
+        {selected === null ? null : (
+          <CheckActionForm
+            key={`${selected.kind}:${selected.row.checkId}`}
+            kind={selected.kind}
+            row={selected.row}
+            banks={banks}
+            submit={(idempotencyKey, date, financialAccountId) => {
+              const base = { checkId: selected.row.checkId, idempotencyKey };
+              if (selected.kind === "deposit") {
+                return saveDeposit(csrfToken, { ...base, depositDate: date });
+              }
+              if (selected.kind === "clear") {
+                return saveClear(csrfToken, { ...base, financialAccountId, clearDate: date });
+              }
+              return saveBounce(csrfToken, { ...base, bounceDate: date });
+            }}
+            onSaved={() => {
+              toast(ACTION[selected.kind].done);
+              setSelected(null);
+              setVersion((value) => value + 1);
+            }}
+          />
+        )}
+      </Drawer>
     </section>
   );
 }
 
-function CheckTable({
-  rows,
+function CheckActionForm({
+  kind,
+  row,
   banks,
-  canWrite,
-  csrfToken,
-  deposit,
-  clear,
-  bounce,
+  submit,
   onSaved,
 }: {
-  rows: readonly ReceivedCheckRow[];
+  kind: ActionKind;
+  row: ReceivedCheckRow;
   banks: readonly CatalogAccount[];
-  canWrite: boolean;
-  csrfToken: string;
-  deposit: (csrfToken: string, input: DepositInput) => Promise<CheckOutcome>;
-  clear: (csrfToken: string, input: ClearInput) => Promise<CheckOutcome>;
-  bounce: (csrfToken: string, input: BounceInput) => Promise<CheckOutcome>;
+  submit: (
+    idempotencyKey: string,
+    date: string,
+    financialAccountId: string,
+  ) => Promise<CheckOutcome>;
   onSaved: () => void;
 }) {
   const [accountId, setAccountId] = useState("");
-  const [actionDate, setActionDate] = useState(argentinaToday);
+  const [date, setDate] = useState(argentinaToday);
+  const [idempotencyKey, setIdempotencyKey] = useState(() => crypto.randomUUID());
+  const [signature, setSignature] = useState("");
   const [message, setMessage] = useState<string | undefined>();
   const [pending, setPending] = useState(false);
-
-  function run(action: Promise<CheckOutcome>) {
-    if (pending) {
-      return;
-    }
-    setPending(true);
-    setMessage(undefined);
-    void action.then((outcome) => {
-      setPending(false);
-      if (outcome === "ok") {
-        setMessage("Cheque actualizado. Si lo reenviás igual, no se duplica.");
-        onSaved();
-        return;
-      }
-      setMessage(outcome === "invalid" ? "Revisá los datos." : "No se pudo guardar.");
-    });
+  const current = `${accountId}\n${date}`;
+  if (current !== signature) {
+    setSignature(current);
+    setIdempotencyKey(crypto.randomUUID());
   }
 
   return (
-    <>
-      {canWrite ? (
-        <div className="catalog-form">
+    <form
+      className="form"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (pending || date === "" || (kind === "clear" && accountId === "")) {
+          setMessage("Revisá los datos.");
+          return;
+        }
+        setPending(true);
+        setMessage(undefined);
+        void submit(idempotencyKey, date, accountId).then((outcome) => {
+          setPending(false);
+          if (outcome === "ok") {
+            onSaved();
+            return;
+          }
+          setMessage(outcome === "invalid" ? "Revisá los datos." : "No se pudo guardar.");
+        });
+      }}
+    >
+      <fieldset>
+        <legend>{ACTION[kind].title}</legend>
+        <p className="text-sm">
+          Cheque {row.checkNumber} · {row.issuerBank} ·{" "}
+          <span className="whitespace-nowrap">{formatArsMinor(row.amountMinor)}</span>
+        </p>
+        {kind === "clear" ? (
           <label>
             Cuenta para acreditar
             <select value={accountId} onChange={(event) => setAccountId(event.target.value)}>
@@ -184,109 +299,22 @@ function CheckTable({
               ))}
             </select>
           </label>
-          <label>
-            Fecha
-            <input
-              type="date"
-              value={actionDate}
-              onChange={(event) => setActionDate(event.target.value)}
-            />
-          </label>
+        ) : null}
+        <label>
+          Fecha
+          <input type="date" value={date} onChange={(event) => setDate(event.target.value)} />
+        </label>
+        <div className="form-footer">
+          <Button
+            type="submit"
+            variant={kind === "bounce" ? "danger" : "primary"}
+            disabled={pending || (kind === "clear" && accountId === "")}
+          >
+            {ACTION[kind].confirm}
+          </Button>
+          {message === undefined ? null : <p className="form-message">{message}</p>}
         </div>
-      ) : null}
-      {rows.length === 0 ? <p className="catalog-message">No hay cheques.</p> : null}
-      <table className="catalog-table">
-        <thead>
-          <tr>
-            <th>Cheque</th>
-            <th>Venta</th>
-            <th>Vendedor</th>
-            <th>Estado</th>
-            <th className="catalog-amount">Importe</th>
-            <th className="catalog-amount">Retención</th>
-            <th className="catalog-amount">Cancela CxC</th>
-            {canWrite ? <th>Acción</th> : null}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row) => (
-            <tr key={row.checkId}>
-              <td>
-                {row.checkNumber} · {row.issuerBank}
-                <div>{row.dueDate}</div>
-              </td>
-              <td>
-                {row.saleLabel} · {row.customerName}
-              </td>
-              <td>{row.sellerName}</td>
-              <td>{STATUS_LABEL[row.status]}</td>
-              <td className="catalog-amount">{formatArsMinor(row.amountMinor)}</td>
-              <td className="catalog-amount">
-                {formatArsMinor(row.withholdingAmountMinor)}
-                {row.withholdingKind === null ? "" : ` ${KIND_LABEL[row.withholdingKind] ?? ""}`}
-              </td>
-              <td className="catalog-amount">{formatArsMinor(row.receivableAppliedAmountMinor)}</td>
-              {canWrite ? (
-                <td>
-                  {row.status === "in_portfolio" ? (
-                    <button
-                      type="button"
-                      disabled={pending}
-                      onClick={() =>
-                        run(
-                          deposit(csrfToken, {
-                            checkId: row.checkId,
-                            idempotencyKey: crypto.randomUUID(),
-                            depositDate: actionDate,
-                          }),
-                        )
-                      }
-                    >
-                      Depositar
-                    </button>
-                  ) : null}
-                  {row.status === "deposited" ? (
-                    <button
-                      type="button"
-                      disabled={pending || accountId === ""}
-                      onClick={() =>
-                        run(
-                          clear(csrfToken, {
-                            checkId: row.checkId,
-                            idempotencyKey: crypto.randomUUID(),
-                            financialAccountId: accountId,
-                            clearDate: actionDate,
-                          }),
-                        )
-                      }
-                    >
-                      Acreditar
-                    </button>
-                  ) : null}
-                  {row.status === "in_portfolio" || row.status === "deposited" ? (
-                    <button
-                      type="button"
-                      disabled={pending}
-                      onClick={() =>
-                        run(
-                          bounce(csrfToken, {
-                            checkId: row.checkId,
-                            idempotencyKey: crypto.randomUUID(),
-                            bounceDate: actionDate,
-                          }),
-                        )
-                      }
-                    >
-                      Rechazar
-                    </button>
-                  ) : null}
-                </td>
-              ) : null}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      {message === undefined ? null : <p className="catalog-message">{message}</p>}
-    </>
+      </fieldset>
+    </form>
   );
 }

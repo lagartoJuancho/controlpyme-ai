@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { CashPosition } from "../catalog/CashPosition.js";
+import { useRole } from "../components/role.js";
 import { PageHeader, Tabs } from "../components/ui/index.js";
 import { ChecksPanel } from "../checks/ChecksPanel.js";
 import { useSearchParam } from "../navigation/search.js";
@@ -18,31 +19,7 @@ function TesoreriaPage() {
       ? requested
       : "cuentas";
   const [tab, setTab] = useState(initial);
-  const [admin, setAdmin] = useState(false);
-  useEffect(() => {
-    let active = true;
-    void fetch("/auth/me", { credentials: "same-origin" })
-      .then(async (response) => {
-        if (!response.ok) {
-          return null;
-        }
-        const body = (await response.json()) as { role?: unknown };
-        return body.role === "ADMIN" ? "ADMIN" : null;
-      })
-      .then((role) => {
-        if (active) {
-          setAdmin(role === "ADMIN");
-        }
-      })
-      .catch(() => {
-        if (active) {
-          setAdmin(false);
-        }
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+  const admin = useRole() === "ADMIN";
   return (
     <div>
       <PageHeader
@@ -62,7 +39,7 @@ function TesoreriaPage() {
       />
       <div className="mt-4">
         {tab === "cuentas" ? (
-          <>
+          <div className="grid gap-3">
             <CashPosition
               showCreate={false}
               showMovements={false}
@@ -76,7 +53,7 @@ function TesoreriaPage() {
                 </a>
               </p>
             ) : null}
-          </>
+          </div>
         ) : null}
         {tab === "movimientos" ? <TreasuryPanel focus="movements" layout="inline" /> : null}
         {tab === "transferencias" ? (

@@ -149,8 +149,11 @@ describe("treasury panel", () => {
       />,
     );
     expect(await screen.findByText(/arqueo de noviembre/)).toBeInTheDocument();
+    const withdrawals = screen.getByRole("table", { name: "Retiros de socios" });
     expect(
-      screen.getByText("2026-12-09 · Socio Norte · Caja · $ 150,00 · sin cotización"),
+      within(withdrawals).getByRole("row", {
+        name: /09\/12\/2026 Socio Norte Caja — \$ 150,00 Sin cotización/,
+      }),
     ).toBeInTheDocument();
     const form = screen.getByRole("group", { name: "Retiro de socio" });
     fireEvent.change(within(form).getByRole("combobox", { name: "Socio" }), {

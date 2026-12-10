@@ -66,11 +66,13 @@ describe("ChecksPanel", () => {
         }}
       />,
     );
-    expect(await screen.findByRole("button", { name: "Acreditar" })).toBeDisabled();
+    fireEvent.click(await screen.findByRole("button", { name: "Acreditar" }));
+    const confirm = screen.getByRole("button", { name: "Confirmar acreditación" });
+    expect(confirm).toBeDisabled();
     fireEvent.change(screen.getByRole("combobox", { name: "Cuenta para acreditar" }), {
       target: { value: BANK },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Acreditar" }));
+    fireEvent.click(confirm);
     await waitFor(() => expect(cleared).toHaveLength(1));
     expect(cleared[0]).toMatchObject({ checkId: CHECK, financialAccountId: BANK });
     expect(cleared[0]?.idempotencyKey).toEqual(expect.any(String));

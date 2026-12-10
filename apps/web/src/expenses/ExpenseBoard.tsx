@@ -1,10 +1,24 @@
 import { useEffect, useState } from "react";
-import { Button, Drawer, PageHeader, Tabs } from "../components/ui/index.js";
+import {
+  Badge,
+  Breakdown,
+  Button,
+  CurrencyField,
+  Drawer,
+  EmptyState,
+  Notice,
+  PageHeader,
+  Table,
+  Tabs,
+  Td,
+  Th,
+} from "../components/ui/index.js";
+import { useToast } from "../components/ui/toast.js";
 import { loadMessage } from "../catalog/messages.js";
 import type { CatalogAccount, CatalogParty, LoadResult } from "../catalog/types.js";
+import { formatDay } from "../dashboard/range.js";
 import { formatArsMinor } from "../money/format-ars.js";
 import { parseArsToMinor } from "../money/parse-ars.js";
-import "../catalog/catalog.css";
 import {
   confirmExpense,
   loadExpenseAccounts,
@@ -21,6 +35,24 @@ const STATE_LABEL = {
   partial: "Parcial",
   paid: "Pagada",
 } as const;
+
+const STATE_TONE = {
+  pending: "warning",
+  partial: "info",
+  paid: "success",
+} as const;
+
+const CATEGORIES = [
+  "Mercadería",
+  "Insumos",
+  "Servicios",
+  "Alquiler",
+  "Sueldos",
+  "Impuestos",
+  "Fletes",
+  "Mantenimiento",
+  "Otros",
+];
 
 interface ExpenseBoardProps {
   loadExpenses?: () => Promise<LoadResult<ExpenseRow[]>>;
@@ -50,6 +82,11 @@ export function ExpenseBoard({
   const [accounts, setAccounts] = useState<LoadResult<CatalogAccount[]> | undefined>();
   const [write, setWrite] = useState<ExpenseSession>({ status: "hidden" });
   const [version, setVersion] = useState(0);
+  const [tab, setTab] = useState(initialTab === "pagos" ? "pagos" : "gastos");
+  const [drawer, setDrawer] = useState<"gasto" | "pago" | null>(
+    initialDrawer === "gasto" || initialDrawer === "pago" ? initialDrawer : null,
+  );
+  const toast = useToast();
 
   useEffect(() => {
     let active = true;
@@ -82,9 +119,14 @@ export function ExpenseBoard({
 
   const ready = write.status === "ready" ? write : undefined;
   const canWrite = ready?.role === "ADMIN" || ready?.role === "OPERATOR";
+  const supplierRows = suppliers?.status === "ok" ? suppliers.data : [];
   const openExpenses =
     expenses?.status === "ok"
       ? expenses.data.filter((expense) => openMinor(expense.payableOpenAmountMinor))
+      : [];
+  const usedCategories =
+    expenses?.status === "ok"
+      ? expenses.data.flatMap((expense) => (expense.category === null ? [] : [expense.category]))
       : [];
   const moneyAccounts =
     accounts?.status === "ok"
@@ -96,10 +138,32 @@ export function ExpenseBoard({
         )
       : [];
 
-  const [tab, setTab] = useState(initialTab === "pagos" ? "pagos" : "gastos");
-  const [drawer, setDrawer] = useState<"gasto" | "pago" | null>(
-    initialDrawer === "gasto" || initialDrawer === "pago" ? initialDrawer : null,
-  );
+  const reload = () => setVersion((current) => current + 1);
+  const savedInDrawer = (message: string) => {
+    reload();
+    setDrawer(null);
+    toast(message);
+  };
+
+  const expenseForm = (onSaved: (message: string) => void) =>
+    canWrite && ready !== undefined && suppliers?.status === "ok" ? (
+      <ExpenseForm
+        suppliers={suppliers.data.filter((party) => party.status === "active")}
+        categories={[...new Set([...CATEGORIES, ...usedCategories])]}
+        submit={(input) => saveExpense(ready.csrfToken, input)}
+        onSaved={onSaved}
+      />
+    ) : null;
+  const payForm = (onSaved: (message: string) => void) =>
+    canWrite && ready !== undefined ? (
+      <PayForm
+        expenses={openExpenses}
+        accounts={moneyAccounts}
+        suppliers={supplierRows}
+        submit={(input) => savePayment(ready.csrfToken, input)}
+        onSaved={onSaved}
+      />
+    ) : null;
 
   if (layout === "drawers") {
     return (
@@ -111,9 +175,11 @@ export function ExpenseBoard({
             canWrite ? (
               <>
                 <Button onClick={() => setDrawer("gasto")}>Nuevo gasto</Button>
-                <Button onClick={() => setDrawer("pago")}>Registrar pago</Button>
+                <Button variant="secondary" onClick={() => setDrawer("pago")}>
+                  Registrar pago
+                </Button>
               </>
-            ) : null
+            ) : undefined
           }
         />
         <Tabs
@@ -126,60 +192,29 @@ export function ExpenseBoard({
           ]}
         />
         <div className="mt-4">
-          <ExpenseTable
-            expenses={expenses}
-            suppliers={suppliers?.status === "ok" ? suppliers.data : []}
-          />
+          {tab === "gastos" ? (
+            <ExpenseTable expenses={expenses} suppliers={supplierRows} />
+          ) : (
+            <PaidTable expenses={expenses} suppliers={supplierRows} />
+          )}
         </div>
         <Drawer open={drawer === "gasto"} title="Nuevo gasto" onClose={() => setDrawer(null)}>
-          {canWrite && ready !== undefined && suppliers?.status === "ok" ? (
-            <ExpenseForm
-              suppliers={suppliers.data.filter((party) => party.status === "active")}
-              submit={(input) => saveExpense(ready.csrfToken, input)}
-              onSaved={() => setVersion((current) => current + 1)}
-            />
-          ) : null}
+          {expenseForm(savedInDrawer)}
         </Drawer>
         <Drawer open={drawer === "pago"} title="Registrar pago" onClose={() => setDrawer(null)}>
-          {canWrite && ready !== undefined ? (
-            <PayForm
-              expenses={openExpenses}
-              accounts={moneyAccounts}
-              suppliers={suppliers?.status === "ok" ? suppliers.data : []}
-              submit={(input) => savePayment(ready.csrfToken, input)}
-              onSaved={() => setVersion((current) => current + 1)}
-            />
-          ) : null}
+          {payForm(savedInDrawer)}
         </Drawer>
       </div>
     );
   }
 
   return (
-    <div className="catalog-page">
-      <h1>Gastos</h1>
-      <p className="catalog-lead">Gastos confirmados y lo que todavía falta pagar.</p>
-      {canWrite && ready !== undefined && suppliers?.status === "ok" ? (
-        <ExpenseForm
-          suppliers={suppliers.data.filter((party) => party.status === "active")}
-          submit={(input) => saveExpense(ready.csrfToken, input)}
-          onSaved={() => setVersion((current) => current + 1)}
-        />
-      ) : null}
-      {canWrite && ready !== undefined ? (
-        <PayForm
-          expenses={openExpenses}
-          accounts={moneyAccounts}
-          suppliers={suppliers?.status === "ok" ? suppliers.data : []}
-          submit={(input) => savePayment(ready.csrfToken, input)}
-          onSaved={() => setVersion((current) => current + 1)}
-        />
-      ) : null}
-      <ExpenseTable
-        expenses={expenses}
-        suppliers={suppliers?.status === "ok" ? suppliers.data : []}
-      />
-      <p className="catalog-note">
+    <div className="grid gap-4">
+      <PageHeader title="Gastos" description="Gastos confirmados y lo que todavía falta pagar." />
+      {expenseForm(reload)}
+      {payForm(reload)}
+      <ExpenseTable expenses={expenses} suppliers={supplierRows} />
+      <p className="hint">
         La factura A deja el IVA ingresado como crédito fiscal. La factura C toma el total como
         gasto, sin IVA computable. El pago sale de un banco o del efectivo. El canje no es un pago.
       </p>
@@ -189,12 +224,14 @@ export function ExpenseBoard({
 
 function ExpenseForm({
   suppliers,
+  categories,
   submit,
   onSaved,
 }: {
   suppliers: CatalogParty[];
+  categories: string[];
   submit: (input: ExpenseInput) => Promise<ExpenseOutcome>;
-  onSaved: () => void;
+  onSaved: (message: string) => void;
 }) {
   const [supplierPartyId, setSupplierPartyId] = useState("");
   const [description, setDescription] = useState("");
@@ -228,10 +265,12 @@ function ExpenseForm({
     setSignature(currentSignature);
     setCommand(newCommand());
   }
+  const netPreview = parseArsToMinor(net);
+  const vatPreview = vat.trim() === "" ? "0" : parseArsToMinor(vat, { allowZero: true });
 
   return (
     <form
-      className="catalog-form"
+      className="form"
       onSubmit={(event) => {
         event.preventDefault();
         const netAmountMinor = parseArsToMinor(net);
@@ -269,7 +308,7 @@ function ExpenseForm({
             setVat("");
             setTotal("");
             setMessage("Gasto cargado. Si lo reenviás igual, no se duplica.");
-            onSaved();
+            onSaved("Gasto cargado.");
             return;
           }
           setMessage(outcomeMessage(outcome));
@@ -278,19 +317,34 @@ function ExpenseForm({
     >
       <fieldset>
         <legend>Cargar gasto</legend>
-        <PartySelect
-          label="Proveedor"
-          value={supplierPartyId}
-          parties={suppliers}
-          onChange={setSupplierPartyId}
-        />
+        <label>
+          Proveedor
+          <select
+            value={supplierPartyId}
+            onChange={(event) => setSupplierPartyId(event.target.value)}
+          >
+            <option value="">Elegí un proveedor</option>
+            {suppliers.map((party) => (
+              <option key={party.partyId} value={party.partyId}>
+                {party.displayName}
+              </option>
+            ))}
+          </select>
+        </label>
         <label>
           Descripción
           <input value={description} onChange={(event) => setDescription(event.target.value)} />
         </label>
         <label>
           Categoría
-          <input value={category} onChange={(event) => setCategory(event.target.value)} />
+          <select value={category} onChange={(event) => setCategory(event.target.value)}>
+            <option value="">Sin categoría</option>
+            {categories.map((item) => (
+              <option key={item} value={item}>
+                {item}
+              </option>
+            ))}
+          </select>
         </label>
         <label>
           Fecha
@@ -305,21 +359,17 @@ function ExpenseForm({
           <input type="date" value={dueDate} onChange={(event) => setDueDate(event.target.value)} />
         </label>
         <label>
-          Fecha de pago
+          Fecha prevista de pago
           <input
             type="date"
             value={expectedPaymentDate}
             onChange={(event) => setExpectedPaymentDate(event.target.value)}
           />
         </label>
-        <label>
-          Moneda
-          <input
-            value={currency}
-            maxLength={3}
-            onChange={(event) => setCurrency(event.target.value.toUpperCase())}
-          />
-        </label>
+        <p className="hint">
+          El vencimiento es el de la factura. La fecha prevista es cuándo pensás pagarla.
+        </p>
+        <CurrencyField value={currency} onChange={setCurrency} />
         <label>
           Factura
           <select
@@ -348,7 +398,7 @@ function ExpenseForm({
                 onChange={(event) => setVat(event.target.value)}
               />
             </label>
-            <p className="catalog-note">
+            <p className="hint">
               El IVA que cargás queda como crédito fiscal. El gasto es el neto y la deuda es neto
               más IVA. No se calcula una alícuota.
             </p>
@@ -363,15 +413,27 @@ function ExpenseForm({
                 onChange={(event) => setTotal(event.target.value)}
               />
             </label>
-            <p className="catalog-note">
-              En la factura C el total es el gasto. No hay IVA computable.
-            </p>
+            <p className="hint">En la factura C el total es el gasto. No hay IVA computable.</p>
           </>
         )}
-        <button type="submit" disabled={pending}>
-          Cargar gasto
-        </button>
-        {message === undefined ? null : <p className="catalog-message">{message}</p>}
+        <div className="form-footer">
+          {invoiceKind === "A" && netPreview !== undefined && vatPreview !== undefined ? (
+            <Breakdown
+              rows={[
+                { label: "Neto", value: formatArsMinor(netPreview) },
+                { label: "+ IVA", value: formatArsMinor(vatPreview) },
+                {
+                  label: "= Total a pagar",
+                  value: formatArsMinor((BigInt(netPreview) + BigInt(vatPreview)).toString()),
+                },
+              ]}
+            />
+          ) : null}
+          <Button type="submit" disabled={pending}>
+            Cargar gasto
+          </Button>
+          {message === undefined ? null : <p className="form-message">{message}</p>}
+        </div>
       </fieldset>
     </form>
   );
@@ -388,7 +450,7 @@ function PayForm({
   accounts: CatalogAccount[];
   suppliers: CatalogParty[];
   submit: (input: PaymentInput) => Promise<ExpenseOutcome>;
-  onSaved: () => void;
+  onSaved: (message: string) => void;
 }) {
   const [expenseId, setExpenseId] = useState("");
   const [accountId, setAccountId] = useState("");
@@ -418,7 +480,7 @@ function PayForm({
 
   return (
     <form
-      className="catalog-form"
+      className="form"
       onSubmit={(event) => {
         event.preventDefault();
         const amountMinor = parseArsToMinor(amount);
@@ -455,7 +517,7 @@ function PayForm({
             setApplied("");
             setNote("");
             setMessage("Pago guardado. Si lo reenviás igual, no se duplica.");
-            onSaved();
+            onSaved("Pago guardado.");
             return;
           }
           setMessage(outcomeMessage(outcome));
@@ -466,7 +528,15 @@ function PayForm({
         <legend>Pagar</legend>
         <label>
           Gasto
-          <select value={expenseId} onChange={(event) => setExpenseId(event.target.value)}>
+          <select
+            value={expenseId}
+            onChange={(event) => {
+              const next = event.target.value;
+              setExpenseId(next);
+              const open = expenses.find((item) => item.expenseId === next);
+              setAmount(open === undefined ? "" : amountText(open.payableOpenAmountMinor));
+            }}
+          >
             <option value="">Elegí un gasto</option>
             {expenses.map((item) => (
               <option key={item.expenseId} value={item.expenseId}>
@@ -500,6 +570,7 @@ function PayForm({
           <input
             value={applied}
             inputMode="decimal"
+            placeholder="Todo el importe"
             onChange={(event) => setApplied(event.target.value)}
           />
         </label>
@@ -511,26 +582,21 @@ function PayForm({
             onChange={(event) => setPaymentDate(event.target.value)}
           />
         </label>
-        <label>
-          Moneda
-          <input
-            value={currency}
-            maxLength={3}
-            onChange={(event) => setCurrency(event.target.value.toUpperCase())}
-          />
-        </label>
+        <CurrencyField value={currency} onChange={setCurrency} />
         <label>
           Nota
           <input value={note} onChange={(event) => setNote(event.target.value)} />
         </label>
-        <p className="catalog-note">
+        <p className="hint">
           El pago sale entero de la cuenta. Lo que no aplicás al gasto queda como saldo a favor del
           proveedor.
         </p>
-        <button type="submit" disabled={pending}>
-          Pagar
-        </button>
-        {message === undefined ? null : <p className="catalog-message">{message}</p>}
+        <div className="form-footer">
+          <Button type="submit" disabled={pending}>
+            Pagar
+          </Button>
+          {message === undefined ? null : <p className="form-message">{message}</p>}
+        </div>
       </fieldset>
     </form>
   );
@@ -543,70 +609,107 @@ function ExpenseTable({
   expenses: LoadResult<ExpenseRow[]> | undefined;
   suppliers: CatalogParty[];
 }) {
+  if (expenses === undefined) {
+    return <Notice>Cargando gastos…</Notice>;
+  }
+  if (expenses.status !== "ok") {
+    return <Notice>{loadMessage(expenses)}</Notice>;
+  }
+  if (expenses.data.length === 0) {
+    return <EmptyState title="Todavía no hay gastos." />;
+  }
   return (
-    <section>
-      <h2>Listado</h2>
-      {expenses === undefined ? null : expenses.status === "ok" ? (
-        <table>
-          <thead>
-            <tr>
-              <th>Fecha</th>
-              <th>Proveedor</th>
-              <th>Descripción</th>
-              <th>Factura</th>
-              <th>Gasto</th>
-              <th>IVA</th>
-              <th>Deuda</th>
-              <th>Pendiente</th>
-              <th>Estado</th>
-            </tr>
-          </thead>
-          <tbody>
-            {expenses.data.map((expense) => (
-              <tr key={expense.expenseId}>
-                <td>{expense.expenseDate}</td>
-                <td>{supplierName(suppliers, expense.supplierPartyId)}</td>
-                <td>{expense.description}</td>
-                <td>{expense.invoiceKind}</td>
-                <td className="catalog-amount">{formatArsMinor(expense.economicAmountMinor)}</td>
-                <td className="catalog-amount">{formatArsMinor(expense.vatAmountMinor)}</td>
-                <td className="catalog-amount">{formatArsMinor(expense.totalAmountMinor)}</td>
-                <td className="catalog-amount">{formatArsMinor(expense.payableOpenAmountMinor)}</td>
-                <td>{STATE_LABEL[expense.paymentState]}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      ) : (
-        <p>{loadMessage(expenses)}</p>
-      )}
-    </section>
+    <Table label="Gastos">
+      <thead>
+        <tr>
+          <Th>Fecha</Th>
+          <Th>Proveedor</Th>
+          <Th>Descripción</Th>
+          <Th>Factura</Th>
+          <Th numeric>Gasto</Th>
+          <Th numeric>IVA</Th>
+          <Th numeric>Deuda</Th>
+          <Th numeric>Pendiente</Th>
+          <Th>Estado</Th>
+        </tr>
+      </thead>
+      <tbody>
+        {expenses.data.map((expense) => (
+          <tr key={expense.expenseId}>
+            <Td className="whitespace-nowrap">{formatDay(expense.expenseDate)}</Td>
+            <Td>{supplierName(suppliers, expense.supplierPartyId)}</Td>
+            <Td className="min-w-40">{expense.description}</Td>
+            <Td>{expense.invoiceKind}</Td>
+            <Td numeric>{formatArsMinor(expense.economicAmountMinor)}</Td>
+            <Td numeric>{formatArsMinor(expense.vatAmountMinor)}</Td>
+            <Td numeric>{formatArsMinor(expense.totalAmountMinor)}</Td>
+            <Td numeric>{formatArsMinor(expense.payableOpenAmountMinor)}</Td>
+            <Td>
+              <Badge tone={STATE_TONE[expense.paymentState]}>
+                {STATE_LABEL[expense.paymentState]}
+              </Badge>
+            </Td>
+          </tr>
+        ))}
+      </tbody>
+    </Table>
   );
 }
 
-function PartySelect({
-  label,
-  value,
-  parties,
-  onChange,
+/** The API does not list payments yet, so this shows how much of each expense is paid. */
+function PaidTable({
+  expenses,
+  suppliers,
 }: {
-  label: string;
-  value: string;
-  parties: Array<{ partyId: string; displayName: string }>;
-  onChange: (value: string) => void;
+  expenses: LoadResult<ExpenseRow[]> | undefined;
+  suppliers: CatalogParty[];
 }) {
+  if (expenses === undefined) {
+    return <Notice>Cargando pagos…</Notice>;
+  }
+  if (expenses.status !== "ok") {
+    return <Notice>{loadMessage(expenses)}</Notice>;
+  }
+  const paid = expenses.data.filter((expense) => expense.paymentState !== "pending");
+  if (paid.length === 0) {
+    return <EmptyState title="Todavía no hay gastos con pagos." />;
+  }
   return (
-    <label>
-      {label}
-      <select value={value} onChange={(event) => onChange(event.target.value)}>
-        <option value="">Elegí un proveedor</option>
-        {parties.map((party) => (
-          <option key={party.partyId} value={party.partyId}>
-            {party.displayName}
-          </option>
-        ))}
-      </select>
-    </label>
+    <div className="grid gap-2">
+      <Table label="Pagado por gasto">
+        <thead>
+          <tr>
+            <Th>Fecha del gasto</Th>
+            <Th>Proveedor</Th>
+            <Th>Descripción</Th>
+            <Th numeric>Deuda</Th>
+            <Th numeric>Pagado</Th>
+            <Th numeric>Pendiente</Th>
+          </tr>
+        </thead>
+        <tbody>
+          {paid.map((expense) => (
+            <tr key={expense.expenseId}>
+              <Td className="whitespace-nowrap">{formatDay(expense.expenseDate)}</Td>
+              <Td>{supplierName(suppliers, expense.supplierPartyId)}</Td>
+              <Td className="min-w-40">{expense.description}</Td>
+              <Td numeric>{formatArsMinor(expense.totalAmountMinor)}</Td>
+              <Td numeric>
+                {formatArsMinor(
+                  (
+                    BigInt(expense.totalAmountMinor) - BigInt(expense.payableOpenAmountMinor)
+                  ).toString(),
+                )}
+              </Td>
+              <Td numeric>{formatArsMinor(expense.payableOpenAmountMinor)}</Td>
+            </tr>
+          ))}
+        </tbody>
+      </Table>
+      <p className="hint">
+        Resumen por gasto. El detalle de cada pago (fecha y cuenta) todavía no está disponible.
+      </p>
+    </div>
   );
 }
 
@@ -627,6 +730,10 @@ function outcomeMessage(outcome: Exclude<ExpenseOutcome, "ok">): string {
     return "No tenés permiso para cargar esto.";
   }
   return "No pudimos guardar.";
+}
+
+function amountText(minor: string): string {
+  return formatArsMinor(minor).replace("$ ", "");
 }
 
 function openMinor(value: string): boolean {

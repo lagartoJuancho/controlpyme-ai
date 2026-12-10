@@ -1,10 +1,28 @@
 import { useEffect, useState } from "react";
-import { Button, Drawer, PageHeader, Tabs } from "../components/ui/index.js";
+import {
+  Badge,
+  Breakdown,
+  Button,
+  CurrencyField,
+  Drawer,
+  EmptyState,
+  Notice,
+  PageHeader,
+  Table,
+  Tabs,
+  Td,
+  Th,
+} from "../components/ui/index.js";
+import { useToast } from "../components/ui/toast.js";
 import { loadMessage } from "../catalog/messages.js";
 import type { CatalogAccount, CatalogParty, CatalogSeller, LoadResult } from "../catalog/types.js";
+import { loadChecks } from "../checks/load.js";
+import type { ReceivedCheckRow } from "../checks/types.js";
+import { formatDay } from "../dashboard/range.js";
 import { formatArsMinor } from "../money/format-ars.js";
 import { parseArsToMinor } from "../money/parse-ars.js";
-import "../catalog/catalog.css";
+import { CollectionsView } from "./CollectionsView.js";
+import { saleBreakdown } from "./vat.js";
 import {
   confirmSale,
   confirmSaleProposal,
@@ -39,12 +57,21 @@ const STATE_LABEL = {
   collected: "Cobrada",
 } as const;
 
+const STATE_TONE = {
+  pending: "warning",
+  partial: "info",
+  collected: "success",
+} as const;
+
+const loadAllChecks = () => loadChecks("");
+
 interface SalesBoardProps {
   loadSales?: () => Promise<LoadResult<ConfirmedSaleRow[]>>;
   loadProposals?: () => Promise<LoadResult<SaleProposalRow[]>>;
   loadCustomers?: () => Promise<LoadResult<CatalogParty[]>>;
   loadSellers?: () => Promise<LoadResult<CatalogSeller[]>>;
   loadAccounts?: () => Promise<LoadResult<CatalogAccount[]>>;
+  loadChecks?: () => Promise<LoadResult<ReceivedCheckRow[]>>;
   session?: () => Promise<SalesSession>;
   confirmSale?: typeof confirmSale;
   recordCollection?: typeof recordCollection;
@@ -63,6 +90,7 @@ export function SalesBoard({
   loadCustomers: readCustomers = loadSaleCustomers,
   loadSellers: readSellers = loadSaleSellers,
   loadAccounts: readAccounts = loadSaleAccounts,
+  loadChecks: readChecks = loadAllChecks,
   session = loadSalesSession,
   confirmSale: saveSale = confirmSale,
   recordCollection: saveCollection = recordCollection,
@@ -81,6 +109,7 @@ export function SalesBoard({
   const [accounts, setAccounts] = useState<LoadResult<CatalogAccount[]> | undefined>();
   const [write, setWrite] = useState<SalesSession>({ status: "hidden" });
   const [version, setVersion] = useState(0);
+  const toast = useToast();
 
   useEffect(() => {
     let active = true;
@@ -137,6 +166,11 @@ export function SalesBoard({
     const activeSellers =
       sellers?.status === "ok" ? sellers.data.filter((party) => party.status === "active") : [];
     const draftCount = proposals?.status === "ok" ? proposals.data.length : undefined;
+    const savedInDrawer = (message: string) => {
+      setVersion((current) => current + 1);
+      setDrawer(null);
+      toast(message);
+    };
     return (
       <div>
         <PageHeader
@@ -148,7 +182,9 @@ export function SalesBoard({
                 <Button onClick={() => setDrawer("venta")}>Nueva venta</Button>
               ) : null}
               {canPropose ? (
-                <Button onClick={() => setDrawer("cobro")}>Registrar cobro</Button>
+                <Button variant="secondary" onClick={() => setDrawer("cobro")}>
+                  Registrar cobro
+                </Button>
               ) : null}
             </>
           }
@@ -195,11 +231,11 @@ export function SalesBoard({
             />
           ) : null}
           {tab === "cobros" ? (
-            <p className="text-sm text-[#6B6578]">
-              {openSales.length === 0
-                ? "No hay ventas con saldo para cobrar."
-                : `${openSales.length} ventas con saldo abierto.`}
-            </p>
+            <CollectionsView
+              sales={sales}
+              customers={customers?.status === "ok" ? customers.data : []}
+              loadChecks={readChecks}
+            />
           ) : null}
         </div>
         <Drawer open={drawer === "venta"} title="Nueva venta" onClose={() => setDrawer(null)}>
@@ -208,7 +244,7 @@ export function SalesBoard({
               customers={activeCustomers}
               sellers={activeSellers}
               submit={(input) => saveSale(ready.csrfToken, input)}
-              onSaved={() => setVersion((current) => current + 1)}
+              onSaved={savedInDrawer}
             />
           ) : null}
           {canPropose &&
@@ -227,6 +263,8 @@ export function SalesBoard({
               confirmProposal={(input) => saveConfirmation(ready.csrfToken, input)}
               rejectProposal={(input) => saveRejection(ready.csrfToken, input)}
               onSaved={() => setVersion((current) => current + 1)}
+              onCreated={savedInDrawer}
+              hideList
             />
           ) : null}
         </Drawer>
@@ -242,7 +280,7 @@ export function SalesBoard({
               customers={customers?.status === "ok" ? customers.data : []}
               sellerOnly={ready.role === "SELLER"}
               submit={(input) => saveCollection(ready.csrfToken, input)}
-              onSaved={() => setVersion((current) => current + 1)}
+              onSaved={savedInDrawer}
             />
           ) : null}
         </Drawer>
@@ -251,9 +289,8 @@ export function SalesBoard({
   }
 
   return (
-    <div className="catalog-page">
-      <h1>Ventas</h1>
-      <p className="catalog-lead">Ventas confirmadas y lo que todavía falta cobrar.</p>
+    <div className="grid gap-4">
+      <PageHeader title="Ventas" description="Ventas confirmadas y lo que todavía falta cobrar." />
       {ready !== undefined &&
       (ready.role === "ADMIN" || ready.role === "SELLER") &&
       customers?.status === "ok" &&
@@ -298,10 +335,9 @@ export function SalesBoard({
         customers={customers?.status === "ok" ? customers.data : []}
         sellers={sellers?.status === "ok" ? sellers.data : []}
       />
-      <p className="catalog-note">
+      <p className="hint">
         Confirmar una venta no mueve la caja ni emite factura. Un borrador tampoco calcula IVA ni
-        abre una cuenta por cobrar hasta que un administrador lo confirma. La comisión sigue sin
-        calcularse.
+        abre una cuenta por cobrar hasta que un administrador lo confirma.
       </p>
     </div>
   );
@@ -316,7 +352,7 @@ function ConfirmSaleForm({
   customers: CatalogParty[];
   sellers: CatalogSeller[];
   submit: (input: SaleInput) => Promise<SalesOutcome>;
-  onSaved: () => void;
+  onSaved: (message: string) => void;
 }) {
   const [customerPartyId, setCustomerPartyId] = useState("");
   const [sellerPartyId, setSellerPartyId] = useState("");
@@ -344,10 +380,11 @@ function ConfirmSaleForm({
     setSignature(currentSignature);
     setCommand(newCommand());
   }
+  const netPreview = parseArsToMinor(net);
 
   return (
     <form
-      className="catalog-form"
+      className="form"
       onSubmit={(event) => {
         event.preventDefault();
         const netAmountMinor = parseArsToMinor(net);
@@ -382,7 +419,7 @@ function ConfirmSaleForm({
             setDescription("");
             setNet("");
             setMessage("Venta confirmada. Si la reenviás igual, no se duplica.");
-            onSaved();
+            onSaved("Venta confirmada.");
             return;
           }
           setMessage(outcomeMessage(outcome));
@@ -420,32 +457,26 @@ function ConfirmSaleForm({
           <input type="date" value={dueDate} onChange={(event) => setDueDate(event.target.value)} />
         </label>
         <label>
-          Fecha de caja
+          Fecha estimada de cobro
           <input
             type="date"
             value={expectedCashDate}
             onChange={(event) => setExpectedCashDate(event.target.value)}
           />
         </label>
-        <label>
-          Moneda
-          <input
-            value={currency}
-            maxLength={3}
-            onChange={(event) => setCurrency(event.target.value.toUpperCase())}
-          />
-        </label>
+        <CurrencyField value={currency} onChange={setCurrency} />
         <label>
           Neto
           <input value={net} inputMode="decimal" onChange={(event) => setNet(event.target.value)} />
         </label>
-        <p className="catalog-note">
-          El IVA es 21 % y lo calcula el servidor. Confirmar no mueve la caja.
-        </p>
-        <button type="submit" disabled={pending}>
-          Confirmar venta
-        </button>
-        {message === undefined ? null : <p className="catalog-message">{message}</p>}
+        <p className="hint">El IVA es 21 % y lo calcula el servidor. Confirmar no mueve la caja.</p>
+        <div className="form-footer">
+          {netPreview === undefined ? null : <Breakdown rows={saleBreakdown(netPreview)} />}
+          <Button type="submit" disabled={pending}>
+            Confirmar venta
+          </Button>
+          {message === undefined ? null : <p className="form-message">{message}</p>}
+        </div>
       </fieldset>
     </form>
   );
@@ -464,7 +495,7 @@ function CollectForm({
   customers: CatalogParty[];
   sellerOnly: boolean;
   submit: (input: CollectionInput) => Promise<SalesOutcome>;
-  onSaved: () => void;
+  onSaved: (message: string) => void;
 }) {
   const [saleId, setSaleId] = useState("");
   const [medium, setMedium] = useState<"transfer" | "cash" | "canje" | "check">("cash");
@@ -527,7 +558,7 @@ function CollectForm({
 
   return (
     <form
-      className="catalog-form"
+      className="form"
       onSubmit={(event) => {
         event.preventDefault();
         const amountMinor = parseArsToMinor(amount);
@@ -598,7 +629,7 @@ function CollectForm({
             setApplied("");
             setNote("");
             setMessage("Cobro guardado. Si lo reenviás igual, no se duplica.");
-            onSaved();
+            onSaved("Cobro guardado.");
             return;
           }
           setMessage(outcomeMessage(outcome));
@@ -608,11 +639,23 @@ function CollectForm({
       <fieldset>
         <legend>Cobrar</legend>
         {sales.length === 0 ? (
-          <p className="catalog-message">No hay ventas con saldo para cobrar.</p>
+          <p className="form-message">No hay ventas con saldo para cobrar.</p>
         ) : null}
         <label>
           Venta
-          <select value={saleId} onChange={(event) => setSaleId(event.target.value)}>
+          <select
+            value={saleId}
+            onChange={(event) => {
+              const next = event.target.value;
+              setSaleId(next);
+              const open = sales.find((item) => item.saleId === next);
+              setAmount(
+                open === undefined
+                  ? ""
+                  : formatArsMinor(open.receivableOpenAmountMinor).replace("$ ", ""),
+              );
+            }}
+          >
             <option value="">Elegí una venta</option>
             {sales.map((item) => (
               <option key={item.saleId} value={item.saleId}>
@@ -622,7 +665,10 @@ function CollectForm({
           </select>
         </label>
         {sale === undefined ? null : (
-          <p className="catalog-note">Cliente: {customerName ?? sale.customerPartyId}</p>
+          <p className="hint">
+            Cliente: {customerName ?? sale.customerPartyId}. Saldo pendiente{" "}
+            {formatArsMinor(sale.receivableOpenAmountMinor)}.
+          </p>
         )}
         <label>
           Medio
@@ -712,14 +758,7 @@ function CollectForm({
             onChange={(event) => setCollectionDate(event.target.value)}
           />
         </label>
-        <label>
-          Moneda
-          <input
-            value={currency}
-            maxLength={3}
-            onChange={(event) => setCurrency(event.target.value.toUpperCase())}
-          />
-        </label>
+        <CurrencyField value={currency} onChange={setCurrency} />
         <label>
           Nota
           <input value={note} onChange={(event) => setNote(event.target.value)} />
@@ -751,36 +790,38 @@ function CollectForm({
             </label>
           </fieldset>
         )}
-        {(() => {
-          const receivedMinor = parseArsToMinor(amount);
-          if (receivedMinor === undefined || withheld === null) {
-            return null;
-          }
-          const cancels = (BigInt(receivedMinor) + withheld).toString();
-          return (
-            <p className="catalog-note">
-              Cancela {formatArsMinor(cancels)} de la cuenta por cobrar.{" "}
-              {byCheck
-                ? `Queda en cartera ${formatArsMinor(receivedMinor)}.`
-                : canje
-                  ? "El canje no entra en la caja."
-                  : `Entra en caja ${formatArsMinor(receivedMinor)}.`}
-            </p>
-          );
-        })()}
         {canje ? (
-          <p className="catalog-note">El canje cancela la deuda y no entra en la caja.</p>
+          <p className="hint">El canje cancela la deuda y no entra en la caja.</p>
         ) : (
-          <p className="catalog-note">
+          <p className="hint">
             {sellerOnly || byCheck
               ? "El cobro se aplica entero a esa venta."
               : "Si aplicás menos de lo cobrado, el resto queda como saldo a favor del cliente. La retención no entra en la caja."}
           </p>
         )}
-        <button type="submit" disabled={pending || sales.length === 0}>
-          Guardar cobro
-        </button>
-        {message === undefined ? null : <p className="catalog-message">{message}</p>}
+        <div className="form-footer">
+          {(() => {
+            const receivedMinor = parseArsToMinor(amount);
+            if (receivedMinor === undefined || withheld === null) {
+              return null;
+            }
+            const cancels = (BigInt(receivedMinor) + withheld).toString();
+            return (
+              <p className="rounded-xl bg-[#F6F6FF] px-3 py-2.5 text-sm font-medium">
+                Cancela {formatArsMinor(cancels)} de la cuenta por cobrar.{" "}
+                {byCheck
+                  ? `Queda en cartera ${formatArsMinor(receivedMinor)}.`
+                  : canje
+                    ? "El canje no entra en la caja."
+                    : `Entra en caja ${formatArsMinor(receivedMinor)}.`}
+              </p>
+            );
+          })()}
+          <Button type="submit" disabled={pending || sales.length === 0}>
+            Guardar cobro
+          </Button>
+          {message === undefined ? null : <p className="form-message">{message}</p>}
+        </div>
       </fieldset>
     </form>
   );
@@ -797,49 +838,50 @@ function SaleTable({
 }) {
   const customerName = new Map(customers.map((party) => [party.partyId, party.displayName]));
   const sellerName = new Map(sellers.map((party) => [party.partyId, party.displayName]));
+  if (sales === undefined) {
+    return <Notice>Cargando ventas…</Notice>;
+  }
+  if (sales.status !== "ok") {
+    return <Notice>{loadMessage(sales)}</Notice>;
+  }
+  if (sales.data.length === 0) {
+    return <EmptyState title="Todavía no hay ventas confirmadas." />;
+  }
   return (
-    <section className="catalog-section" aria-label="Ventas confirmadas">
-      <h2>Listado</h2>
-      {sales === undefined ? <p className="catalog-message">Cargando ventas…</p> : null}
-      {sales !== undefined && sales.status !== "ok" ? (
-        <p className="catalog-message">{loadMessage(sales)}</p>
-      ) : null}
-      {sales?.status === "ok" && sales.data.length === 0 ? (
-        <p className="catalog-message">Todavía no hay ventas confirmadas.</p>
-      ) : null}
-      {sales?.status === "ok" && sales.data.length > 0 ? (
-        <table className="catalog-table">
-          <thead>
-            <tr>
-              <th>Fecha</th>
-              <th>Cliente</th>
-              <th>Vendedor</th>
-              <th>Descripción</th>
-              <th>Neto</th>
-              <th>IVA</th>
-              <th>Total</th>
-              <th>Pendiente</th>
-              <th>Estado</th>
-            </tr>
-          </thead>
-          <tbody>
-            {sales.data.map((sale) => (
-              <tr key={sale.saleId}>
-                <td>{sale.saleDate}</td>
-                <td>{customerName.get(sale.customerPartyId) ?? sale.customerPartyId}</td>
-                <td>{sellerName.get(sale.sellerPartyId) ?? sale.sellerPartyId}</td>
-                <td>{sale.description}</td>
-                <td className="catalog-amount">{formatArsMinor(sale.netAmountMinor)}</td>
-                <td className="catalog-amount">{formatArsMinor(sale.vatAmountMinor)}</td>
-                <td className="catalog-amount">{formatArsMinor(sale.totalAmountMinor)}</td>
-                <td className="catalog-amount">{formatArsMinor(sale.receivableOpenAmountMinor)}</td>
-                <td>{STATE_LABEL[sale.collectionState]}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      ) : null}
-    </section>
+    <Table label="Ventas confirmadas">
+      <thead>
+        <tr>
+          <Th>Fecha</Th>
+          <Th>Cliente</Th>
+          <Th>Vendedor</Th>
+          <Th>Descripción</Th>
+          <Th numeric>Neto</Th>
+          <Th numeric>IVA</Th>
+          <Th numeric>Total</Th>
+          <Th numeric>Pendiente</Th>
+          <Th>Estado</Th>
+        </tr>
+      </thead>
+      <tbody>
+        {sales.data.map((sale) => (
+          <tr key={sale.saleId}>
+            <Td className="whitespace-nowrap">{formatDay(sale.saleDate)}</Td>
+            <Td>{customerName.get(sale.customerPartyId) ?? sale.customerPartyId}</Td>
+            <Td>{sellerName.get(sale.sellerPartyId) ?? sale.sellerPartyId}</Td>
+            <Td className="min-w-40">{sale.description}</Td>
+            <Td numeric>{formatArsMinor(sale.netAmountMinor)}</Td>
+            <Td numeric>{formatArsMinor(sale.vatAmountMinor)}</Td>
+            <Td numeric>{formatArsMinor(sale.totalAmountMinor)}</Td>
+            <Td numeric>{formatArsMinor(sale.receivableOpenAmountMinor)}</Td>
+            <Td>
+              <Badge tone={STATE_TONE[sale.collectionState]}>
+                {STATE_LABEL[sale.collectionState]}
+              </Badge>
+            </Td>
+          </tr>
+        ))}
+      </tbody>
+    </Table>
   );
 }
 

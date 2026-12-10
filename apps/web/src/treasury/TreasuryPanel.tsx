@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
-import { Button, Drawer } from "../components/ui/index.js";
-import { loadMessage } from "../catalog/messages.js";
+import { Button, CurrencyField, Drawer } from "../components/ui/index.js";
+import { useToast } from "../components/ui/toast.js";
 import type { CatalogAccount, CatalogParty, LoadResult } from "../catalog/types.js";
 import { usdMinorFromArsAtRate } from "../money/blue-dollar.js";
-import { formatArsMinor, formatUsdMinor } from "../money/format-ars.js";
+import { formatUsdMinor } from "../money/format-ars.js";
 import { parseBlueRate } from "../money/parse-blue-rate.js";
 import { parseArsToMinor } from "../money/parse-ars.js";
-import "../catalog/catalog.css";
+import { Ledger, OpeningTable, TransferTable, WithdrawalTable } from "./MovementTables.js";
 import {
   loadOpenings,
   loadTransfers,
@@ -70,6 +70,7 @@ export function TreasuryPanel({
       ? initialDrawer
       : null,
   );
+  const toast = useToast();
 
   useEffect(() => {
     let active = true;
@@ -120,111 +121,104 @@ export function TreasuryPanel({
   const partnerRows = partners?.status === "ok" ? partners.data : [];
   const accountRows = accounts?.status === "ok" ? accounts.data : [];
 
+  const reload = () => setVersion((current) => current + 1);
+  const savedInDrawer = (message: string) => {
+    reload();
+    setDrawer(null);
+    toast(message);
+  };
+  const shows = (kind: "opening" | "withdrawal" | "transfer") => focus === "all" || focus === kind;
+
+  const openingForm = (onSaved: (message: string) => void) =>
+    canWrite && ready !== undefined ? (
+      <OpeningForm
+        accounts={money}
+        submit={(input) => saveOpening(ready.csrfToken, input)}
+        onSaved={onSaved}
+      />
+    ) : null;
+  const withdrawalForm = (onSaved: (message: string) => void) =>
+    canWrite && ready !== undefined ? (
+      <WithdrawalForm
+        accounts={money}
+        partners={partnerRows.filter((party) => party.status === "active")}
+        submit={(input) => saveWithdrawal(ready.csrfToken, input)}
+        onSaved={onSaved}
+      />
+    ) : null;
+  const transferForm = (onSaved: (message: string) => void) =>
+    canWrite && ready !== undefined ? (
+      <TransferForm
+        accounts={money}
+        submit={(input) => saveTransfer(ready.csrfToken, input)}
+        onSaved={onSaved}
+      />
+    ) : null;
+
   return (
-    <section className="catalog-section" aria-label="Movimientos de caja">
-      <h2>Movimientos</h2>
+    <section className="grid gap-4" aria-label="Movimientos de caja">
       {layout === "drawers" && canWrite && focus !== "movements" ? (
-        <div className="mb-3 flex flex-wrap gap-2">
-          {focus === "all" || focus === "opening" ? (
+        <div className="flex flex-wrap gap-2">
+          {shows("opening") ? (
             <Button onClick={() => setDrawer("opening")}>Saldo inicial</Button>
           ) : null}
-          {focus === "all" || focus === "withdrawal" ? (
+          {shows("withdrawal") ? (
             <Button onClick={() => setDrawer("withdrawal")}>Registrar retiro</Button>
           ) : null}
-          {focus === "all" || focus === "transfer" ? (
+          {shows("transfer") ? (
             <Button onClick={() => setDrawer("transfer")}>Transferir</Button>
           ) : null}
         </div>
       ) : null}
-      {canWrite &&
-      ready !== undefined &&
-      layout === "inline" &&
-      (focus === "all" || focus === "opening") ? (
-        <OpeningForm
-          accounts={money}
-          submit={(input) => saveOpening(ready.csrfToken, input)}
-          onSaved={() => setVersion((current) => current + 1)}
-        />
-      ) : null}
-      {canWrite &&
-      ready !== undefined &&
-      layout === "inline" &&
-      (focus === "all" || focus === "withdrawal") ? (
-        <WithdrawalForm
-          accounts={money}
-          partners={partnerRows.filter((party) => party.status === "active")}
-          submit={(input) => saveWithdrawal(ready.csrfToken, input)}
-          onSaved={() => setVersion((current) => current + 1)}
-        />
-      ) : null}
-      {canWrite &&
-      ready !== undefined &&
-      layout === "inline" &&
-      (focus === "all" || focus === "transfer") ? (
-        <TransferForm
-          accounts={money}
-          submit={(input) => saveTransfer(ready.csrfToken, input)}
-          onSaved={() => setVersion((current) => current + 1)}
-        />
-      ) : null}
+      {layout === "inline" && shows("opening") ? openingForm(reload) : null}
+      {layout === "inline" && shows("withdrawal") ? withdrawalForm(reload) : null}
+      {layout === "inline" && shows("transfer") ? transferForm(reload) : null}
       <Drawer
         open={layout === "drawers" && drawer === "opening"}
         title="Saldo inicial"
         onClose={() => setDrawer(null)}
       >
-        {canWrite && ready !== undefined ? (
-          <OpeningForm
-            accounts={money}
-            submit={(input) => saveOpening(ready.csrfToken, input)}
-            onSaved={() => setVersion((current) => current + 1)}
-          />
-        ) : null}
+        {openingForm(savedInDrawer)}
       </Drawer>
       <Drawer
         open={layout === "drawers" && drawer === "withdrawal"}
         title="Registrar retiro"
         onClose={() => setDrawer(null)}
       >
-        {canWrite && ready !== undefined ? (
-          <WithdrawalForm
-            accounts={money}
-            partners={partnerRows.filter((party) => party.status === "active")}
-            submit={(input) => saveWithdrawal(ready.csrfToken, input)}
-            onSaved={() => setVersion((current) => current + 1)}
-          />
-        ) : null}
+        {withdrawalForm(savedInDrawer)}
       </Drawer>
       <Drawer
         open={layout === "drawers" && drawer === "transfer"}
         title="Transferir"
         onClose={() => setDrawer(null)}
       >
-        {canWrite && ready !== undefined ? (
-          <TransferForm
-            accounts={money}
-            submit={(input) => saveTransfer(ready.csrfToken, input)}
-            onSaved={() => setVersion((current) => current + 1)}
-          />
-        ) : null}
+        {transferForm(savedInDrawer)}
       </Drawer>
-      {focus === "all" || focus === "opening" || focus === "movements" ? (
-        <MovementList title="Saldos iniciales" rows={openings} render={openingLine(accountRows)} />
-      ) : null}
-      {focus === "all" || focus === "withdrawal" || focus === "movements" ? (
-        <MovementList
-          title="Retiros de socios"
-          rows={withdrawals}
-          render={withdrawalLine(accountRows, partnerRows)}
+      {focus === "movements" ? (
+        <Ledger
+          openings={openings}
+          withdrawals={withdrawals}
+          transfers={transfers}
+          accounts={accountRows}
+          partners={partnerRows}
         />
       ) : null}
-      {focus === "all" || focus === "transfer" || focus === "movements" ? (
-        <MovementList title="Transferencias" rows={transfers} render={transferLine(accountRows)} />
+      {shows("opening") ? <OpeningTable rows={openings} accounts={accountRows} /> : null}
+      {shows("withdrawal") ? (
+        <WithdrawalTable rows={withdrawals} accounts={accountRows} partners={partnerRows} />
       ) : null}
-      <p className="catalog-note">
-        La fecha de corte del saldo inicial la elegís al cargarlo. El saldo no es un ingreso del
-        período. El retiro no es un gasto. La transferencia no incluye comisiones del banco. Los
-        aportes de capital no se cargan acá.
-      </p>
+      {shows("transfer") ? <TransferTable rows={transfers} accounts={accountRows} /> : null}
+      {focus === "opening" ? (
+        <p className="hint">
+          La fecha de corte la elegís al cargarlo. El saldo inicial no es un ingreso del período.
+        </p>
+      ) : null}
+      {focus === "withdrawal" ? (
+        <p className="hint">El retiro no es un gasto. Los aportes de capital no se cargan acá.</p>
+      ) : null}
+      {focus === "transfer" ? (
+        <p className="hint">La transferencia no incluye comisiones del banco.</p>
+      ) : null}
     </section>
   );
 }
@@ -236,7 +230,7 @@ function OpeningForm({
 }: {
   accounts: CatalogAccount[];
   submit: (input: OpeningInput) => Promise<TreasuryOutcome>;
-  onSaved: () => void;
+  onSaved: (message: string) => void;
 }) {
   const [accountId, setAccountId] = useState("");
   const [amount, setAmount] = useState("");
@@ -254,7 +248,7 @@ function OpeningForm({
   }
   return (
     <form
-      className="catalog-form"
+      className="form"
       onSubmit={(event) => {
         event.preventDefault();
         const amountMinor = parseArsToMinor(amount);
@@ -279,7 +273,7 @@ function OpeningForm({
             setAmount("");
             setProvenance("");
             setMessage("Saldo inicial guardado. Si lo reenviás igual, no se duplica.");
-            onSaved();
+            onSaved("Saldo inicial guardado.");
             return;
           }
           setMessage(outcomeMessage(outcome));
@@ -310,22 +304,17 @@ function OpeningForm({
             onChange={(event) => setBalanceDate(event.target.value)}
           />
         </label>
-        <label>
-          Moneda
-          <input
-            value={currency}
-            maxLength={3}
-            onChange={(event) => setCurrency(event.target.value.toUpperCase())}
-          />
-        </label>
+        <CurrencyField value={currency} onChange={setCurrency} />
         <label>
           Procedencia
           <input value={provenance} onChange={(event) => setProvenance(event.target.value)} />
         </label>
-        <button type="submit" disabled={pending}>
-          Cargar saldo
-        </button>
-        {message === undefined ? null : <p className="catalog-message">{message}</p>}
+        <div className="form-footer">
+          <Button type="submit" disabled={pending}>
+            Cargar saldo
+          </Button>
+          {message === undefined ? null : <p className="form-message">{message}</p>}
+        </div>
       </fieldset>
     </form>
   );
@@ -340,7 +329,7 @@ function WithdrawalForm({
   accounts: CatalogAccount[];
   partners: CatalogParty[];
   submit: (input: WithdrawalInput) => Promise<TreasuryOutcome>;
-  onSaved: () => void;
+  onSaved: (message: string) => void;
 }) {
   const [partnerId, setPartnerId] = useState("");
   const [accountId, setAccountId] = useState("");
@@ -368,7 +357,7 @@ function WithdrawalForm({
   }
   return (
     <form
-      className="catalog-form"
+      className="form"
       onSubmit={(event) => {
         event.preventDefault();
         const amountMinor = parseArsToMinor(amount);
@@ -402,7 +391,7 @@ function WithdrawalForm({
             setReference("");
             setBlueRate("");
             setMessage("Retiro guardado. Si lo reenviás igual, no se duplica.");
-            onSaved();
+            onSaved("Retiro guardado.");
             return;
           }
           setMessage(outcomeMessage(outcome));
@@ -444,14 +433,7 @@ function WithdrawalForm({
             onChange={(event) => setWithdrawalDate(event.target.value)}
           />
         </label>
-        <label>
-          Moneda
-          <input
-            value={currency}
-            maxLength={3}
-            onChange={(event) => setCurrency(event.target.value.toUpperCase())}
-          />
-        </label>
+        <CurrencyField value={currency} onChange={setCurrency} />
         <label>
           Referencia
           <input value={reference} onChange={(event) => setReference(event.target.value)} />
@@ -464,11 +446,15 @@ function WithdrawalForm({
             onChange={(event) => setBlueRate(event.target.value)}
           />
         </label>
-        <p>{usdPreview(amount, blueRate)}</p>
-        <button type="submit" disabled={pending}>
-          Registrar retiro
-        </button>
-        {message === undefined ? null : <p className="catalog-message">{message}</p>}
+        <div className="form-footer">
+          <p className="rounded-xl bg-[#F6F6FF] px-3 py-2.5 text-sm font-medium">
+            {usdPreview(amount, blueRate)}
+          </p>
+          <Button type="submit" disabled={pending}>
+            Registrar retiro
+          </Button>
+          {message === undefined ? null : <p className="form-message">{message}</p>}
+        </div>
       </fieldset>
     </form>
   );
@@ -481,7 +467,7 @@ function TransferForm({
 }: {
   accounts: CatalogAccount[];
   submit: (input: TransferInput) => Promise<TreasuryOutcome>;
-  onSaved: () => void;
+  onSaved: (message: string) => void;
 }) {
   const [sourceAccountId, setSourceAccountId] = useState("");
   const [destinationAccountId, setDestinationAccountId] = useState("");
@@ -507,7 +493,7 @@ function TransferForm({
   }
   return (
     <form
-      className="catalog-form"
+      className="form"
       onSubmit={(event) => {
         event.preventDefault();
         const amountMinor = parseArsToMinor(amount);
@@ -540,7 +526,7 @@ function TransferForm({
             setAmount("");
             setReference("");
             setMessage("Transferencia guardada. Si la reenviás igual, no se duplica.");
-            onSaved();
+            onSaved("Transferencia guardada.");
             return;
           }
           setMessage(outcomeMessage(outcome));
@@ -577,53 +563,19 @@ function TransferForm({
             onChange={(event) => setTransferDate(event.target.value)}
           />
         </label>
-        <label>
-          Moneda
-          <input
-            value={currency}
-            maxLength={3}
-            onChange={(event) => setCurrency(event.target.value.toUpperCase())}
-          />
-        </label>
+        <CurrencyField value={currency} onChange={setCurrency} />
         <label>
           Referencia
           <input value={reference} onChange={(event) => setReference(event.target.value)} />
         </label>
-        <button type="submit" disabled={pending}>
-          Transferir
-        </button>
-        {message === undefined ? null : <p className="catalog-message">{message}</p>}
+        <div className="form-footer">
+          <Button type="submit" disabled={pending}>
+            Transferir
+          </Button>
+          {message === undefined ? null : <p className="form-message">{message}</p>}
+        </div>
       </fieldset>
     </form>
-  );
-}
-
-function MovementList<T>({
-  title,
-  rows,
-  render,
-}: {
-  title: string;
-  rows: LoadResult<T[]> | undefined;
-  render: (row: T) => string;
-}) {
-  return (
-    <section>
-      <h3>{title}</h3>
-      {rows === undefined ? null : rows.status === "ok" ? (
-        rows.data.length === 0 ? (
-          <p className="catalog-message">Todavía no hay movimientos.</p>
-        ) : (
-          <ul>
-            {rows.data.map((row) => (
-              <li key={render(row)}>{render(row)}</li>
-            ))}
-          </ul>
-        )
-      ) : (
-        <p>{loadMessage(rows)}</p>
-      )}
-    </section>
   );
 }
 
@@ -653,21 +605,6 @@ function AccountSelect({
   );
 }
 
-function openingLine(accounts: CatalogAccount[]) {
-  return (row: OpeningRow) =>
-    `${row.balanceDate} · ${nameOf(accounts, row.financialAccountId)} · ${formatArsMinor(row.amountMinor)} · ${row.provenance}`;
-}
-
-function withdrawalLine(accounts: CatalogAccount[], partners: CatalogParty[]) {
-  return (row: WithdrawalRow) => {
-    const usd =
-      row.blueRateArsPerUsd === null || row.usdAmountMinor === null
-        ? "sin cotización"
-        : formatUsdMinor(row.usdAmountMinor);
-    return `${row.withdrawalDate} · ${partnerName(partners, row.partnerPartyId)} · ${nameOf(accounts, row.financialAccountId)} · ${formatArsMinor(row.amountMinor)} · ${usd}`;
-  };
-}
-
 function usdPreview(amount: string, blueRate: string): string {
   if (blueRate.trim() === "") {
     return "sin cotización";
@@ -685,19 +622,6 @@ function usdPreview(amount: string, blueRate: string): string {
   } catch {
     return "La cotización tiene que ser mayor que cero.";
   }
-}
-
-function transferLine(accounts: CatalogAccount[]) {
-  return (row: TransferRow) =>
-    `${row.transferDate} · ${nameOf(accounts, row.sourceAccountId)} → ${nameOf(accounts, row.destinationAccountId)} · ${formatArsMinor(row.amountMinor)}`;
-}
-
-function nameOf(accounts: CatalogAccount[], accountId: string): string {
-  return accounts.find((account) => account.accountId === accountId)?.name ?? accountId;
-}
-
-function partnerName(partners: CatalogParty[], partnerPartyId: string): string {
-  return partners.find((party) => party.partyId === partnerPartyId)?.displayName ?? partnerPartyId;
 }
 
 function outcomeMessage(outcome: Exclude<TreasuryOutcome, "ok">): string {

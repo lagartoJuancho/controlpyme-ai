@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Button, CurrencyField } from "../components/ui/index.js";
 import type { CreateOutcome } from "./load.js";
 
 type PartyRole = "customer" | "seller" | "supplier";
@@ -16,7 +17,7 @@ interface PartyCreateFormProps {
     seller: boolean;
     supplier: boolean;
   }) => Promise<CreateOutcome>;
-  onSaved: () => void;
+  onSaved: (message: string) => void;
 }
 
 export function PartyCreateForm({
@@ -40,7 +41,7 @@ export function PartyCreateForm({
 
   return (
     <form
-      className="catalog-form"
+      className="form"
       onSubmit={(event) => {
         event.preventDefault();
         if (pending || displayName.trim() === "") {
@@ -62,7 +63,7 @@ export function PartyCreateForm({
             setDisplayName("");
             setTaxId("");
             setMessage("Guardado. Si lo reenviás igual, no se duplica.");
-            onSaved();
+            onSaved("Guardado.");
             return;
           }
           setMessage(outcomeMessage(outcome));
@@ -90,11 +91,11 @@ export function PartyCreateForm({
             onChange={(event) => setTaxId(event.target.value)}
           />
         </label>
-        <button type="submit" disabled={pending}>
+        <Button type="submit" disabled={pending} className="justify-self-start">
           {submitLabel}
-        </button>
+        </Button>
+        {message === undefined ? null : <p className="form-message">{message}</p>}
       </fieldset>
-      {message === undefined ? null : <p className="catalog-message">{message}</p>}
     </form>
   );
 }
@@ -108,7 +109,7 @@ interface AccountCreateFormProps {
     currency: string;
     includedInCash: boolean;
   }) => Promise<CreateOutcome>;
-  onSaved: () => void;
+  onSaved: (message: string) => void;
 }
 
 export function AccountCreateForm({ submit, onSaved }: AccountCreateFormProps) {
@@ -129,7 +130,7 @@ export function AccountCreateForm({ submit, onSaved }: AccountCreateFormProps) {
 
   return (
     <form
-      className="catalog-form"
+      className="form"
       onSubmit={(event) => {
         event.preventDefault();
         if (pending || name.trim() === "" || !/^[A-Z]{3}$/.test(currency.trim())) {
@@ -150,7 +151,7 @@ export function AccountCreateForm({ submit, onSaved }: AccountCreateFormProps) {
           if (outcome === "ok") {
             setName("");
             setMessage("Cuenta guardada. Si la reenviás igual, no se duplica.");
-            onSaved();
+            onSaved("Cuenta guardada.");
             return;
           }
           setMessage(outcomeMessage(outcome));
@@ -189,17 +190,8 @@ export function AccountCreateForm({ submit, onSaved }: AccountCreateFormProps) {
             <option value="canje">Canje</option>
           </select>
         </label>
-        <label>
-          Moneda
-          <input
-            name="currency"
-            value={currency}
-            maxLength={3}
-            required
-            onChange={(event) => setCurrency(event.target.value.toUpperCase())}
-          />
-        </label>
-        <label>
+        <CurrencyField value={currency} onChange={setCurrency} />
+        <label className="check">
           <input
             name="includedInCash"
             type="checkbox"
@@ -210,13 +202,13 @@ export function AccountCreateForm({ submit, onSaved }: AccountCreateFormProps) {
           Entra en la caja consolidada
         </label>
         {kind === "canje" ? (
-          <p className="catalog-note">El canje no mueve caja y queda afuera del total.</p>
+          <p className="hint">El canje no mueve caja y queda afuera del total.</p>
         ) : null}
-        <button type="submit" disabled={pending}>
+        <Button type="submit" disabled={pending} className="justify-self-start">
           Guardar cuenta
-        </button>
+        </Button>
+        {message === undefined ? null : <p className="form-message">{message}</p>}
       </fieldset>
-      {message === undefined ? null : <p className="catalog-message">{message}</p>}
     </form>
   );
 }

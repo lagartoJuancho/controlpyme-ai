@@ -288,6 +288,67 @@ describe("sales board", () => {
     await waitFor(() => expect(rejected).toHaveLength(1));
   });
 
+  it("previews net, VAT and total before confirming a sale", async () => {
+    render(
+      <SalesBoard
+        loadSales={() => ok([])}
+        loadProposals={() => ok([])}
+        loadCustomers={() => ok([customer])}
+        loadSellers={() => ok([seller])}
+        loadAccounts={() => ok([])}
+        session={session("ADMIN")}
+      />,
+    );
+    const form = await screen.findByRole("group", { name: "Confirmar venta" });
+    fireEvent.change(within(form).getByRole("textbox", { name: "Neto" }), {
+      target: { value: "1.000,00" },
+    });
+    expect(within(form).getByText("$ 210,00")).toBeInTheDocument();
+    expect(within(form).getByText("$ 1.210,00")).toBeInTheDocument();
+  });
+
+  it("lists what was collected and the checks in the collections tab", async () => {
+    render(
+      <SalesBoard
+        layout="drawers"
+        initialTab="cobros"
+        loadSales={() =>
+          ok([{ ...sale, collectionState: "partial", receivableOpenAmountMinor: "21000" }])
+        }
+        loadProposals={() => ok([])}
+        loadCustomers={() => ok([customer])}
+        loadSellers={() => ok([seller])}
+        loadAccounts={() => ok([])}
+        loadChecks={() =>
+          ok([
+            {
+              checkId: "c",
+              collectionId: "k",
+              customerName: "Ana",
+              sellerName: "Luis",
+              saleLabel: "Mesada",
+              checkNumber: "5544",
+              issuerBank: "Nación",
+              dueDate: "2026-12-20",
+              amountMinor: "100000",
+              withholdingAmountMinor: "0",
+              withholdingKind: null,
+              receivableAppliedAmountMinor: "100000",
+              status: "in_portfolio",
+              clearedFinancialAccountId: null,
+            },
+          ])
+        }
+        session={session("ADMIN")}
+      />,
+    );
+    const collected = await screen.findByRole("table", { name: "Cobrado por venta" });
+    expect(within(collected).getByText("09/12/2026")).toBeInTheDocument();
+    expect(within(collected).getByText("$ 1.000,00")).toBeInTheDocument();
+    const checks = await screen.findByRole("table", { name: "Cobros con cheque" });
+    expect(within(checks).getByText("5544 · Nación")).toBeInTheDocument();
+  });
+
   it("opens the sale and collection forms from drawers", async () => {
     render(
       <SalesBoard

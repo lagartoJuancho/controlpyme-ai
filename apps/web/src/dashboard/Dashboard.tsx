@@ -1,8 +1,7 @@
 import { useEffect, useState } from "react";
 import { loadMessage } from "../catalog/messages.js";
-import { Badge, Card, KpiCard } from "../components/ui/index.js";
+import { Badge, Card, KpiCard, Notice, Td, Th } from "../components/ui/index.js";
 import { formatArsMinor, formatUsdMinor } from "../money/format-ars.js";
-import "../catalog/catalog.css";
 import { loadDashboard, type OperationalDashboard } from "./load.js";
 import { argentinaToday, formatDay, monthStart } from "./range.js";
 
@@ -79,10 +78,8 @@ export function Dashboard({ load = loadDashboard, today = argentinaToday() }: Da
           </label>
         </div>
       </div>
-      {view === undefined ? <p className="catalog-message">Cargando inicio…</p> : null}
-      {view !== undefined && view.status !== "ok" ? (
-        <p className="catalog-message">{loadMessage(view)}</p>
-      ) : null}
+      {view === undefined ? <Notice>Cargando inicio…</Notice> : null}
+      {view !== undefined && view.status !== "ok" ? <Notice>{loadMessage(view)}</Notice> : null}
       {view !== undefined && view.status === "ok" ? <Figures dashboard={view.data} /> : null}
     </div>
   );
@@ -132,16 +129,20 @@ function Figures({ dashboard }: { dashboard: OperationalDashboard }) {
 function WorkspaceFigures({ dashboard }: { dashboard: OperationalDashboard }) {
   const reviews = dashboard.pendingReviewCount ?? 0;
   const drafts = dashboard.pendingProposalCount ?? 0;
+  const checks = dashboard.checksInPortfolioAmountMinor !== "0";
+  const pendingCount = reviews + drafts + (checks ? 1 : 0);
   return (
     <div className="grid gap-4">
-      <p className="text-sm text-[#6B6578]">
-        Ventas confirmadas <span>{formatArsMinor(dashboard.sales.netAmountMinor)}</span>.
-      </p>
-      <div className="grid gap-3 md:grid-cols-4">
+      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+        <KpiCard
+          label="Ventas confirmadas"
+          value={formatArsMinor(dashboard.sales.netAmountMinor)}
+          detail="Neto del período"
+        />
         <KpiCard
           label="Caja total"
           value={formatArsMinor(dashboard.cashIncludedAmountMinor ?? "0")}
-          detail="Banco + efectivo + cheques"
+          detail="Cuentas incluidas en la caja"
         />
         <KpiCard
           label="Por cobrar"
@@ -164,26 +165,37 @@ function WorkspaceFigures({ dashboard }: { dashboard: OperationalDashboard }) {
         <Card label="Para hacer">
           <div className="mb-3 flex items-center justify-between">
             <h2 className="font-semibold">Para hacer</h2>
-            <Badge tone="info">{reviews + drafts} pendientes</Badge>
+            {pendingCount === 0 ? null : (
+              <Badge tone="info">{plural(pendingCount, "pendiente", "pendientes")}</Badge>
+            )}
           </div>
-          <Todo
-            title={`${reviews} comprobantes por revisar`}
-            detail="Pendientes de vincular, descartar o convertir."
-            href="/comprobantes?tab=revisar"
-            action="Revisar"
-          />
-          <Todo
-            title={`${drafts} borradores de venta`}
-            detail="Cargados por vendedores. Esperan confirmación."
-            href="/ventas?tab=borradores"
-            action="Confirmar"
-          />
-          <Todo
-            title="Cheques en cartera por depositar"
-            detail={`${formatArsMinor(dashboard.checksInPortfolioAmountMinor)}. Todavía sin acreditar.`}
-            href="/tesoreria?tab=cheques"
-            action="Depositar"
-          />
+          {pendingCount === 0 ? (
+            <p className="text-sm text-[#6B6578]">No hay nada pendiente.</p>
+          ) : null}
+          {reviews > 0 ? (
+            <Todo
+              title={`${plural(reviews, "comprobante", "comprobantes")} por revisar`}
+              detail="Pendientes de vincular, descartar o convertir."
+              href="/comprobantes?tab=revisar"
+              action="Revisar"
+            />
+          ) : null}
+          {drafts > 0 ? (
+            <Todo
+              title={plural(drafts, "borrador de venta", "borradores de venta")}
+              detail="Cargados por vendedores. Esperan confirmación."
+              href="/ventas?tab=borradores"
+              action="Confirmar"
+            />
+          ) : null}
+          {checks ? (
+            <Todo
+              title="Cheques en cartera por depositar"
+              detail={`${formatArsMinor(dashboard.checksInPortfolioAmountMinor)}. Todavía sin acreditar.`}
+              href="/tesoreria?tab=cheques"
+              action="Depositar"
+            />
+          ) : null}
         </Card>
         <div className="grid gap-4">
           {dashboard.cashAccounts !== undefined &&
@@ -194,26 +206,32 @@ function WorkspaceFigures({ dashboard }: { dashboard: OperationalDashboard }) {
                 Saldo al {formatDay(dashboard.to)}. El total suma solo las cuentas incluidas en la
                 caja.
               </p>
-              <table className="mt-3 w-full text-sm">
-                <thead>
-                  <tr className="text-left text-[#6B6578]">
-                    <th>Cuenta</th>
-                    <th>Tipo</th>
-                    <th>En la caja</th>
-                    <th className="text-right">Saldo</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {dashboard.cashAccounts.map((account) => (
-                    <tr key={account.accountId} className="border-t border-[#E5E0D8]">
-                      <td className="py-2">{account.name}</td>
-                      <td>{account.kind === "bank" ? "Banco" : "Efectivo"}</td>
-                      <td>{account.includedInCash ? "Sí" : "No"}</td>
-                      <td className="text-right">{formatArsMinor(account.balanceMinor)}</td>
+              <div className="mt-3 overflow-x-auto">
+                <table className="w-full border-collapse text-sm">
+                  <thead>
+                    <tr>
+                      <Th className="pl-0">Cuenta</Th>
+                      <Th>Tipo</Th>
+                      <Th>En la caja</Th>
+                      <Th numeric className="pr-0">
+                        Saldo
+                      </Th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {dashboard.cashAccounts.map((account) => (
+                      <tr key={account.accountId}>
+                        <Td className="pl-0">{account.name}</Td>
+                        <Td>{account.kind === "bank" ? "Banco" : "Efectivo"}</Td>
+                        <Td>{account.includedInCash ? "Sí" : "No"}</Td>
+                        <Td numeric className="pr-0">
+                          {formatArsMinor(account.balanceMinor)}
+                        </Td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
               <p className="mt-2 text-sm">
                 Total {formatArsMinor(dashboard.cashIncludedAmountMinor)}.{" "}
                 <a className="font-semibold text-[#5B44DA]" href="/tesoreria">
@@ -232,8 +250,10 @@ function WorkspaceFigures({ dashboard }: { dashboard: OperationalDashboard }) {
                   {formatArsMinor(dashboard.partnerWithdrawalsAmountMinor)}
                 </p>
                 <p className="mt-1 text-sm text-[#6B6578]">
-                  {formatUsdMinor(dashboard.partnerWithdrawalsUsdAmountMinor)}.{" "}
-                  {dashboard.partnerWithdrawalsMissingQuoteCount} sin cotización.
+                  {formatUsdMinor(dashboard.partnerWithdrawalsUsdAmountMinor)}.
+                  {dashboard.partnerWithdrawalsMissingQuoteCount > 0
+                    ? ` ${dashboard.partnerWithdrawalsMissingQuoteCount} sin cotización.`
+                    : ""}
                 </p>
               </Card>
             ) : null}
@@ -273,14 +293,19 @@ function WorkspaceFigures({ dashboard }: { dashboard: OperationalDashboard }) {
 function SellerFigures({ dashboard }: { dashboard: OperationalDashboard }) {
   return (
     <div className="grid gap-3 md:grid-cols-2">
-      <p className="catalog-note md:col-span-2">
+      <p className="text-sm text-[#6B6578] md:col-span-2">
         Ves tus ventas, los cobros imputados a esas ventas y tus comisiones.
       </p>
       <KpiCard
         label="Ventas confirmadas"
         value={formatArsMinor(dashboard.sales.totalAmountMinor)}
+        detail="Total con IVA"
       />
-      <KpiCard label="Cobrado" value={formatArsMinor(dashboard.collectedAmountMinor)} />
+      <KpiCard
+        label="Cobrado"
+        value={formatArsMinor(dashboard.collectedAmountMinor)}
+        detail="Incluye retenciones"
+      />
       <KpiCard label="Por cobrar" value={formatArsMinor(dashboard.receivableOpenAmountMinor)} />
       <Card label="Comisiones">
         <h2 className="text-sm text-[#6B6578]">Comisiones</h2>
@@ -295,6 +320,10 @@ function SellerFigures({ dashboard }: { dashboard: OperationalDashboard }) {
       </Card>
     </div>
   );
+}
+
+function plural(count: number, one: string, many: string): string {
+  return `${count} ${count === 1 ? one : many}`;
 }
 
 function Todo({
