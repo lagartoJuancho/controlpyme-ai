@@ -1,5 +1,13 @@
 import "@testing-library/jest-dom/vitest";
-import { vi } from "vitest";
+import { act, cleanup } from "@testing-library/react";
+import { afterEach, vi } from "vitest";
+
+afterEach(async () => {
+  cleanup();
+  await act(async () => {
+    await new Promise((resolve) => setImmediate(resolve));
+  });
+});
 
 vi.stubGlobal(
   "fetch",

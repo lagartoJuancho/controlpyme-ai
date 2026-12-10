@@ -1,10 +1,7 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { ReviewQueue } from "../documents/ReviewQueue.js";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 
 export const Route = createFileRoute("/revision")({
-  component: RevisionPage,
+  beforeLoad: () => {
+    throw redirect({ href: "/comprobantes?tab=revisar", replace: true });
+  },
 });
-
-function RevisionPage() {
-  return <ReviewQueue />;
-}

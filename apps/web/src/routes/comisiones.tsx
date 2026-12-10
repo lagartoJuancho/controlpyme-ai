@@ -6,5 +6,5 @@ export const Route = createFileRoute("/comisiones")({
 });
 
 function ComisionesPage() {
-  return <CommissionsPanel />;
+  return <CommissionsPanel mode="operations" />;
 }

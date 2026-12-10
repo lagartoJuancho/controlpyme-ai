@@ -9,12 +9,16 @@ interface PartyListsProps {
   load?: () => Promise<PartyView>;
   session?: () => Promise<WriteSession>;
   createParty?: typeof createParty;
+  section?: "all" | "customers" | "sellers" | "suppliers";
+  embedded?: boolean;
 }
 
 export function PartyLists({
   load = loadPartyCatalog,
   session = loadWriteSession,
   createParty: saveParty = createParty,
+  section = "all",
+  embedded = false,
 }: PartyListsProps) {
   const [view, setView] = useState<PartyView | undefined>();
   const [write, setWrite] = useState<WriteSession>({ status: "hidden" });
@@ -46,43 +50,63 @@ export function PartyLists({
 
   return (
     <div className="catalog-page">
-      <h1>Configuración</h1>
-      <p className="catalog-lead">Clientes, vendedores y proveedores de la empresa.</p>
+      {embedded ? null : (
+        <>
+          <h1>Configuración</h1>
+          <p className="catalog-lead">Clientes, vendedores y proveedores de la empresa.</p>
+        </>
+      )}
       {view === undefined ? <p className="catalog-message">Cargando catálogos…</p> : null}
       {write.status === "ready" ? (
         <>
-          <PartyCreateForm
-            legend="Nuevo cliente"
-            submitLabel="Guardar cliente"
-            role="customer"
-            submit={(input) => saveParty(write.csrfToken, input)}
-            onSaved={() => setVersion((current) => current + 1)}
-          />
-          <PartyCreateForm
-            legend="Nuevo vendedor"
-            submitLabel="Guardar vendedor"
-            role="seller"
-            submit={(input) => saveParty(write.csrfToken, input)}
-            onSaved={() => setVersion((current) => current + 1)}
-          />
-          <PartyCreateForm
-            legend="Nuevo proveedor"
-            submitLabel="Guardar proveedor"
-            role="supplier"
-            submit={(input) => saveParty(write.csrfToken, input)}
-            onSaved={() => setVersion((current) => current + 1)}
-          />
+          {section === "all" || section === "customers" ? (
+            <PartyCreateForm
+              legend="Nuevo cliente"
+              submitLabel="Guardar cliente"
+              role="customer"
+              submit={(input) => saveParty(write.csrfToken, input)}
+              onSaved={() => setVersion((current) => current + 1)}
+            />
+          ) : null}
+          {section === "all" || section === "sellers" ? (
+            <PartyCreateForm
+              legend="Nuevo vendedor"
+              submitLabel="Guardar vendedor"
+              role="seller"
+              submit={(input) => saveParty(write.csrfToken, input)}
+              onSaved={() => setVersion((current) => current + 1)}
+            />
+          ) : null}
+          {section === "all" || section === "suppliers" ? (
+            <PartyCreateForm
+              legend="Nuevo proveedor"
+              submitLabel="Guardar proveedor"
+              role="supplier"
+              submit={(input) => saveParty(write.csrfToken, input)}
+              onSaved={() => setVersion((current) => current + 1)}
+            />
+          ) : null}
         </>
       ) : null}
       {view === undefined ? null : (
         <>
-          <PartySection title="Clientes" result={view.customers} empty="Todavía no hay clientes." />
-          <SellerSection result={view.sellers} />
-          <PartySection
-            title="Proveedores"
-            result={view.suppliers}
-            empty="Todavía no hay proveedores."
-          />
+          {section === "all" || section === "customers" ? (
+            <PartySection
+              title="Clientes"
+              result={view.customers}
+              empty="Todavía no hay clientes."
+            />
+          ) : null}
+          {section === "all" || section === "sellers" ? (
+            <SellerSection result={view.sellers} />
+          ) : null}
+          {section === "all" || section === "suppliers" ? (
+            <PartySection
+              title="Proveedores"
+              result={view.suppliers}
+              empty="Todavía no hay proveedores."
+            />
+          ) : null}
         </>
       )}
       <p className="catalog-note">Usuarios, IVA y categorías siguen en construcción.</p>

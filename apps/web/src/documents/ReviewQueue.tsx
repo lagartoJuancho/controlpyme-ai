@@ -32,6 +32,8 @@ interface ReviewQueueProps {
   link?: (csrfToken: string, reviewItemId: string, input: LinkInput) => Promise<string>;
   discard?: (csrfToken: string, reviewItemId: string, idempotencyKey: string) => Promise<string>;
   create?: (csrfToken: string, reviewItemId: string, input: MovementInput) => Promise<string>;
+  embedded?: boolean;
+  split?: boolean;
 }
 
 export function ReviewQueue({
@@ -44,6 +46,8 @@ export function ReviewQueue({
   link = linkReview,
   discard = discardReview,
   create = createMovement,
+  embedded = false,
+  split = false,
 }: ReviewQueueProps) {
   const [reviews, setReviews] = useState<LoadResult<PendingReview[]> | undefined>();
   const [customers, setCustomers] = useState<LoadResult<CatalogParty[]> | undefined>();
@@ -104,11 +108,15 @@ export function ReviewQueue({
   const canReview = ready?.role === "ADMIN" || ready?.role === "OPERATOR";
 
   return (
-    <div className="catalog-page">
-      <h1>Revisión</h1>
-      <p className="catalog-lead">
-        Comprobantes pendientes de vincular, descartar o convertir en una operación.
-      </p>
+    <div className={embedded ? "" : "catalog-page"}>
+      {embedded ? null : (
+        <>
+          <h1>Revisión</h1>
+          <p className="catalog-lead">
+            Comprobantes pendientes de vincular, descartar o convertir en una operación.
+          </p>
+        </>
+      )}
       {ready === undefined ? (
         <p className="catalog-message">Iniciá sesión para ver la cola.</p>
       ) : null}
@@ -129,6 +137,7 @@ export function ReviewQueue({
           }
           create={(reviewItemId, input) => create(ready.csrfToken, reviewItemId, input)}
           onChanged={() => setVersion((current) => current + 1)}
+          split={split}
         />
       ) : null}
     </div>
@@ -146,6 +155,7 @@ function ReviewList({
   discard,
   create,
   onChanged,
+  split = false,
 }: {
   reviews: LoadResult<PendingReview[]> | undefined;
   customers: readonly CatalogParty[];
@@ -157,6 +167,7 @@ function ReviewList({
   discard: (reviewItemId: string, idempotencyKey: string) => Promise<string>;
   create: (reviewItemId: string, input: MovementInput) => Promise<string>;
   onChanged: () => void;
+  split?: boolean;
 }) {
   if (reviews === undefined) {
     return <p className="catalog-message">Cargando la cola.</p>;
@@ -166,6 +177,22 @@ function ReviewList({
   }
   if (reviews.data.length === 0) {
     return <p className="catalog-message">No hay comprobantes pendientes.</p>;
+  }
+  if (split) {
+    return (
+      <ReviewSplit
+        reviews={reviews.data}
+        customers={customers}
+        sellers={sellers}
+        suppliers={suppliers}
+        accounts={accounts}
+        admin={admin}
+        link={link}
+        discard={discard}
+        create={create}
+        onChanged={onChanged}
+      />
+    );
   }
   return (
     <div>
@@ -184,6 +211,65 @@ function ReviewList({
           onChanged={onChanged}
         />
       ))}
+    </div>
+  );
+}
+
+function ReviewSplit({
+  reviews,
+  customers,
+  sellers,
+  suppliers,
+  accounts,
+  admin,
+  link,
+  discard,
+  create,
+  onChanged,
+}: {
+  reviews: PendingReview[];
+  customers: readonly CatalogParty[];
+  sellers: readonly CatalogSeller[];
+  suppliers: readonly CatalogParty[];
+  accounts: readonly CatalogAccount[];
+  admin: boolean;
+  link: (reviewItemId: string, input: LinkInput) => Promise<string>;
+  discard: (reviewItemId: string, idempotencyKey: string) => Promise<string>;
+  create: (reviewItemId: string, input: MovementInput) => Promise<string>;
+  onChanged: () => void;
+}) {
+  const [selectedId, setSelectedId] = useState(reviews[0]?.reviewItemId);
+  const selected = reviews.find((review) => review.reviewItemId === selectedId) ?? reviews[0];
+  return (
+    <div className="grid gap-4 lg:grid-cols-[16rem_minmax(0,1fr)]">
+      <ul className="rounded-2xl border border-[#E5E0D8] bg-white p-2">
+        {reviews.map((review) => (
+          <li key={review.reviewItemId}>
+            <button
+              type="button"
+              className="w-full rounded-lg px-2 py-2 text-left text-sm hover:bg-[#F6F6FF]"
+              aria-current={selected?.reviewItemId === review.reviewItemId ? "true" : undefined}
+              onClick={() => setSelectedId(review.reviewItemId)}
+            >
+              {review.originalFilename}
+            </button>
+          </li>
+        ))}
+      </ul>
+      {selected === undefined ? null : (
+        <ReviewItem
+          review={selected}
+          customers={customers}
+          sellers={sellers}
+          suppliers={suppliers}
+          accounts={accounts}
+          admin={admin}
+          link={link}
+          discard={discard}
+          create={create}
+          onChanged={onChanged}
+        />
+      )}
     </div>
   );
 }

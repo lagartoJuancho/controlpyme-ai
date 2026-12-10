@@ -1,10 +1,7 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { ChecksPanel } from "../checks/ChecksPanel.js";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 
 export const Route = createFileRoute("/cheques")({
-  component: ChequesPage,
+  beforeLoad: () => {
+    throw redirect({ href: "/tesoreria?tab=cheques", replace: true });
+  },
 });
-
-function ChequesPage() {
-  return <ChecksPanel />;
-}

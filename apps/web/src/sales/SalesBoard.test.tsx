@@ -193,6 +193,9 @@ describe("sales board", () => {
       />,
     );
     const form = await screen.findByRole("group", { name: "Cobrar" });
+    fireEvent.change(within(form).getByRole("combobox", { name: "Medio" }), {
+      target: { value: "canje" },
+    });
     fireEvent.change(within(form).getByRole("combobox", { name: "Cuenta" }), {
       target: { value: CANJE },
     });
@@ -283,5 +286,38 @@ describe("sales board", () => {
     expect(confirmed[1]).toEqual(confirmed[0]);
     fireEvent.click(screen.getByRole("button", { name: "Rechazar borrador" }));
     await waitFor(() => expect(rejected).toHaveLength(1));
+  });
+
+  it("opens the sale and collection forms from drawers", async () => {
+    render(
+      <SalesBoard
+        layout="drawers"
+        loadSales={() => ok([sale])}
+        loadProposals={() => ok([proposal])}
+        loadCustomers={() => ok([customer])}
+        loadSellers={() => ok([seller])}
+        loadAccounts={() => ok([cash, canje])}
+        session={session("ADMIN")}
+      />,
+    );
+    expect(screen.queryByRole("group", { name: "Confirmar venta" })).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: "Nueva venta" }));
+    expect(await screen.findByRole("dialog", { name: "Nueva venta" })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Confirmar venta" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cerrar" }));
+    fireEvent.click(screen.getByRole("tab", { name: /Borradores/ }));
+    expect(await screen.findByText(/Portón/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Registrar cobro" }));
+    const collection = await screen.findByRole("group", { name: "Cobrar" });
+    expect(within(collection).getByRole("group", { name: "Retenciones" })).toBeInTheDocument();
+    fireEvent.change(within(collection).getByRole("combobox", { name: "Medio" }), {
+      target: { value: "check" },
+    });
+    expect(within(collection).getByRole("textbox", { name: "Número" })).toBeInTheDocument();
+    fireEvent.change(within(collection).getByRole("textbox", { name: "Importe" }), {
+      target: { value: "100,00" },
+    });
+    expect(within(collection).getByText(/Cancela/)).toBeInTheDocument();
+    expect(within(collection).getByText(/Queda en cartera/)).toBeInTheDocument();
   });
 });

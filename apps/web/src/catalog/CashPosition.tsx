@@ -17,12 +17,20 @@ interface CashPositionProps {
   load?: () => Promise<CashView>;
   session?: () => Promise<WriteSession>;
   createAccount?: typeof createAccount;
+  showCreate?: boolean;
+  showMovements?: boolean;
+  heading?: string;
+  lead?: string;
 }
 
 export function CashPosition({
   load = loadCashPosition,
   session = loadWriteSession,
   createAccount: saveAccount = createAccount,
+  showCreate = true,
+  showMovements = true,
+  heading = "Caja",
+  lead = "Dinero en las cuentas de la empresa.",
 }: CashPositionProps) {
   const [view, setView] = useState<CashView | undefined>();
   const [write, setWrite] = useState<WriteSession>({ status: "hidden" });
@@ -54,11 +62,11 @@ export function CashPosition({
 
   return (
     <div className="catalog-page">
-      <h1>Caja</h1>
-      <p className="catalog-lead">Dinero en las cuentas de la empresa.</p>
+      <h1>{heading}</h1>
+      <p className="catalog-lead">{lead}</p>
       {view === undefined ? <p className="catalog-message">Cargando caja…</p> : null}
       {view !== undefined ? <CashTotal cash={view.cash} /> : null}
-      {write.status === "ready" ? (
+      {showCreate && write.status === "ready" ? (
         <AccountCreateForm
           submit={(input) => saveAccount(write.csrfToken, input)}
           onSaved={() => setVersion((current) => current + 1)}
@@ -70,7 +78,7 @@ export function CashPosition({
           <AccountTable accounts={view.accounts} balances={view.balances} />
         </section>
       ) : null}
-      <TreasuryPanel />
+      {showMovements ? <TreasuryPanel /> : null}
       <p className="catalog-note">
         Los saldos salen de los movimientos confirmados. El canje no entra en estos movimientos.
       </p>

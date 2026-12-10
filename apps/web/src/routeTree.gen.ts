@@ -3,6 +3,9 @@
 
 import { Route as rootRoute } from "./routes/__root.js";
 import { Route as VentasImport } from "./routes/ventas.js";
+import { Route as TesoreriaImport } from "./routes/tesoreria.js";
+import { Route as ComprobantesImport } from "./routes/comprobantes.js";
+import { Route as AuthLoginImport } from "./routes/auth.login.js";
 import { Route as SociosImport } from "./routes/socios.js";
 import { Route as RevisionImport } from "./routes/revision.js";
 import { Route as ImpuestosImport } from "./routes/impuestos.js";
@@ -15,6 +18,24 @@ import { Route as ComisionesImport } from "./routes/comisiones.js";
 import { Route as ChequesImport } from "./routes/cheques.js";
 import { Route as CajaImport } from "./routes/caja.js";
 import { Route as AuditoriaImport } from "./routes/auditoria.js";
+
+const TesoreriaRoute = TesoreriaImport.update({
+  id: "/tesoreria",
+  path: "/tesoreria",
+  getParentRoute: () => rootRoute,
+} as any);
+
+const ComprobantesRoute = ComprobantesImport.update({
+  id: "/comprobantes",
+  path: "/comprobantes",
+  getParentRoute: () => rootRoute,
+} as any);
+
+const AuthLoginRoute = AuthLoginImport.update({
+  id: "/auth/login",
+  path: "/auth/login",
+  getParentRoute: () => rootRoute,
+} as any);
 
 const VentasRoute = VentasImport.update({
   id: "/ventas",
@@ -187,6 +208,27 @@ declare module "@tanstack/react-router" {
       preLoaderRoute: typeof VentasImport;
       parentRoute: typeof rootRoute;
     };
+    "/tesoreria": {
+      id: "/tesoreria";
+      path: "/tesoreria";
+      fullPath: "/tesoreria";
+      preLoaderRoute: typeof TesoreriaImport;
+      parentRoute: typeof rootRoute;
+    };
+    "/comprobantes": {
+      id: "/comprobantes";
+      path: "/comprobantes";
+      fullPath: "/comprobantes";
+      preLoaderRoute: typeof ComprobantesImport;
+      parentRoute: typeof rootRoute;
+    };
+    "/auth/login": {
+      id: "/auth/login";
+      path: "/auth/login";
+      fullPath: "/auth/login";
+      preLoaderRoute: typeof AuthLoginImport;
+      parentRoute: typeof rootRoute;
+    };
   }
 }
 
@@ -204,4 +246,7 @@ export const routeTree = rootRoute.addChildren({
   RevisionRoute,
   SociosRoute,
   VentasRoute,
+  TesoreriaRoute,
+  ComprobantesRoute,
+  AuthLoginRoute,
 });

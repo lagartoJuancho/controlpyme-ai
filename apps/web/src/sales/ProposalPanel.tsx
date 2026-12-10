@@ -22,6 +22,7 @@ export function ProposalPanel({
   confirmProposal,
   rejectProposal,
   onSaved,
+  hideCreateForm = false,
 }: {
   role: "ADMIN" | "SELLER";
   sellerPartyId?: string;
@@ -33,20 +34,23 @@ export function ProposalPanel({
   confirmProposal: (input: ProposalResolutionInput) => Promise<SalesOutcome>;
   rejectProposal: (input: ProposalResolutionInput) => Promise<SalesOutcome>;
   onSaved: () => void;
+  hideCreateForm?: boolean;
 }) {
   const lockedSeller = role === "SELLER" ? sellerPartyId : undefined;
   return (
     <section>
-      <ProposalForm
-        legend="Cargar venta"
-        customers={customers}
-        sellers={sellers}
-        lockedSellerId={lockedSeller}
-        submit={submitProposal}
-        onSaved={onSaved}
-        success="Venta cargada. Queda pendiente hasta que un administrador la confirme."
-        note="Cargar la venta no calcula el IVA ni abre una cuenta por cobrar."
-      />
+      {hideCreateForm ? null : (
+        <ProposalForm
+          legend="Cargar venta"
+          customers={customers}
+          sellers={sellers}
+          lockedSellerId={lockedSeller}
+          submit={submitProposal}
+          onSaved={onSaved}
+          success="Venta cargada. Queda pendiente hasta que un administrador la confirme."
+          note="Cargar la venta no calcula el IVA ni abre una cuenta por cobrar."
+        />
+      )}
       <h2>Borradores pendientes</h2>
       {proposals === undefined ? null : proposals.status === "ok" ? (
         proposals.data.length === 0 ? (

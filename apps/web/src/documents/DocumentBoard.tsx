@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Button, Drawer } from "../components/ui/index.js";
 import type { LoadResult } from "../catalog/types.js";
 import "../catalog/catalog.css";
 import { loadDocumentSession, loadDocuments, uploadDocument } from "./load.js";
@@ -20,16 +21,23 @@ interface DocumentBoardProps {
   loadDocuments?: () => Promise<LoadResult<DocumentRow[]>>;
   session?: () => Promise<DocumentSession>;
   upload?: (csrfToken: string, input: UploadInput) => Promise<string>;
+  embedded?: boolean;
+  linkStatus?: "all" | "linked";
+  uploadStartsOpen?: boolean;
 }
 
 export function DocumentBoard({
   loadDocuments: readDocuments = loadDocuments,
   session = loadDocumentSession,
   upload = uploadDocument,
+  embedded = false,
+  linkStatus = "all",
+  uploadStartsOpen = false,
 }: DocumentBoardProps) {
   const [documents, setDocuments] = useState<LoadResult<DocumentRow[]> | undefined>();
   const [write, setWrite] = useState<DocumentSession>({ status: "hidden" });
   const [version, setVersion] = useState(0);
+  const [uploadOpen, setUploadOpen] = useState(uploadStartsOpen);
 
   useEffect(() => {
     let active = true;
@@ -56,20 +64,48 @@ export function DocumentBoard({
   }, [session]);
 
   const ready = write.status === "ready" ? write : undefined;
+  const canUpload = ready !== undefined && ready.role !== "OWNER";
+  const visible =
+    documents?.status === "ok" && linkStatus === "linked"
+      ? { status: "ok" as const, data: documents.data.filter((row) => row.linkStatus === "linked") }
+      : documents;
 
   return (
-    <div className="catalog-page">
-      <h1>Documentos</h1>
-      <p className="catalog-lead">Comprobantes del workspace. Un vendedor ve solo los que subió.</p>
+    <div className={embedded ? "" : "catalog-page"}>
+      {embedded ? null : (
+        <>
+          <h1>Documentos</h1>
+          <p className="catalog-lead">
+            Comprobantes del workspace. Un vendedor ve solo los que subió.
+          </p>
+        </>
+      )}
       {ready === undefined ? (
         <p className="catalog-message">Iniciá sesión para cargar un comprobante.</p>
-      ) : (
+      ) : canUpload && !embedded ? (
         <UploadForm
           submit={(input) => upload(ready.csrfToken, input)}
           onSaved={() => setVersion((current) => current + 1)}
         />
-      )}
-      <DocumentTable documents={documents} />
+      ) : canUpload ? (
+        <Button onClick={() => setUploadOpen(true)}>Subir comprobante</Button>
+      ) : null}
+      <DocumentTable documents={visible} />
+      <Drawer
+        open={embedded && uploadOpen}
+        title="Subir comprobante"
+        onClose={() => setUploadOpen(false)}
+      >
+        {canUpload && ready !== undefined ? (
+          <UploadForm
+            submit={(input) => upload(ready.csrfToken, input)}
+            onSaved={() => {
+              setVersion((current) => current + 1);
+              setUploadOpen(false);
+            }}
+          />
+        ) : null}
+      </Drawer>
     </div>
   );
 }

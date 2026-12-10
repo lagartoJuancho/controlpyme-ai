@@ -1,96 +1,112 @@
 // @vitest-environment happy-dom
-import { describe, it, expect, beforeEach } from "vitest";
+import { afterEach, describe, it, expect, beforeEach, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import { RouterProvider, createMemoryHistory, createRouter } from "@tanstack/react-router";
 import { routeTree } from "../routeTree.gen.js";
+import type { AppRole } from "../navigation/model.js";
+
+function renderAt(path: string, role: AppRole | null) {
+  const history = createMemoryHistory({ initialEntries: [path] });
+  const router = createRouter({ routeTree, history });
+  render(<RouterProvider router={router} />);
+  return router;
+}
 
 describe("Shell", () => {
   beforeEach(() => {
     document.body.innerHTML = "";
   });
 
-  it("renders the application title", async () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("renders the ControlPyme wordmark", async () => {
     const history = createMemoryHistory({ initialEntries: ["/"] });
-    const router = createRouter({ routeTree, history });
-
+    const router = createRouter({
+      routeTree,
+      history,
+    });
     render(<RouterProvider router={router} />);
-
     await waitFor(() => {
-      expect(screen.getByText("ControlPyme AI")).toBeInTheDocument();
+      expect(screen.getAllByText("ControlPyme").length).toBeGreaterThan(0);
     });
   });
 
-  it("renders all navigation groups", async () => {
-    const history = createMemoryHistory({ initialEntries: ["/"] });
-    const router = createRouter({ routeTree, history });
-
-    render(<RouterProvider router={router} />);
-
-    await waitFor(() => {
-      expect(screen.getByText("Posición y trabajo")).toBeInTheDocument();
-    });
-    expect(screen.getByText("Ciclo comercial")).toBeInTheDocument();
-    expect(screen.getByText("Obligaciones y socios")).toBeInTheDocument();
-    expect(screen.getByText("Respaldo y administración")).toBeInTheDocument();
-  });
-
-  it("renders all 13 navigation links", async () => {
-    const history = createMemoryHistory({ initialEntries: ["/"] });
-    const router = createRouter({ routeTree, history });
-
-    render(<RouterProvider router={router} />);
-
+  it("shows the admin navigation and hides the empty modules", async () => {
+    viSession("ADMIN");
+    renderAt("/", "ADMIN");
     await waitFor(() => {
       expect(screen.getByRole("link", { name: "Inicio" })).toBeInTheDocument();
     });
-    expect(screen.getByRole("link", { name: "Revisión" })).toBeInTheDocument();
+    expect(screen.getByText("Principal")).toBeInTheDocument();
+    expect(screen.getByText("Operación")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Comprobantes" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Ventas" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Gastos" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Caja" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Cheques" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Forecast" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Comisiones" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Impuestos" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Tesorería" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Socios" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Documentos" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Auditoría" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Comisiones" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Configuración" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Impuestos" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Forecast" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Auditoría" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Nuevo" })).toBeInTheDocument();
+  });
+
+  it("limits a seller to their own screens", async () => {
+    viSession("SELLER");
+    renderAt("/", "SELLER");
+    await waitFor(() => {
+      expect(screen.getByRole("link", { name: "Ventas" })).toBeInTheDocument();
+    });
+    expect(screen.getByRole("link", { name: "Comprobantes" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Comisiones" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Gastos" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Tesorería" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Socios" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Configuración" })).not.toBeInTheDocument();
+  });
+
+  it("hides Nuevo from an owner", async () => {
+    viSession("OWNER");
+    renderAt("/", "OWNER");
+    await waitFor(() => {
+      expect(screen.getByRole("link", { name: "Gastos" })).toBeInTheDocument();
+    });
+    expect(screen.queryByRole("button", { name: "Nuevo" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Configuración" })).not.toBeInTheDocument();
   });
 
   it("marks the active route with aria-current", async () => {
-    const history = createMemoryHistory({ initialEntries: ["/ventas"] });
-    const router = createRouter({ routeTree, history });
-
-    render(<RouterProvider router={router} />);
-
+    viSession("ADMIN");
+    renderAt("/ventas", "ADMIN");
     await waitFor(() => {
-      const ventasLink = screen.getByRole("link", { name: "Ventas" });
-      expect(ventasLink).toHaveAttribute("aria-current", "page");
+      expect(screen.getByRole("link", { name: "Ventas" })).toHaveAttribute("aria-current", "page");
     });
-
-    const gastosLink = screen.getByRole("link", { name: "Gastos" });
-    expect(gastosLink).not.toHaveAttribute("aria-current");
+    expect(screen.getByRole("link", { name: "Gastos" })).not.toHaveAttribute("aria-current");
   });
 
-  it("has accessible navigation landmark", async () => {
-    const history = createMemoryHistory({ initialEntries: ["/"] });
-    const router = createRouter({ routeTree, history });
-
-    render(<RouterProvider router={router} />);
-
+  it("has accessible navigation and main landmarks", async () => {
+    viSession("ADMIN");
+    renderAt("/", "ADMIN");
     await waitFor(() => {
       expect(screen.getByRole("navigation", { name: "Navegación principal" })).toBeInTheDocument();
     });
-  });
-
-  it("has accessible main content landmark", async () => {
-    const history = createMemoryHistory({ initialEntries: ["/"] });
-    const router = createRouter({ routeTree, history });
-
-    render(<RouterProvider router={router} />);
-
-    await waitFor(() => {
-      expect(screen.getByRole("main")).toBeInTheDocument();
-    });
+    expect(screen.getByRole("main")).toBeInTheDocument();
   });
 });
+
+function viSession(role: AppRole) {
+  const fetchMock = async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes("/auth/me")) {
+      return new Response(JSON.stringify({ role, csrfToken: "csrf" }), { status: 200 });
+    }
+    if (url.includes("/documents/reviews")) {
+      return new Response("[]", { status: 200 });
+    }
+    return new Response("no", { status: 500 });
+  };
+  vi.stubGlobal("fetch", fetchMock);
+}

@@ -27,5 +27,8 @@ describe("static artifact smoke", () => {
     await expect(import("./routes/documentos.js")).resolves.toBeDefined();
     await expect(import("./routes/auditoria.js")).resolves.toBeDefined();
     await expect(import("./routes/configuracion.js")).resolves.toBeDefined();
+    await expect(import("./routes/tesoreria.js")).resolves.toBeDefined();
+    await expect(import("./routes/comprobantes.js")).resolves.toBeDefined();
+    await expect(import("./routes/auth.login.js")).resolves.toBeDefined();
   });
 });

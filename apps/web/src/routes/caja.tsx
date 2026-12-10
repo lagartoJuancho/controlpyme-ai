@@ -1,10 +1,7 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { CashPosition } from "../catalog/CashPosition.js";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 
 export const Route = createFileRoute("/caja")({
-  component: CajaPage,
+  beforeLoad: () => {
+    throw redirect({ to: "/tesoreria", replace: true });
+  },
 });
-
-function CajaPage() {
-  return <CashPosition />;
-}

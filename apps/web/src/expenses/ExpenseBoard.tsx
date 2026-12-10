@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Button, Drawer, PageHeader, Tabs } from "../components/ui/index.js";
 import { loadMessage } from "../catalog/messages.js";
 import type { CatalogAccount, CatalogParty, LoadResult } from "../catalog/types.js";
 import { formatArsMinor } from "../money/format-ars.js";
@@ -28,6 +29,9 @@ interface ExpenseBoardProps {
   session?: () => Promise<ExpenseSession>;
   confirmExpense?: typeof confirmExpense;
   recordPayment?: typeof recordPayment;
+  layout?: "inline" | "drawers";
+  initialTab?: string | null;
+  initialDrawer?: string | null;
 }
 
 export function ExpenseBoard({
@@ -37,6 +41,9 @@ export function ExpenseBoard({
   session = loadExpenseSession,
   confirmExpense: saveExpense = confirmExpense,
   recordPayment: savePayment = recordPayment,
+  layout = "inline",
+  initialTab = null,
+  initialDrawer = null,
 }: ExpenseBoardProps) {
   const [expenses, setExpenses] = useState<LoadResult<ExpenseRow[]> | undefined>();
   const [suppliers, setSuppliers] = useState<LoadResult<CatalogParty[]> | undefined>();
@@ -88,6 +95,65 @@ export function ExpenseBoard({
             (account.kind === "bank" || account.kind === "cash"),
         )
       : [];
+
+  const [tab, setTab] = useState(initialTab === "pagos" ? "pagos" : "gastos");
+  const [drawer, setDrawer] = useState<"gasto" | "pago" | null>(
+    initialDrawer === "gasto" || initialDrawer === "pago" ? initialDrawer : null,
+  );
+
+  if (layout === "drawers") {
+    return (
+      <div>
+        <PageHeader
+          title="Gastos"
+          description="Gastos confirmados y lo que todavía falta pagar."
+          actions={
+            canWrite ? (
+              <>
+                <Button onClick={() => setDrawer("gasto")}>Nuevo gasto</Button>
+                <Button onClick={() => setDrawer("pago")}>Registrar pago</Button>
+              </>
+            ) : null
+          }
+        />
+        <Tabs
+          label="Gastos"
+          value={tab}
+          onChange={setTab}
+          tabs={[
+            { id: "gastos", label: "Gastos" },
+            { id: "pagos", label: "Pagos" },
+          ]}
+        />
+        <div className="mt-4">
+          <ExpenseTable
+            expenses={expenses}
+            suppliers={suppliers?.status === "ok" ? suppliers.data : []}
+          />
+        </div>
+        <Drawer open={drawer === "gasto"} title="Nuevo gasto" onClose={() => setDrawer(null)}>
+          {canWrite && ready !== undefined && suppliers?.status === "ok" ? (
+            <ExpenseForm
+              suppliers={suppliers.data.filter((party) => party.status === "active")}
+              submit={(input) => saveExpense(ready.csrfToken, input)}
+              onSaved={() => setVersion((current) => current + 1)}
+            />
+          ) : null}
+        </Drawer>
+        <Drawer open={drawer === "pago"} title="Registrar pago" onClose={() => setDrawer(null)}>
+          {canWrite && ready !== undefined ? (
+            <PayForm
+              expenses={openExpenses}
+              accounts={moneyAccounts}
+              suppliers={suppliers?.status === "ok" ? suppliers.data : []}
+              submit={(input) => savePayment(ready.csrfToken, input)}
+              onSaved={() => setVersion((current) => current + 1)}
+            />
+          ) : null}
+        </Drawer>
+      </div>
+    );
+  }
 
   return (
     <div className="catalog-page">

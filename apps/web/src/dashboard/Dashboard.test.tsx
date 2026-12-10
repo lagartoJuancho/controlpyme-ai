@@ -25,15 +25,15 @@ describe("Dashboard", () => {
     expect(await screen.findByText("$ 3.000,00")).toBeInTheDocument();
     expect(screen.getByText(/US\$ 20,00/)).toBeInTheDocument();
     expect(screen.getByText(/1 sin cotización/)).toBeInTheDocument();
-    expect(screen.getByText("IVA estimado")).toBeInTheDocument();
+    expect(screen.getAllByText("IVA estimado").length).toBeGreaterThan(0);
     expect(
       screen.getByText(
         "No es una obligación fiscal confirmada. El débito es el IVA de ventas todavía sin facturar.",
       ),
     ).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Abrir la cola" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Revisar" })).toHaveAttribute(
       "href",
-      "/revision",
+      "/comprobantes?tab=revisar",
     );
     expect(screen.getByText("Banco")).toBeInTheDocument();
     expect(screen.getByText("No")).toBeInTheDocument();
