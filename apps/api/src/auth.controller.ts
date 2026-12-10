@@ -54,12 +54,29 @@ const SESSION_MAX_AGE_SECONDS = 12 * 60 * 60;
 const GENERIC_AUTH_ERROR = { error: "Authentication failed" };
 
 const LOCAL_DEV_LOGIN_HTML = `<!doctype html>
+<html lang="es">
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Ingreso local</title>
-<h1>Ingreso local de Trazzo</h1>
-<p>Este ingreso solo existe con APP_ENV=local y CPY_LOCAL_DEV_AUTH=true. La sesión, la cookie y el CSRF son los de producción.</p>
-<p><a href="/auth/login?as=admin">Entrar como administrador</a></p>
-<p><a href="/auth/login?as=seller">Entrar como vendedor</a></p>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #F8F5EF; color: #1B1726; font-family: Figtree, sans-serif; }
+  main { width: min(28rem, calc(100% - 2rem)); background: #fff; border: 1px solid #E5E0D8; border-radius: 16px; padding: 2rem; }
+  a { display: block; margin-top: 0.75rem; padding: 0.7rem 1rem; border-radius: 8px; text-align: center; font-weight: 600; text-decoration: none; }
+  a.admin { background: #6A4DFF; color: #fff; }
+  a.seller { border: 1px solid #D6D0C8; color: #1B1726; }
+  p { color: #6B6578; }
+</style>
+<main>
+  <svg width="28" height="28" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#6A4DFF"/><rect x="7" y="16" width="4.2" height="9" rx="1.2" fill="#fff"/><rect x="13.9" y="9" width="4.2" height="16" rx="1.2" fill="#fff"/><rect x="20.8" y="13" width="4.2" height="12" rx="1.2" fill="#fff"/></svg>
+  <strong style="margin-left:0.5rem">ControlPyme</strong>
+  <h1>Ingreso local</h1>
+  <p>Este ingreso solo existe con APP_ENV=local y CPY_LOCAL_DEV_AUTH=true. La sesión, la cookie y el CSRF son los de producción.</p>
+  <a class="admin" href="/auth/login?as=admin">Entrar como administrador</a>
+  <a class="seller" href="/auth/login?as=seller">Entrar como vendedor</a>
+</main>
 `;
 
 export type AuthCookiePolicy = {

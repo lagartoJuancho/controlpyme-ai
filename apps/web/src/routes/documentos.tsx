@@ -1,10 +1,7 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { DocumentBoard } from "../documents/DocumentBoard.js";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 
 export const Route = createFileRoute("/documentos")({
-  component: DocumentosPage,
+  beforeLoad: () => {
+    throw redirect({ to: "/comprobantes", replace: true });
+  },
 });
-
-function DocumentosPage() {
-  return <DocumentBoard />;
-}

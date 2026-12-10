@@ -1,5 +1,6 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { loadMessage } from "../catalog/messages.js";
+import { Badge, Card, KpiCard } from "../components/ui/index.js";
 import { formatArsMinor, formatUsdMinor } from "../money/format-ars.js";
 import "../catalog/catalog.css";
 import { loadDashboard, type OperationalDashboard } from "./load.js";
@@ -33,45 +34,80 @@ export function Dashboard({ load = loadDashboard, today = argentinaToday() }: Da
     };
   }, [load, from, to]);
 
+  const monthActive = from === monthStart(today) && to === today;
+  const todayActive = from === today && to === today;
+
   return (
-    <div className="catalog-page">
-      <h1>Inicio</h1>
-      <p className="catalog-lead">
-        Situación de la empresa del {formatDay(from)} al {formatDay(to)}. Las ventas confirmadas
-        siguen sin facturar.
-      </p>
-      <form className="dashboard-range" onSubmit={(event) => event.preventDefault()}>
-        <button type="button" onClick={() => setRange(setFrom, setTo, today, today)}>
-          Hoy
-        </button>
-        <button type="button" onClick={() => setRange(setFrom, setTo, monthStart(today), today)}>
-          Mes en curso
-        </button>
-        <label>
-          Desde
-          <input
-            type="date"
-            value={from}
-            max={to}
-            onChange={(event) => setFrom(event.target.value)}
-          />
-        </label>
-        <label>
-          Hasta
-          <input
-            type="date"
-            value={to}
-            min={from}
-            onChange={(event) => setTo(event.target.value)}
-          />
-        </label>
-      </form>
+    <div>
+      <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">Buenos días</h1>
+          <p className="mt-1 text-sm text-[#6B6578]">
+            Situación de la empresa del {formatDay(from)} al {formatDay(to)}. Las ventas confirmadas
+            siguen sin facturar.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Período">
+          <PeriodButton active={todayActive} onClick={() => setRange(setFrom, setTo, today, today)}>
+            Hoy
+          </PeriodButton>
+          <PeriodButton
+            active={monthActive && !todayActive}
+            onClick={() => setRange(setFrom, setTo, monthStart(today), today)}
+          >
+            Este mes
+          </PeriodButton>
+          <label className="text-xs font-semibold text-[#6B6578]">
+            Desde
+            <input
+              type="date"
+              className="mt-1 block rounded-lg border border-[#D6D0C8] bg-white px-2 py-1"
+              value={from}
+              max={to}
+              onChange={(event) => setFrom(event.target.value)}
+            />
+          </label>
+          <label className="text-xs font-semibold text-[#6B6578]">
+            Hasta
+            <input
+              type="date"
+              className="mt-1 block rounded-lg border border-[#D6D0C8] bg-white px-2 py-1"
+              value={to}
+              min={from}
+              onChange={(event) => setTo(event.target.value)}
+            />
+          </label>
+        </div>
+      </div>
       {view === undefined ? <p className="catalog-message">Cargando inicio…</p> : null}
       {view !== undefined && view.status !== "ok" ? (
         <p className="catalog-message">{loadMessage(view)}</p>
       ) : null}
       {view !== undefined && view.status === "ok" ? <Figures dashboard={view.data} /> : null}
     </div>
+  );
+}
+
+function PeriodButton({
+  active,
+  onClick,
+  children,
+}: {
+  active: boolean;
+  onClick: () => void;
+  children: string;
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      className={`rounded-lg px-3 py-1.5 text-sm font-semibold ${
+        active ? "bg-white text-[#1B1726] shadow-sm" : "text-[#6B6578]"
+      }`}
+      onClick={onClick}
+    >
+      {children}
+    </button>
   );
 }
 
@@ -87,185 +123,212 @@ function setRange(
 
 function Figures({ dashboard }: { dashboard: OperationalDashboard }) {
   const seller = dashboard.scope === "seller";
+  if (seller) {
+    return <SellerFigures dashboard={dashboard} />;
+  }
+  return <WorkspaceFigures dashboard={dashboard} />;
+}
+
+function WorkspaceFigures({ dashboard }: { dashboard: OperationalDashboard }) {
+  const reviews = dashboard.pendingReviewCount ?? 0;
+  const drafts = dashboard.pendingProposalCount ?? 0;
   return (
-    <>
-      {seller ? (
-        <p className="catalog-note">
-          Ves tus ventas, los cobros imputados a esas ventas y tus comisiones.
-        </p>
-      ) : null}
-      <div className="dashboard-grid">
-        <Card title="Ventas confirmadas" note="Todavía sin facturar.">
-          <Line label="Neto" amount={dashboard.sales.netAmountMinor} />
-          <Line label="IVA" amount={dashboard.sales.vatAmountMinor} />
-          <Line label="Total" amount={dashboard.sales.totalAmountMinor} />
-        </Card>
-        <Card
-          title="Cobrado"
-          note={seller ? "Imputado a tus ventas del período." : "Incluye cobros sin imputar."}
-          amount={dashboard.collectedAmountMinor}
+    <div className="grid gap-4">
+      <p className="text-sm text-[#6B6578]">
+        Ventas confirmadas <span>{formatArsMinor(dashboard.sales.netAmountMinor)}</span>.
+      </p>
+      <div className="grid gap-3 md:grid-cols-4">
+        <KpiCard
+          label="Caja total"
+          value={formatArsMinor(dashboard.cashIncludedAmountMinor ?? "0")}
+          detail="Banco + efectivo + cheques"
         />
-        <Card
-          title="Cuentas por cobrar pendientes"
-          note={`Al ${formatDay(dashboard.to)}.`}
-          amount={dashboard.receivableOpenAmountMinor}
+        <KpiCard
+          label="Por cobrar"
+          value={formatArsMinor(dashboard.receivableOpenAmountMinor)}
+          detail={`Al ${formatDay(dashboard.to)}.`}
         />
-        <Card
-          title="Comisiones"
-          note={
-            seller
-              ? "Las tuyas. Devengadas y pagadas del período. Pendiente al cierre."
-              : "Devengadas y pagadas del período. Pendiente al cierre."
-          }
-        >
-          <Line label="Devengadas" amount={dashboard.commissions.accruedAmountMinor} />
-          <Line label="Pagadas" amount={dashboard.commissions.paidAmountMinor} />
-          <Line label="Pendientes" amount={dashboard.commissions.pendingAmountMinor} />
-          <a href="/comisiones">Ver comisiones</a>
-        </Card>
-        <Card
-          title="Cheques en cartera"
-          note={
-            seller
-              ? "Los tuyos, todavía sin acreditar."
-              : "Todavía sin acreditar. No entran en la caja."
-          }
-          amount={dashboard.checksInPortfolioAmountMinor}
-        >
-          <a href="/cheques">Ver cheques</a>
-        </Card>
-        <Card
-          title="Retenciones"
-          note={
-            seller
-              ? "Las de tus cobros que siguen vigentes. No entran en la caja."
-              : "Acumuladas y vigentes. No entran en la caja."
-          }
-          amount={dashboard.withholdingsAmountMinor}
+        <KpiCard
+          label="Por pagar"
+          value={formatArsMinor(dashboard.payableOpenAmountMinor ?? "0")}
+          detail="Pendiente de pago"
         />
-        {dashboard.economicExpenseAmountMinor !== undefined ? (
-          <Card
-            title="Gastos"
-            note="Neto del período. En una factura A el IVA no es gasto."
-            amount={dashboard.economicExpenseAmountMinor}
-          />
-        ) : null}
-        {dashboard.paidAmountMinor !== undefined ? (
-          <Card
-            title="Pagado"
-            note="Incluye pagos sin imputar."
-            amount={dashboard.paidAmountMinor}
-          />
-        ) : null}
-        {dashboard.payableOpenAmountMinor !== undefined ? (
-          <Card
-            title="Cuentas por pagar pendientes"
-            note={`Al ${formatDay(dashboard.to)}.`}
-            amount={dashboard.payableOpenAmountMinor}
-          />
-        ) : null}
-        {dashboard.partnerWithdrawalsAmountMinor !== undefined &&
-        dashboard.partnerWithdrawalsUsdAmountMinor !== undefined &&
-        dashboard.partnerWithdrawalsMissingQuoteCount !== undefined ? (
-          <Card
-            title="Retiros de socios"
-            note="Del período, en pesos."
-            amount={dashboard.partnerWithdrawalsAmountMinor}
-          >
-            <p>
-              {formatUsdMinor(dashboard.partnerWithdrawalsUsdAmountMinor)}.{" "}
-              {dashboard.partnerWithdrawalsMissingQuoteCount} sin cotización.
-            </p>
-          </Card>
-        ) : null}
-        {dashboard.pendingReviewCount !== undefined ? (
-          <Card title="Cola de revisión" note="Ahora, sin filtrar por el rango.">
-            <p className="dashboard-count">{dashboard.pendingReviewCount}</p>
-            <a href="/revision">Abrir la cola</a>
-          </Card>
-        ) : null}
-        {dashboard.pendingProposalCount !== undefined ? (
-          <Card title="Borradores de venta" note="Ahora, sin filtrar por el rango.">
-            <p className="dashboard-count">{dashboard.pendingProposalCount}</p>
-            <a href="/ventas">Abrir ventas</a>
-          </Card>
-        ) : null}
+        <KpiCard
+          label="IVA estimado"
+          value={formatArsMinor(dashboard.estimatedVat?.netAmountMinor ?? "0")}
+          badge="Estimado"
+          detail="Débito − crédito fiscal del mes"
+        />
       </div>
-      {dashboard.cashAccounts !== undefined && dashboard.cashIncludedAmountMinor !== undefined ? (
-        <section className="catalog-section" aria-label="Caja">
-          <h2>Caja por cuenta</h2>
-          <p className="catalog-lead">
-            Saldo al {formatDay(dashboard.to)}. El total suma solo las cuentas incluidas en la caja.
-          </p>
-          <p className="cash-total-value">{formatArsMinor(dashboard.cashIncludedAmountMinor)}</p>
-          <table className="catalog-table">
-            <thead>
-              <tr>
-                <th>Cuenta</th>
-                <th>Tipo</th>
-                <th>En la caja</th>
-                <th className="catalog-amount">Saldo</th>
-              </tr>
-            </thead>
-            <tbody>
-              {dashboard.cashAccounts.map((account) => (
-                <tr key={account.accountId}>
-                  <td>{account.name}</td>
-                  <td>{account.kind === "bank" ? "Banco" : "Efectivo"}</td>
-                  <td>{account.includedInCash ? "Sí" : "No"}</td>
-                  <td className="catalog-amount">{formatArsMinor(account.balanceMinor)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <p className="catalog-note">
-            Incluye saldos iniciales, cobros, pagos, pagos de comisiones, retiros y transferencias
-            confirmados. <a href="/caja">Ver caja</a>
-          </p>
-        </section>
-      ) : null}
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)]">
+        <Card label="Para hacer">
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="font-semibold">Para hacer</h2>
+            <Badge tone="info">{reviews + drafts} pendientes</Badge>
+          </div>
+          <Todo
+            title={`${reviews} comprobantes por revisar`}
+            detail="Pendientes de vincular, descartar o convertir."
+            href="/comprobantes?tab=revisar"
+            action="Revisar"
+          />
+          <Todo
+            title={`${drafts} borradores de venta`}
+            detail="Cargados por vendedores. Esperan confirmación."
+            href="/ventas?tab=borradores"
+            action="Confirmar"
+          />
+          <Todo
+            title="Cheques en cartera por depositar"
+            detail={`${formatArsMinor(dashboard.checksInPortfolioAmountMinor)}. Todavía sin acreditar.`}
+            href="/tesoreria?tab=cheques"
+            action="Depositar"
+          />
+        </Card>
+        <div className="grid gap-4">
+          {dashboard.cashAccounts !== undefined &&
+          dashboard.cashIncludedAmountMinor !== undefined ? (
+            <Card label="Caja por cuenta">
+              <h2 className="font-semibold">Caja por cuenta</h2>
+              <p className="mt-1 text-sm text-[#6B6578]">
+                Saldo al {formatDay(dashboard.to)}. El total suma solo las cuentas incluidas en la
+                caja.
+              </p>
+              <table className="mt-3 w-full text-sm">
+                <thead>
+                  <tr className="text-left text-[#6B6578]">
+                    <th>Cuenta</th>
+                    <th>Tipo</th>
+                    <th>En la caja</th>
+                    <th className="text-right">Saldo</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {dashboard.cashAccounts.map((account) => (
+                    <tr key={account.accountId} className="border-t border-[#E5E0D8]">
+                      <td className="py-2">{account.name}</td>
+                      <td>{account.kind === "bank" ? "Banco" : "Efectivo"}</td>
+                      <td>{account.includedInCash ? "Sí" : "No"}</td>
+                      <td className="text-right">{formatArsMinor(account.balanceMinor)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p className="mt-2 text-sm">
+                Total {formatArsMinor(dashboard.cashIncludedAmountMinor)}.{" "}
+                <a className="font-semibold text-[#5B44DA]" href="/tesoreria">
+                  Ver Tesorería
+                </a>
+              </p>
+            </Card>
+          ) : null}
+          <div className="grid gap-3 sm:grid-cols-2">
+            {dashboard.partnerWithdrawalsAmountMinor !== undefined &&
+            dashboard.partnerWithdrawalsUsdAmountMinor !== undefined &&
+            dashboard.partnerWithdrawalsMissingQuoteCount !== undefined ? (
+              <Card label="Retiros de socios">
+                <h2 className="text-sm text-[#6B6578]">Retiros de socios</h2>
+                <p className="amount mt-1 text-xl font-semibold">
+                  {formatArsMinor(dashboard.partnerWithdrawalsAmountMinor)}
+                </p>
+                <p className="mt-1 text-sm text-[#6B6578]">
+                  {formatUsdMinor(dashboard.partnerWithdrawalsUsdAmountMinor)}.{" "}
+                  {dashboard.partnerWithdrawalsMissingQuoteCount} sin cotización.
+                </p>
+              </Card>
+            ) : null}
+            <Card label="Comisiones">
+              <h2 className="text-sm text-[#6B6578]">Comisiones</h2>
+              <p className="mt-1 text-sm">
+                Devengadas {formatArsMinor(dashboard.commissions.accruedAmountMinor)}. Pagadas{" "}
+                {formatArsMinor(dashboard.commissions.paidAmountMinor)}. Pendientes{" "}
+                {formatArsMinor(dashboard.commissions.pendingAmountMinor)}.
+              </p>
+              <a
+                className="mt-2 inline-block text-sm font-semibold text-[#5B44DA]"
+                href="/comisiones"
+              >
+                Ver comisiones
+              </a>
+            </Card>
+          </div>
+        </div>
+      </div>
       {dashboard.estimatedVat !== undefined ? (
-        <section className="dashboard-card dashboard-estimate" aria-label="IVA estimado">
-          <h2>IVA estimado</h2>
-          <p>
+        <Card label="IVA estimado">
+          <h2 className="font-semibold">IVA estimado</h2>
+          <p className="mt-1 text-sm text-[#6B6578]">
             No es una obligación fiscal confirmada. El débito es el IVA de ventas todavía sin
             facturar.
           </p>
           <Line label="Débito potencial" amount={dashboard.estimatedVat.debitAmountMinor} />
           <Line label="Crédito de facturas A" amount={dashboard.estimatedVat.creditAmountMinor} />
           <Line label="Estimado" amount={dashboard.estimatedVat.netAmountMinor} />
-        </section>
+        </Card>
       ) : null}
-    </>
+    </div>
   );
 }
 
-function Card({
+function SellerFigures({ dashboard }: { dashboard: OperationalDashboard }) {
+  return (
+    <div className="grid gap-3 md:grid-cols-2">
+      <p className="catalog-note md:col-span-2">
+        Ves tus ventas, los cobros imputados a esas ventas y tus comisiones.
+      </p>
+      <KpiCard
+        label="Ventas confirmadas"
+        value={formatArsMinor(dashboard.sales.totalAmountMinor)}
+      />
+      <KpiCard label="Cobrado" value={formatArsMinor(dashboard.collectedAmountMinor)} />
+      <KpiCard label="Por cobrar" value={formatArsMinor(dashboard.receivableOpenAmountMinor)} />
+      <Card label="Comisiones">
+        <h2 className="text-sm text-[#6B6578]">Comisiones</h2>
+        <p className="mt-1 text-sm">
+          Devengadas {formatArsMinor(dashboard.commissions.accruedAmountMinor)}. Pagadas{" "}
+          {formatArsMinor(dashboard.commissions.paidAmountMinor)}. Pendientes{" "}
+          {formatArsMinor(dashboard.commissions.pendingAmountMinor)}.
+        </p>
+        <a className="mt-2 inline-block text-sm font-semibold text-[#5B44DA]" href="/comisiones">
+          Ver comisiones
+        </a>
+      </Card>
+    </div>
+  );
+}
+
+function Todo({
   title,
-  note,
-  amount,
-  children,
+  detail,
+  href,
+  action,
 }: {
   title: string;
-  note: string;
-  amount?: string;
-  children?: ReactNode;
+  detail: string;
+  href: string;
+  action: string;
 }) {
   return (
-    <section className="dashboard-card">
-      <h2>{title}</h2>
-      <p>{note}</p>
-      {amount !== undefined ? <p className="dashboard-amount">{formatArsMinor(amount)}</p> : null}
-      {children}
-    </section>
+    <div className="mt-2 flex items-center justify-between gap-3 rounded-xl bg-[#F8F5EF] px-3 py-3">
+      <div>
+        <p className="font-medium">{title}</p>
+        <p className="text-sm text-[#6B6578]">{detail}</p>
+      </div>
+      <a
+        href={href}
+        className="shrink-0 rounded-lg border border-[#D6D0C8] bg-white px-3 py-1.5 text-sm font-semibold"
+      >
+        {action}
+      </a>
+    </div>
   );
 }
 
 function Line({ label, amount }: { label: string; amount: string }) {
   return (
-    <p className="dashboard-line">
+    <p className="mt-1 flex justify-between gap-3 text-sm">
       <span>{label}</span>
-      <span>{formatArsMinor(amount)}</span>
+      <span className="amount">{formatArsMinor(amount)}</span>
     </p>
   );
 }

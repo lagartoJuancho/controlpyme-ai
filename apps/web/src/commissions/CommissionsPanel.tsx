@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Button, Drawer, Tabs } from "../components/ui/index.js";
 import { loadMessage } from "../catalog/messages.js";
 import type { CatalogAccount, LoadResult } from "../catalog/types.js";
 import { argentinaToday } from "../dashboard/range.js";
@@ -31,6 +32,7 @@ interface CommissionsPanelProps {
   session?: () => Promise<CommissionSession>;
   saveRate?: (csrfToken: string, input: RateInput) => Promise<CommissionOutcome>;
   savePayment?: (csrfToken: string, input: PaymentInput) => Promise<CommissionOutcome>;
+  mode?: "all" | "operations" | "rates";
 }
 
 export function CommissionsPanel({
@@ -40,12 +42,15 @@ export function CommissionsPanel({
   session = loadCommissionSession,
   saveRate = setSellerRate,
   savePayment = recordCommissionPayment,
+  mode = "all",
 }: CommissionsPanelProps) {
   const [rates, setRates] = useState<LoadResult<SellerRate[]> | undefined>();
   const [commissions, setCommissions] = useState<LoadResult<SaleCommission[]> | undefined>();
   const [accounts, setAccounts] = useState<LoadResult<CatalogAccount[]> | undefined>();
   const [write, setWrite] = useState<CommissionSession>({ status: "hidden" });
   const [version, setVersion] = useState(0);
+  const [tab, setTab] = useState<"devengadas" | "pagos">("devengadas");
+  const [payOpen, setPayOpen] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -89,6 +94,17 @@ export function CommissionsPanel({
         Comisiones de vendedores sobre el neto de la venta confirmada, sin IVA. El porcentaje queda
         guardado en la venta.
       </p>
+      {mode === "operations" ? (
+        <Tabs
+          label="Comisiones"
+          value={tab}
+          onChange={(id) => setTab(id === "pagos" ? "pagos" : "devengadas")}
+          tabs={[
+            { id: "devengadas", label: "Devengadas" },
+            { id: "pagos", label: "Pagos" },
+          ]}
+        />
+      ) : null}
       {rates === undefined || commissions === undefined ? (
         <p className="catalog-message">Cargando comisiones…</p>
       ) : null}
@@ -98,7 +114,13 @@ export function CommissionsPanel({
       {commissions !== undefined && commissions.status !== "ok" ? (
         <p className="catalog-message">{loadMessage(commissions)}</p>
       ) : null}
-      {rates?.status === "ok" ? (
+      {mode === "operations" && write.status === "ready" && write.role === "ADMIN" ? (
+        <p className="catalog-note">
+          El porcentaje de cada vendedor se configura en{" "}
+          <a href="/configuracion?seccion=vendedores">Configuración</a>.
+        </p>
+      ) : null}
+      {mode !== "operations" && rates?.status === "ok" ? (
         <section className="catalog-section" aria-label="Porcentajes">
           <h2>Porcentaje por vendedor</h2>
           <table className="catalog-table">
@@ -127,10 +149,12 @@ export function CommissionsPanel({
           ) : null}
         </section>
       ) : null}
-      {commissions?.status === "ok" ? (
+      {mode !== "rates" && commissions?.status === "ok" ? (
         <section className="catalog-section" aria-label="Devengadas">
           <h2>Devengadas</h2>
-          {commissions.data.length === 0 ? (
+          {mode === "operations" && tab === "pagos" ? (
+            <p className="catalog-note">Los pagos salen de un banco o del efectivo.</p>
+          ) : commissions.data.length === 0 ? (
             <p className="catalog-note">No hay comisiones devengadas.</p>
           ) : (
             <table className="catalog-table">
@@ -162,7 +186,10 @@ export function CommissionsPanel({
               </tbody>
             </table>
           )}
-          {canWrite && write.status === "ready" && pending.length > 0 ? (
+          {mode === "operations" && canWrite && write.status === "ready" ? (
+            <Button onClick={() => setPayOpen(true)}>Registrar pago</Button>
+          ) : null}
+          {mode !== "operations" && canWrite && write.status === "ready" && pending.length > 0 ? (
             <PaymentForm
               commissions={pending}
               accounts={payableAccounts}
@@ -173,6 +200,17 @@ export function CommissionsPanel({
           ) : null}
         </section>
       ) : null}
+      <Drawer open={payOpen} title="Registrar pago" onClose={() => setPayOpen(false)}>
+        {canWrite && write.status === "ready" && pending.length > 0 ? (
+          <PaymentForm
+            commissions={pending}
+            accounts={payableAccounts}
+            csrfToken={write.csrfToken}
+            save={savePayment}
+            onSaved={() => setVersion((value) => value + 1)}
+          />
+        ) : null}
+      </Drawer>
     </div>
   );
 }

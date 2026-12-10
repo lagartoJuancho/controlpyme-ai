@@ -14,18 +14,21 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@tanstack/react-router": "catalog:",
+    "lucide-react": "^1.89.0",
     "react": "catalog:",
     "react-dom": "catalog:",
-    "@tanstack/react-router": "catalog:"
+    "tailwindcss": "^4.3.5"
   },
   "devDependencies": {
+    "@tanstack/router-devtools": "catalog:",
+    "@testing-library/jest-dom": "^6.6.3",
+    "@testing-library/react": "^16.1.0",
     "@types/node": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "@vitejs/plugin-react": "catalog:",
-    "@tanstack/router-devtools": "catalog:",
-    "@testing-library/jest-dom": "^6.6.3",
-    "@testing-library/react": "^16.1.0",
     "happy-dom": "catalog:",
     "prettier": "catalog:",
     "typescript": "catalog:",

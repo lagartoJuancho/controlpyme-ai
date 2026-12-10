@@ -17,7 +17,7 @@ describe("Router", () => {
     render(<RouterProvider router={router} />);
 
     await waitFor(() => {
-      expect(screen.getByRole("heading", { name: /Inicio/i })).toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: /Buenos días/i })).toBeInTheDocument();
     });
     expect(screen.getByText(/Situación de la empresa/i)).toBeInTheDocument();
   });
@@ -29,11 +29,12 @@ describe("Router", () => {
     render(<RouterProvider router={router} />);
 
     await waitFor(() => {
-      expect(screen.getByRole("heading", { name: /Revisión/i })).toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: /^Comprobantes$/i })).toBeInTheDocument();
     });
-    expect(
-      screen.getByText(/Comprobantes pendientes de vincular, descartar o convertir/i),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /Por revisar/i })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
   });
 
   it("renders the Ventas page", async () => {
@@ -71,9 +72,12 @@ describe("Router", () => {
     render(<RouterProvider router={router} />);
 
     await waitFor(() => {
-      expect(screen.getByRole("heading", { name: /^Caja$/i })).toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: /^Tesorería$/i })).toBeInTheDocument();
     });
-    expect(screen.getByText(/Dinero en las cuentas de la empresa/i)).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /Cuentas y saldos/i })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
   });
 
   it("renders the Forecast page", async () => {
@@ -121,7 +125,7 @@ describe("Router", () => {
     await waitFor(() => {
       expect(screen.getByRole("heading", { name: /^Socios$/i })).toBeInTheDocument();
     });
-    expect(screen.getByText(/Retiros de socios/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/Retiros de socios/i).length).toBeGreaterThan(0);
   });
 
   it("renders the Documentos page", async () => {
@@ -131,9 +135,9 @@ describe("Router", () => {
     render(<RouterProvider router={router} />);
 
     await waitFor(() => {
-      expect(screen.getByRole("heading", { name: /^Documentos$/i })).toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: /^Comprobantes$/i })).toBeInTheDocument();
     });
-    expect(screen.getByText(/Un vendedor ve solo los que subió/i)).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /Por revisar/i })).toBeInTheDocument();
   });
 
   it("renders the Auditoría page", async () => {
@@ -158,7 +162,7 @@ describe("Router", () => {
       expect(screen.getByRole("heading", { name: /^Configuración$/i })).toBeInTheDocument();
     });
     expect(
-      screen.getByText(/Clientes, vendedores y proveedores de la empresa/i),
+      screen.getByText(/El armado de la empresa, separado de la operación del día/i),
     ).toBeInTheDocument();
   });
 
@@ -171,7 +175,7 @@ describe("Router", () => {
     await waitFor(() => {
       expect(screen.getByRole("navigation", { name: /Navegación principal/i })).toBeInTheDocument();
     });
-    expect(screen.getByText("ControlPyme AI")).toBeInTheDocument();
+    expect(screen.getAllByText("ControlPyme").length).toBeGreaterThan(0);
   });
 
   it("shows placeholder notice on all module pages", async () => {

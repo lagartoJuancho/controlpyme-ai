@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Button, Drawer, PageHeader, Tabs } from "../components/ui/index.js";
 import { loadMessage } from "../catalog/messages.js";
 import type { CatalogAccount, CatalogParty, CatalogSeller, LoadResult } from "../catalog/types.js";
 import { formatArsMinor } from "../money/format-ars.js";
@@ -51,6 +52,9 @@ interface SalesBoardProps {
   correctProposal?: (csrfToken: string, input: ProposalCorrectionInput) => Promise<SalesOutcome>;
   confirmProposal?: (csrfToken: string, input: ProposalResolutionInput) => Promise<SalesOutcome>;
   rejectProposal?: (csrfToken: string, input: ProposalResolutionInput) => Promise<SalesOutcome>;
+  layout?: "inline" | "drawers";
+  initialTab?: string | null;
+  initialDrawer?: string | null;
 }
 
 export function SalesBoard({
@@ -66,6 +70,9 @@ export function SalesBoard({
   correctProposal: saveCorrection = correctSaleProposal,
   confirmProposal: saveConfirmation = confirmSaleProposal,
   rejectProposal: saveRejection = rejectSaleProposal,
+  layout = "inline",
+  initialTab = null,
+  initialDrawer = null,
 }: SalesBoardProps) {
   const [sales, setSales] = useState<LoadResult<ConfirmedSaleRow[]> | undefined>();
   const [proposals, setProposals] = useState<LoadResult<SaleProposalRow[]> | undefined>();
@@ -115,6 +122,133 @@ export function SalesBoard({
     sales?.status === "ok"
       ? sales.data.filter((sale) => openMinor(sale.receivableOpenAmountMinor))
       : [];
+  const [tab, setTab] = useState(
+    initialTab === "borradores" || initialTab === "cobros" ? initialTab : "confirmadas",
+  );
+  const [drawer, setDrawer] = useState<"venta" | "cobro" | null>(
+    initialDrawer === "venta" || initialDrawer === "cobro" ? initialDrawer : null,
+  );
+
+  if (layout === "drawers") {
+    const canPropose = ready?.role === "ADMIN" || ready?.role === "SELLER";
+    const canConfirm = ready?.role === "ADMIN";
+    const activeCustomers =
+      customers?.status === "ok" ? customers.data.filter((party) => party.status === "active") : [];
+    const activeSellers =
+      sellers?.status === "ok" ? sellers.data.filter((party) => party.status === "active") : [];
+    const draftCount = proposals?.status === "ok" ? proposals.data.length : undefined;
+    return (
+      <div>
+        <PageHeader
+          title="Ventas"
+          description="Ventas confirmadas y lo que todavía falta cobrar."
+          actions={
+            <>
+              {canConfirm || canPropose ? (
+                <Button onClick={() => setDrawer("venta")}>Nueva venta</Button>
+              ) : null}
+              {canPropose ? (
+                <Button onClick={() => setDrawer("cobro")}>Registrar cobro</Button>
+              ) : null}
+            </>
+          }
+        />
+        <Tabs
+          label="Ventas"
+          value={tab}
+          onChange={setTab}
+          tabs={[
+            { id: "confirmadas", label: "Confirmadas" },
+            {
+              id: "borradores",
+              label: "Borradores",
+              ...(draftCount === undefined ? {} : { count: draftCount }),
+            },
+            { id: "cobros", label: "Cobros" },
+          ]}
+        />
+        <div className="mt-4">
+          {tab === "confirmadas" ? (
+            <SaleTable
+              sales={sales}
+              customers={customers?.status === "ok" ? customers.data : []}
+              sellers={sellers?.status === "ok" ? sellers.data : []}
+            />
+          ) : null}
+          {tab === "borradores" &&
+          canPropose &&
+          ready !== undefined &&
+          customers?.status === "ok" &&
+          sellers?.status === "ok" ? (
+            <ProposalPanel
+              role={ready.role === "SELLER" ? "SELLER" : "ADMIN"}
+              {...(ready.sellerPartyId === undefined ? {} : { sellerPartyId: ready.sellerPartyId })}
+              proposals={proposals}
+              customers={activeCustomers}
+              sellers={activeSellers}
+              submitProposal={(input) => saveProposal(ready.csrfToken, input)}
+              correctProposal={(input) => saveCorrection(ready.csrfToken, input)}
+              confirmProposal={(input) => saveConfirmation(ready.csrfToken, input)}
+              rejectProposal={(input) => saveRejection(ready.csrfToken, input)}
+              onSaved={() => setVersion((current) => current + 1)}
+              hideCreateForm
+            />
+          ) : null}
+          {tab === "cobros" ? (
+            <p className="text-sm text-[#6B6578]">
+              {openSales.length === 0
+                ? "No hay ventas con saldo para cobrar."
+                : `${openSales.length} ventas con saldo abierto.`}
+            </p>
+          ) : null}
+        </div>
+        <Drawer open={drawer === "venta"} title="Nueva venta" onClose={() => setDrawer(null)}>
+          {canConfirm && customers?.status === "ok" && sellers?.status === "ok" ? (
+            <ConfirmSaleForm
+              customers={activeCustomers}
+              sellers={activeSellers}
+              submit={(input) => saveSale(ready.csrfToken, input)}
+              onSaved={() => setVersion((current) => current + 1)}
+            />
+          ) : null}
+          {canPropose &&
+          !canConfirm &&
+          ready !== undefined &&
+          customers?.status === "ok" &&
+          sellers?.status === "ok" ? (
+            <ProposalPanel
+              role="SELLER"
+              {...(ready.sellerPartyId === undefined ? {} : { sellerPartyId: ready.sellerPartyId })}
+              proposals={proposals}
+              customers={activeCustomers}
+              sellers={activeSellers}
+              submitProposal={(input) => saveProposal(ready.csrfToken, input)}
+              correctProposal={(input) => saveCorrection(ready.csrfToken, input)}
+              confirmProposal={(input) => saveConfirmation(ready.csrfToken, input)}
+              rejectProposal={(input) => saveRejection(ready.csrfToken, input)}
+              onSaved={() => setVersion((current) => current + 1)}
+            />
+          ) : null}
+        </Drawer>
+        <Drawer open={drawer === "cobro"} title="Registrar cobro" onClose={() => setDrawer(null)}>
+          {canPropose && ready !== undefined ? (
+            <CollectForm
+              sales={openSales}
+              accounts={
+                accounts?.status === "ok"
+                  ? accounts.data.filter((account) => account.status === "active")
+                  : []
+              }
+              customers={customers?.status === "ok" ? customers.data : []}
+              sellerOnly={ready.role === "SELLER"}
+              submit={(input) => saveCollection(ready.csrfToken, input)}
+              onSaved={() => setVersion((current) => current + 1)}
+            />
+          ) : null}
+        </Drawer>
+      </div>
+    );
+  }
 
   return (
     <div className="catalog-page">
@@ -333,7 +467,7 @@ function CollectForm({
   onSaved: () => void;
 }) {
   const [saleId, setSaleId] = useState("");
-  const [medium, setMedium] = useState<"account" | "check">("account");
+  const [medium, setMedium] = useState<"transfer" | "cash" | "canje" | "check">("cash");
   const [accountId, setAccountId] = useState("");
   const [amount, setAmount] = useState("");
   const [applied, setApplied] = useState("");
@@ -352,7 +486,16 @@ function CollectForm({
   const [pending, setPending] = useState(false);
   const account = accounts.find((item) => item.accountId === accountId);
   const byCheck = medium === "check";
-  const canje = !byCheck && account?.kind === "canje";
+  const canje = medium === "canje" || (!byCheck && account?.kind === "canje");
+  const visibleAccounts = accounts.filter((item) =>
+    medium === "transfer"
+      ? item.kind === "bank"
+      : medium === "cash"
+        ? item.kind === "cash"
+        : medium === "canje"
+          ? item.kind === "canje"
+          : false,
+  );
   const withholdingPreview = withholding.trim() === "" ? "0" : parseArsToMinor(withholding);
   const withheld = withholdingPreview === undefined ? null : BigInt(withholdingPreview);
   const canSplit = !sellerOnly && !canje && !byCheck && withheld === 0n;
@@ -485,10 +628,20 @@ function CollectForm({
           Medio
           <select
             value={medium}
-            onChange={(event) => setMedium(event.target.value === "check" ? "check" : "account")}
+            onChange={(event) => {
+              const next = event.target.value;
+              setMedium(
+                next === "transfer" || next === "cash" || next === "canje" || next === "check"
+                  ? next
+                  : "cash",
+              );
+              setAccountId("");
+            }}
           >
-            <option value="account">Efectivo o transferencia</option>
+            <option value="transfer">Transferencia</option>
+            <option value="cash">Efectivo</option>
             <option value="check">Cheque</option>
+            <option value="canje">Canje</option>
           </select>
         </label>
         {byCheck ? null : (
@@ -496,7 +649,7 @@ function CollectForm({
             Cuenta
             <select value={accountId} onChange={(event) => setAccountId(event.target.value)}>
               <option value="">Elegí una cuenta</option>
-              {accounts.map((item) => (
+              {visibleAccounts.map((item) => (
                 <option key={item.accountId} value={item.accountId}>
                   {item.name} ·{" "}
                   {item.kind === "bank" ? "Banco" : item.kind === "cash" ? "Efectivo" : "Canje"}
@@ -572,7 +725,8 @@ function CollectForm({
           <input value={note} onChange={(event) => setNote(event.target.value)} />
         </label>
         {canje ? null : (
-          <>
+          <fieldset>
+            <legend>Retenciones</legend>
             <label>
               Retención
               <input
@@ -595,7 +749,7 @@ function CollectForm({
                 <option value="otra">Otra</option>
               </select>
             </label>
-          </>
+          </fieldset>
         )}
         {(() => {
           const receivedMinor = parseArsToMinor(amount);

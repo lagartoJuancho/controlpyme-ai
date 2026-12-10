@@ -1,15 +1,7 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { ModulePlaceholder } from "../components/ModulePlaceholder.js";
+import { createFileRoute, redirect } from "@tanstack/react-router";
 
 export const Route = createFileRoute("/auditoria")({
-  component: AuditoriaPage,
+  beforeLoad: () => {
+    throw redirect({ href: "/configuracion?seccion=auditoria", replace: true });
+  },
 });
-
-function AuditoriaPage() {
-  return (
-    <ModulePlaceholder
-      moduleName="Auditoría"
-      description="Auditoría global de eventos materiales: cambios financieros, de seguridad e integridad con procedencia completa."
-    />
-  );
-}

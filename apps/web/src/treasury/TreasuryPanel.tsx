@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Button, Drawer } from "../components/ui/index.js";
 import { loadMessage } from "../catalog/messages.js";
 import type { CatalogAccount, CatalogParty, LoadResult } from "../catalog/types.js";
 import { usdMinorFromArsAtRate } from "../money/blue-dollar.js";
@@ -38,6 +39,9 @@ interface TreasuryPanelProps {
   recordOpening?: typeof recordOpening;
   recordWithdrawal?: typeof recordWithdrawal;
   recordTransfer?: typeof recordTransfer;
+  focus?: "all" | "opening" | "withdrawal" | "transfer" | "movements";
+  layout?: "inline" | "drawers";
+  initialDrawer?: string | null;
 }
 
 export function TreasuryPanel({
@@ -50,6 +54,9 @@ export function TreasuryPanel({
   recordOpening: saveOpening = recordOpening,
   recordWithdrawal: saveWithdrawal = recordWithdrawal,
   recordTransfer: saveTransfer = recordTransfer,
+  focus = "all",
+  layout = "inline",
+  initialDrawer = null,
 }: TreasuryPanelProps) {
   const [openings, setOpenings] = useState<LoadResult<OpeningRow[]> | undefined>();
   const [withdrawals, setWithdrawals] = useState<LoadResult<WithdrawalRow[]> | undefined>();
@@ -58,6 +65,11 @@ export function TreasuryPanel({
   const [accounts, setAccounts] = useState<LoadResult<CatalogAccount[]> | undefined>();
   const [write, setWrite] = useState<TreasurySession>({ status: "hidden" });
   const [version, setVersion] = useState(0);
+  const [drawer, setDrawer] = useState<"opening" | "withdrawal" | "transfer" | null>(
+    initialDrawer === "opening" || initialDrawer === "withdrawal" || initialDrawer === "transfer"
+      ? initialDrawer
+      : null,
+  );
 
   useEffect(() => {
     let active = true;
@@ -111,33 +123,103 @@ export function TreasuryPanel({
   return (
     <section className="catalog-section" aria-label="Movimientos de caja">
       <h2>Movimientos</h2>
-      {canWrite && ready !== undefined ? (
-        <>
+      {layout === "drawers" && canWrite && focus !== "movements" ? (
+        <div className="mb-3 flex flex-wrap gap-2">
+          {focus === "all" || focus === "opening" ? (
+            <Button onClick={() => setDrawer("opening")}>Saldo inicial</Button>
+          ) : null}
+          {focus === "all" || focus === "withdrawal" ? (
+            <Button onClick={() => setDrawer("withdrawal")}>Registrar retiro</Button>
+          ) : null}
+          {focus === "all" || focus === "transfer" ? (
+            <Button onClick={() => setDrawer("transfer")}>Transferir</Button>
+          ) : null}
+        </div>
+      ) : null}
+      {canWrite &&
+      ready !== undefined &&
+      layout === "inline" &&
+      (focus === "all" || focus === "opening") ? (
+        <OpeningForm
+          accounts={money}
+          submit={(input) => saveOpening(ready.csrfToken, input)}
+          onSaved={() => setVersion((current) => current + 1)}
+        />
+      ) : null}
+      {canWrite &&
+      ready !== undefined &&
+      layout === "inline" &&
+      (focus === "all" || focus === "withdrawal") ? (
+        <WithdrawalForm
+          accounts={money}
+          partners={partnerRows.filter((party) => party.status === "active")}
+          submit={(input) => saveWithdrawal(ready.csrfToken, input)}
+          onSaved={() => setVersion((current) => current + 1)}
+        />
+      ) : null}
+      {canWrite &&
+      ready !== undefined &&
+      layout === "inline" &&
+      (focus === "all" || focus === "transfer") ? (
+        <TransferForm
+          accounts={money}
+          submit={(input) => saveTransfer(ready.csrfToken, input)}
+          onSaved={() => setVersion((current) => current + 1)}
+        />
+      ) : null}
+      <Drawer
+        open={layout === "drawers" && drawer === "opening"}
+        title="Saldo inicial"
+        onClose={() => setDrawer(null)}
+      >
+        {canWrite && ready !== undefined ? (
           <OpeningForm
             accounts={money}
             submit={(input) => saveOpening(ready.csrfToken, input)}
             onSaved={() => setVersion((current) => current + 1)}
           />
+        ) : null}
+      </Drawer>
+      <Drawer
+        open={layout === "drawers" && drawer === "withdrawal"}
+        title="Registrar retiro"
+        onClose={() => setDrawer(null)}
+      >
+        {canWrite && ready !== undefined ? (
           <WithdrawalForm
             accounts={money}
             partners={partnerRows.filter((party) => party.status === "active")}
             submit={(input) => saveWithdrawal(ready.csrfToken, input)}
             onSaved={() => setVersion((current) => current + 1)}
           />
+        ) : null}
+      </Drawer>
+      <Drawer
+        open={layout === "drawers" && drawer === "transfer"}
+        title="Transferir"
+        onClose={() => setDrawer(null)}
+      >
+        {canWrite && ready !== undefined ? (
           <TransferForm
             accounts={money}
             submit={(input) => saveTransfer(ready.csrfToken, input)}
             onSaved={() => setVersion((current) => current + 1)}
           />
-        </>
+        ) : null}
+      </Drawer>
+      {focus === "all" || focus === "opening" || focus === "movements" ? (
+        <MovementList title="Saldos iniciales" rows={openings} render={openingLine(accountRows)} />
       ) : null}
-      <MovementList title="Saldos iniciales" rows={openings} render={openingLine(accountRows)} />
-      <MovementList
-        title="Retiros de socios"
-        rows={withdrawals}
-        render={withdrawalLine(accountRows, partnerRows)}
-      />
-      <MovementList title="Transferencias" rows={transfers} render={transferLine(accountRows)} />
+      {focus === "all" || focus === "withdrawal" || focus === "movements" ? (
+        <MovementList
+          title="Retiros de socios"
+          rows={withdrawals}
+          render={withdrawalLine(accountRows, partnerRows)}
+        />
+      ) : null}
+      {focus === "all" || focus === "transfer" || focus === "movements" ? (
+        <MovementList title="Transferencias" rows={transfers} render={transferLine(accountRows)} />
+      ) : null}
       <p className="catalog-note">
         La fecha de corte del saldo inicial la elegís al cargarlo. El saldo no es un ingreso del
         período. El retiro no es un gasto. La transferencia no incluye comisiones del banco. Los

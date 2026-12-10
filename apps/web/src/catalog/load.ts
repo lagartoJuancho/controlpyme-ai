@@ -46,11 +46,7 @@ export async function loadWriteSession(): Promise<WriteSession> {
     }
     const body = (await response.json()) as { role?: unknown; csrfToken?: unknown };
     const role = body.role;
-    if (
-      (role === "ADMIN" || role === "OPERATOR" || role === "OWNER") &&
-      typeof body.csrfToken === "string" &&
-      body.csrfToken.length > 0
-    ) {
+    if (role === "ADMIN" && typeof body.csrfToken === "string" && body.csrfToken.length > 0) {
       return { status: "ready", csrfToken: body.csrfToken };
     }
     return { status: "hidden" };

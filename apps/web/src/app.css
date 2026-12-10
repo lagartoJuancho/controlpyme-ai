@@ -1,75 +1,31 @@
-/* Global styles: Libro de cuentas foundation */
+@import "tailwindcss";
 
-:root {
-  color: #1b1b1b;
-  background: #f7f6f3;
-  font-family:
-    "IBM Plex Sans",
-    -apple-system,
-    BlinkMacSystemFont,
-    "Segoe UI",
-    "Helvetica Neue",
-    Arial,
-    sans-serif;
-  font-size: 16px;
-  line-height: 1.5;
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
+@theme {
+  --font-sans: "Figtree", ui-sans-serif, system-ui, sans-serif;
+  --color-primary: #6a4dff;
+  --color-primary-hover: #5b44da;
+  --color-primary-pressed: #4b39b1;
+  --color-primary-soft: #ebeaff;
+  --color-primary-tint: #f6f6ff;
+  --color-page: #f8f5ef;
+  --color-card: #ffffff;
+  --color-sidebar: #efebe4;
+  --color-line: #e5e0d8;
+  --color-line-strong: #d6d0c8;
+  --color-ink: #1b1726;
+  --color-muted: #6b6578;
+  --color-link: #5b44da;
 }
 
-* {
-  box-sizing: border-box;
-}
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background: #f8f5ef;
+    color: #1b1726;
+  }
 
-body {
-  margin: 0;
-  min-height: 100vh;
-}
-
-#root {
-  min-height: 100vh;
-}
-
-h1,
-h2,
-h3,
-h4,
-h5,
-h6 {
-  font-family:
-    "IBM Plex Sans",
-    -apple-system,
-    BlinkMacSystemFont,
-    "Segoe UI",
-    "Helvetica Neue",
-    Arial,
-    sans-serif;
-  font-weight: 600;
-  margin: 0;
-  line-height: 1.2;
-  letter-spacing: -0.01em;
-}
-
-p {
-  margin: 0;
-}
-
-a {
-  color: #2563eb;
-  text-decoration: none;
-}
-
-a:hover {
-  text-decoration: underline;
-}
-
-button {
-  font-family: inherit;
-}
-
-code,
-pre {
-  font-family: "IBM Plex Mono", "Consolas", "Monaco", "Courier New", monospace;
+  .amount,
+  table {
+    font-variant-numeric: tabular-nums;
+  }
 }

@@ -11,12 +11,12 @@
 
 .catalog-lead {
   margin: 0 0 1.5rem;
-  color: #4a4a4a;
+  color: #6b6578;
 }
 
 .catalog-note {
   margin: 1.5rem 0 0;
-  color: #6b6b6b;
+  color: #6b6578;
   font-size: 0.875rem;
 }
 
@@ -24,7 +24,7 @@
   margin: 0 0 1.75rem;
   padding: 1.25rem 1.5rem;
   background: #fff;
-  border: 1px solid #d4d2cc;
+  border: 1px solid #e5e0d8;
 }
 
 .cash-total-label {
@@ -33,7 +33,7 @@
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  color: #6b6b6b;
+  color: #6b6578;
 }
 
 .cash-total-value {
@@ -62,7 +62,7 @@
 .catalog-table th,
 .catalog-table td {
   padding: 0.65rem 0.85rem;
-  border-bottom: 1px solid #d4d2cc;
+  border-bottom: 1px solid #e5e0d8;
   text-align: left;
 }
 
@@ -71,7 +71,7 @@
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  color: #6b6b6b;
+  color: #6b6578;
 }
 
 .catalog-amount {
@@ -85,7 +85,8 @@
 .catalog-form fieldset {
   margin: 0;
   padding: 1rem 1.1rem 1.15rem;
-  border: 1px solid #d4d2cc;
+  border: 1px solid #e5e0d8;
+  border-radius: 16px;
   background: #fff;
 }
 
@@ -105,7 +106,8 @@
   width: min(100%, 24rem);
   margin-top: 0.3rem;
   padding: 0.45rem 0.55rem;
-  border: 1px solid #d4d2cc;
+  border: 1px solid #d6d0c8;
+  border-radius: 8px;
   background: #fff;
   font: inherit;
 }
@@ -119,9 +121,10 @@
 .catalog-form button {
   margin-top: 0.4rem;
   padding: 0.5rem 0.9rem;
-  border: 1px solid #1b1b1b;
-  background: #1b1b1b;
-  color: #f7f6f3;
+  border: 0;
+  border-radius: 8px;
+  background: #6a4dff;
+  color: #fff;
   font: inherit;
   cursor: pointer;
 }
@@ -130,8 +133,8 @@
   margin: 0;
   padding: 0.85rem 1rem;
   background: #fff;
-  border: 1px solid #d4d2cc;
-  color: #4a4a4a;
+  border: 1px solid #e5e0d8;
+  color: #6b6578;
 }
 
 .dashboard-range {
@@ -149,7 +152,8 @@
 
 .dashboard-range button {
   padding: 0.45rem 0.75rem;
-  border: 1px solid #1b1b1b;
+  border: 1px solid #d6d0c8;
+  border-radius: 8px;
   background: #fff;
   cursor: pointer;
 }
@@ -160,14 +164,14 @@
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  color: #6b6b6b;
+  color: #6b6578;
 }
 
 .dashboard-range input {
   display: block;
   margin-top: 0.3rem;
   padding: 0.4rem 0.5rem;
-  border: 1px solid #d4d2cc;
+  border: 1px solid #e5e0d8;
   background: #fff;
 }
 
@@ -182,7 +186,7 @@
   margin: 0;
   padding: 1rem 1.1rem;
   background: #fff;
-  border: 1px solid #d4d2cc;
+  border: 1px solid #e5e0d8;
 }
 
 .dashboard-card h2 {
@@ -191,7 +195,7 @@
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
-  color: #6b6b6b;
+  color: #6b6578;
 }
 
 .dashboard-card p {
@@ -214,6 +218,6 @@
 
 .dashboard-estimate {
   margin-top: 1.5rem;
-  background: #f7f3e8;
+  background: #f6f6ff;
   border-style: dashed;
 }
