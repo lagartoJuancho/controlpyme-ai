@@ -78,6 +78,8 @@ Thumbs.db
 
 # Local data and generated files
 /data/
+# Receipts uploaded to the local API
+apps/api/data/
 .delivery-v2/
 tmp/
 temp/
