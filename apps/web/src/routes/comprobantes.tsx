@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
+import { useRole } from "../components/role.js";
 import { PageHeader, Tabs } from "../components/ui/index.js";
 import { DocumentBoard } from "../documents/DocumentBoard.js";
 import { ReviewQueue } from "../documents/ReviewQueue.js";
@@ -10,35 +11,55 @@ export const Route = createFileRoute("/comprobantes")({
 });
 
 function ComprobantesPage() {
+  const role = useRole();
   const requested = useSearchParam("tab");
   const nuevo = useSearchParam("nuevo");
-  const initial = requested === "vinculados" || requested === "todos" ? requested : "revisar";
-  const [tab, setTab] = useState(initial);
+  const [chosen, setTab] = useState(
+    requested === "vinculados" || requested === "todos" ? requested : "revisar",
+  );
+  const [uploads, setUploads] = useState(0);
+  if (role === undefined) {
+    return <p className="text-sm text-[#6B6578]">Cargando…</p>;
+  }
+  // The review queue belongs to the office; a seller only sees what they uploaded.
+  const reviews = role !== "SELLER" && role !== "OWNER";
+  const tab = !reviews && chosen === "revisar" ? "todos" : chosen;
   return (
     <div>
       <PageHeader
         title="Comprobantes"
-        description="Bandeja única para revisar, vincular y consultar comprobantes."
+        description={
+          reviews
+            ? "Bandeja única para revisar, vincular y consultar comprobantes."
+            : "Subí y consultá comprobantes."
+        }
       />
       <Tabs
         label="Comprobantes"
         value={tab}
         onChange={setTab}
         tabs={[
-          { id: "revisar", label: "Por revisar" },
+          ...(reviews ? [{ id: "revisar", label: "Por revisar" }] : []),
           { id: "vinculados", label: "Vinculados" },
           { id: "todos", label: "Todos" },
         ]}
       />
-      <div className="mt-4">
-        {tab === "revisar" ? <ReviewQueue embedded split /> : null}
+      <div className="mt-4 grid gap-4">
+        {tab === "revisar" ? (
+          <>
+            <DocumentBoard
+              embedded
+              hideList
+              uploadStartsOpen={nuevo === "subir"}
+              onUploaded={() => setUploads((count) => count + 1)}
+            />
+            <ReviewQueue key={uploads} embedded split />
+          </>
+        ) : null}
         {tab === "vinculados" ? (
           <DocumentBoard embedded linkStatus="linked" uploadStartsOpen={nuevo === "subir"} />
         ) : null}
         {tab === "todos" ? <DocumentBoard embedded uploadStartsOpen={nuevo === "subir"} /> : null}
-        {tab === "revisar" && nuevo === "subir" ? (
-          <DocumentBoard embedded uploadStartsOpen />
-        ) : null}
       </div>
     </div>
   );
