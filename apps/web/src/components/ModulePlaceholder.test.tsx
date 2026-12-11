@@ -11,7 +11,7 @@ describe("ModulePlaceholder", () => {
   it("renders the module name", () => {
     render(<ModulePlaceholder moduleName="Test Module" description="Test description" />);
 
-    expect(screen.getByRole("heading", { name: "Test Module" })).toBeInTheDocument();
+    expect(screen.getByText("Test Module")).toBeInTheDocument();
   });
 
   it("renders the description", () => {

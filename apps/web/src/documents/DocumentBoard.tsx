@@ -8,7 +8,6 @@ import {
   FileInput,
   FormFooter,
   Notice,
-  PageHeader,
   RowActions,
   SegmentedControl,
   Select,
@@ -109,12 +108,6 @@ export function DocumentBoard({
 
   return (
     <div className="grid gap-4">
-      {embedded ? null : (
-        <PageHeader
-          title="Documentos"
-          description="Comprobantes del workspace. Un vendedor ve solo los que subió."
-        />
-      )}
       {ready === undefined ? <Notice>Iniciá sesión para cargar un comprobante.</Notice> : null}
       {embedded && canUpload ? (
         <div className="flex justify-end">

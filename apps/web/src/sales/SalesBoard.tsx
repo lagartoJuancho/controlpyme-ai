@@ -30,7 +30,7 @@ import {
   IconButton,
   MoneyInput,
   Notice,
-  PageHeader,
+  PageActions,
   RowActions,
   SegmentedControl,
   Select,
@@ -238,17 +238,13 @@ export function SalesBoard({
     };
     return (
       <div>
-        <PageHeader
-          title="Ventas"
-          description="Ventas confirmadas y lo que todavía falta cobrar."
-          actions={
-            canConfirm || canPropose ? (
-              <Button icon={Plus} onClick={() => setDrawer("venta")}>
-                Nueva venta
-              </Button>
-            ) : undefined
-          }
-        />
+        {canConfirm || canPropose ? (
+          <PageActions>
+            <Button icon={Plus} onClick={() => setDrawer("venta")}>
+              Nueva venta
+            </Button>
+          </PageActions>
+        ) : null}
         <Tabs
           label="Ventas"
           value={tab}
@@ -425,7 +421,6 @@ export function SalesBoard({
 
   return (
     <div className="grid gap-4">
-      <PageHeader title="Ventas" description="Ventas confirmadas y lo que todavía falta cobrar." />
       {ready !== undefined &&
       (ready.role === "ADMIN" || ready.role === "SELLER") &&
       customers?.status === "ok" &&

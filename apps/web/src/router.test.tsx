@@ -17,9 +17,9 @@ describe("Router", () => {
     render(<RouterProvider router={router} />);
 
     await waitFor(() => {
-      expect(screen.getByRole("heading", { name: /Buenos días/i })).toBeInTheDocument();
+      expect(screen.getByRole("heading", { name: /^Inicio$/i })).toBeInTheDocument();
     });
-    expect(screen.getByText(/Situación de la empresa/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Situación de la empresa/i })).toBeInTheDocument();
   });
 
   it("renders the Revisión page", async () => {
@@ -47,7 +47,7 @@ describe("Router", () => {
       expect(screen.getByRole("heading", { name: /^Ventas$/i })).toBeInTheDocument();
     });
     expect(
-      screen.getByText(/Ventas confirmadas y lo que todavía falta cobrar/i),
+      screen.getByRole("button", { name: /Ventas confirmadas y lo que todavía falta cobrar/i }),
     ).toBeInTheDocument();
   });
 
@@ -61,7 +61,7 @@ describe("Router", () => {
       expect(screen.getByRole("heading", { name: /^Gastos$/i })).toBeInTheDocument();
     });
     expect(
-      screen.getByText(/Gastos confirmados y lo que todavía falta pagar/i),
+      screen.getByRole("button", { name: /Gastos confirmados y lo que todavía falta pagar/i }),
     ).toBeInTheDocument();
   });
 
@@ -73,11 +73,11 @@ describe("Router", () => {
 
     await waitFor(() => {
       expect(screen.getByRole("heading", { name: /^Tesorería$/i })).toBeInTheDocument();
+      expect(screen.getByRole("tab", { name: /Cuentas y saldos/i })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
     });
-    expect(screen.getByRole("tab", { name: /Cuentas y saldos/i })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
   });
 
   it("renders the Forecast page", async () => {
@@ -88,8 +88,8 @@ describe("Router", () => {
 
     await waitFor(() => {
       expect(screen.getByRole("heading", { name: /^Forecast$/i })).toBeInTheDocument();
+      expect(screen.getByText(/Proyección de caja/i)).toBeInTheDocument();
     });
-    expect(screen.getByText(/Proyección de caja/i)).toBeInTheDocument();
   });
 
   it("renders the Comisiones page", async () => {
@@ -101,7 +101,7 @@ describe("Router", () => {
     await waitFor(() => {
       expect(screen.getByRole("heading", { name: /^Comisiones$/i })).toBeInTheDocument();
     });
-    expect(screen.getByText(/Comisiones de vendedores/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Comisiones de vendedores/i })).toBeInTheDocument();
   });
 
   it("renders the Impuestos page", async () => {
@@ -112,8 +112,8 @@ describe("Router", () => {
 
     await waitFor(() => {
       expect(screen.getByRole("heading", { name: /^Impuestos$/i })).toBeInTheDocument();
+      expect(screen.getByText(/Gestión fiscal/i)).toBeInTheDocument();
     });
-    expect(screen.getByText(/Gestión fiscal/i)).toBeInTheDocument();
   });
 
   it("renders the Socios page", async () => {
@@ -125,7 +125,7 @@ describe("Router", () => {
     await waitFor(() => {
       expect(screen.getByRole("heading", { name: /^Socios$/i })).toBeInTheDocument();
     });
-    expect(screen.getAllByText(/Retiros de socios/i).length).toBeGreaterThan(0);
+    expect(screen.getByRole("button", { name: /Retiros de socios/i })).toBeInTheDocument();
   });
 
   it("renders the Documentos page", async () => {
@@ -148,8 +148,8 @@ describe("Router", () => {
 
     await waitFor(() => {
       expect(screen.getByRole("heading", { name: /^Auditoría$/i })).toBeInTheDocument();
+      expect(screen.getByText(/Auditoría global de eventos materiales/i)).toBeInTheDocument();
     });
-    expect(screen.getByText(/Auditoría global de eventos materiales/i)).toBeInTheDocument();
   });
 
   it("renders the Configuración page", async () => {
@@ -159,13 +159,17 @@ describe("Router", () => {
     render(<RouterProvider router={router} />);
 
     await waitFor(() => {
-      expect(screen.getByRole("heading", { name: /^Configuración$/i })).toBeInTheDocument();
+      expect(
+        screen.getByRole("heading", { level: 1, name: "Cuentas y cajas" }),
+      ).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: "Alta y listado de cuentas." }),
+      ).toBeInTheDocument();
     });
     expect(
-      screen.getByText(/El armado de la empresa, separado de la operación del día/i),
-    ).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "Cuentas" })).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByRole("tab", { name: "Telegram" })).toHaveAttribute("aria-selected", "false");
+      screen.queryByText(/El armado de la empresa, separado de la operación del día/i),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
     expect(screen.queryByRole("navigation", { name: "Configuración" })).not.toBeInTheDocument();
   });
 
@@ -178,13 +182,10 @@ describe("Router", () => {
     render(<RouterProvider router={router} />);
 
     await waitFor(() => {
-      expect(screen.getByRole("tab", { name: "Auditoría" })).toHaveAttribute(
-        "aria-selected",
-        "true",
-      );
+      expect(screen.getByRole("heading", { level: 1, name: "Auditoría" })).toBeInTheDocument();
+      expect(screen.getByText(/Auditoría global de eventos materiales/i)).toBeInTheDocument();
     });
-    expect(screen.getByText(/Auditoría global de eventos materiales/i)).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "Cuentas" })).toHaveAttribute("aria-selected", "false");
+    expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
   });
 
   it("includes the Shell with navigation for all routes", async () => {

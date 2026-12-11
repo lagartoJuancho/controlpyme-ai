@@ -13,7 +13,7 @@ import {
   FormSection,
   MoneyInput,
   Notice,
-  PageHeader,
+  PageActions,
   SegmentedControl,
   Select,
   Table,
@@ -180,22 +180,16 @@ export function ExpenseBoard({
   if (layout === "drawers") {
     return (
       <div>
-        <PageHeader
-          title="Gastos"
-          description="Gastos confirmados y lo que todavía falta pagar."
-          actions={
-            canWrite ? (
-              <>
-                <Button variant="secondary" icon={Wallet} onClick={() => setDrawer("pago")}>
-                  Registrar pago
-                </Button>
-                <Button icon={Plus} onClick={() => setDrawer("gasto")}>
-                  Nuevo gasto
-                </Button>
-              </>
-            ) : undefined
-          }
-        />
+        {canWrite ? (
+          <PageActions>
+            <Button variant="secondary" icon={Wallet} onClick={() => setDrawer("pago")}>
+              Registrar pago
+            </Button>
+            <Button icon={Plus} onClick={() => setDrawer("gasto")}>
+              Nuevo gasto
+            </Button>
+          </PageActions>
+        ) : null}
         <Tabs
           label="Gastos"
           value={tab}
@@ -234,7 +228,6 @@ export function ExpenseBoard({
 
   return (
     <div className="grid gap-4">
-      <PageHeader title="Gastos" description="Gastos confirmados y lo que todavía falta pagar." />
       {expenseForm(reload)}
       {payForm(reload)}
       <ExpenseTable expenses={expenses} suppliers={supplierRows} />

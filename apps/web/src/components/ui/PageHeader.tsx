@@ -1,6 +1,10 @@
 import type { ReactNode } from "react";
+import { InfoTooltip } from "./InfoTooltip.js";
 
-/** Top of every screen: optional eyebrow, the screen title, one line of context, actions. */
+/**
+ * Legacy screen title. The top bar already renders the h1, so live screens use `PageActions`
+ * and keep help on `InfoTooltip` instead of a second header.
+ */
 export function PageHeader({
   eyebrow,
   title,
@@ -30,7 +34,12 @@ export function PageHeader({
   );
 }
 
-/** Title of a block inside a screen, with optional description and actions. */
+/** Right-aligned page actions, without a second screen title. */
+export function PageActions({ children }: { children: ReactNode }) {
+  return <div className="mb-4 flex flex-wrap items-center justify-end gap-2">{children}</div>;
+}
+
+/** Title of a block inside a screen. A string description becomes an info tooltip beside the title. */
 export function SectionHeader({
   title,
   description,
@@ -40,13 +49,17 @@ export function SectionHeader({
   description?: ReactNode;
   actions?: ReactNode;
 }) {
+  const hint = typeof description === "string" && description.trim() !== "";
   return (
-    <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
+    <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
       <div className="min-w-0">
-        <h2 className="text-title-sm font-semibold text-ink">{title}</h2>
-        {description === undefined ? null : (
+        <div className="flex items-center gap-1">
+          <h2 className="text-title-sm font-semibold text-ink">{title}</h2>
+          {hint ? <InfoTooltip text={description} /> : null}
+        </div>
+        {description !== undefined && !hint ? (
           <p className="mt-0.5 text-body-sm text-ink-3">{description}</p>
-        )}
+        ) : null}
       </div>
       {actions === undefined ? null : (
         <div className="flex flex-wrap items-center gap-2">{actions}</div>

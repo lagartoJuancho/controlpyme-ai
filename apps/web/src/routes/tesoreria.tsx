@@ -2,7 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { CashPosition } from "../catalog/CashPosition.js";
 import { useRole } from "../components/role.js";
-import { PageHeader, Tabs } from "../components/ui/index.js";
+import { Tabs } from "../components/ui/index.js";
 import { ChecksPanel } from "../checks/ChecksPanel.js";
 import { useSearchParam } from "../navigation/search.js";
 import { TreasuryPanel } from "../treasury/TreasuryPanel.js";
@@ -22,10 +22,6 @@ function TesoreriaPage() {
   const admin = useRole() === "ADMIN";
   return (
     <div>
-      <PageHeader
-        title="Tesorería"
-        description="Saldos, movimientos y cheques. El alta de cuentas está en Configuración."
-      />
       <Tabs
         label="Tesorería"
         value={tab}

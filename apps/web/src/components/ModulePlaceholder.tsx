@@ -10,7 +10,7 @@ export function ModulePlaceholder({ moduleName, description }: ModulePlaceholder
     <div className="flex justify-center py-6">
       <div className="w-full max-w-2xl rounded-2xl border border-line bg-surface p-8 shadow-xs sm:p-10">
         <p className="mb-1.5 text-micro text-ink-3 uppercase">Próximamente</p>
-        <h1 className="text-display font-semibold text-ink">{moduleName}</h1>
+        <p className="text-title font-semibold text-ink">{moduleName}</p>
         <p className="mt-3 text-body text-ink-3">{description}</p>
         <div className="mt-8 flex items-start gap-3 rounded-xl border border-pending-line bg-pending-soft p-5">
           <Construction size={18} aria-hidden="true" className="mt-0.5 shrink-0 text-pending" />
