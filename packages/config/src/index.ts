@@ -17,6 +17,7 @@ export {
   loadRuntimeConfig,
   omitDirectSecretValues,
   parseRuntimeConfig,
+  readAiExtractionApiKey,
   type SecretFileReader,
 } from "./parse.js";
 export {
@@ -30,6 +31,7 @@ export {
   errorTrackingModes,
   logLevels,
   telemetryModes,
+  type AiExtractionRuntimeConfig,
   type AppEnvironment,
   type EnvSource,
   type ErrorTrackingMode,

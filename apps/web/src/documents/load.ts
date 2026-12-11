@@ -103,6 +103,14 @@ export function discardReview(
   return sendJson(`/documents/reviews/${reviewItemId}/discard`, csrfToken, idempotencyKey, {});
 }
 
+export function reprocessDocument(
+  csrfToken: string,
+  documentId: string,
+  idempotencyKey: string,
+): Promise<DocumentOutcome> {
+  return sendJson(`/documents/${documentId}/reprocess`, csrfToken, idempotencyKey, {});
+}
+
 export function createMovement(
   csrfToken: string,
   reviewItemId: string,

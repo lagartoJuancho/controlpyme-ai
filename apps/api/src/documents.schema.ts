@@ -62,6 +62,61 @@ export const listedDocumentSchema = z.object({
 
 export const listedDocumentsSchema = z.array(listedDocumentSchema);
 
+const nullableText = z.string().max(200).nullable();
+const nullableMinor = z.string().regex(/^\d+$/).nullable();
+
+const extractedFieldsSchema = z
+  .object({
+    voucherType: nullableText,
+    pointOfSale: nullableText,
+    voucherNumber: nullableText,
+    issueDate: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .nullable(),
+    issuerName: nullableText,
+    issuerCuit: nullableText,
+    recipientName: nullableText,
+    recipientCuit: nullableText,
+    currency: z.literal("ARS").nullable(),
+    netAmountMinor: nullableMinor,
+    vatAmountMinor: nullableMinor,
+    totalAmountMinor: nullableMinor,
+    cae: nullableText,
+    caeDueDate: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .nullable(),
+    concept: nullableText,
+    direction: z.enum(["issued", "received"]).nullable(),
+  })
+  .strict();
+
+const extractionConflictSchema = z.union([
+  z.object({ code: z.literal("ambiguous_party") }).strict(),
+  z
+    .object({
+      code: z.literal("net_vat_total_mismatch"),
+      netAmountMinor: z.string().regex(/^\d+$/),
+      vatAmountMinor: z.string().regex(/^\d+$/),
+      totalAmountMinor: z.string().regex(/^\d+$/),
+    })
+    .strict(),
+]);
+
+const extractionSchema = z
+  .object({
+    extractorKind: z.enum(["afip_pdf_local", "openai_compatible"]),
+    modelName: z.string().nullable(),
+    documentKind: z.enum(["invoice", "transfer", "receipt", "unknown"]),
+    status: z.enum(["succeeded", "skipped", "failed"]),
+    errorCode: z.string().nullable(),
+    suggestedPartyId: z.uuid().nullable(),
+    fields: extractedFieldsSchema,
+    conflicts: z.array(extractionConflictSchema),
+  })
+  .strict();
+
 export const pendingReviewSchema = z.object({
   reviewItemId: z.uuid(),
   documentId: z.uuid(),
@@ -71,9 +126,21 @@ export const pendingReviewSchema = z.object({
   sha256: z.string().regex(/^[a-f0-9]{64}$/),
   byteSize: z.string().regex(/^[1-9]\d*$/),
   duplicateOfDocumentId: z.uuid().nullable(),
+  processingStatus: z.enum(["received", "processing", "processed", "failed"]),
+  extraction: extractionSchema.nullable(),
 });
 
 export const pendingReviewsSchema = z.array(pendingReviewSchema);
+
+export const reprocessResponseSchema = z.object({
+  replayed: z.boolean(),
+  commandId: z.uuid(),
+  document: z.object({
+    documentId: z.uuid(),
+    processingStatus: z.literal("received"),
+    financialMovementCreated: z.literal(false),
+  }),
+});
 
 export const linkReviewBodySchema = z
   .object({

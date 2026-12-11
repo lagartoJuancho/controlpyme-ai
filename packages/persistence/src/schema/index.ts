@@ -39,6 +39,7 @@ export {
   documentCollectionLink,
   documentExpenseLink,
   documentCommissionPaymentLink,
+  documentExtraction,
   documentPaymentLink,
   documentReviewItem,
   documentSaleLink,

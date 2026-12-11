@@ -69,6 +69,10 @@ export type ApiAppOptions = {
   preTenant?: PreTenantHandle;
   workosClient?: IWorkOSClient;
   catalog?: CatalogRead;
+  /** Present only when the process should poll received documents. */
+  extractionWorker?: { apiKey?: string };
+  /** Raw key from the original env or a mounted file. Never logged. */
+  extractionApiKey?: string;
 };
 
 async function resolveSecretValue(

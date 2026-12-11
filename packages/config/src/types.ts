@@ -31,6 +31,13 @@ export type HttpRuntimeConfig = {
   readonly port: number;
 };
 
+export type AiExtractionRuntimeConfig = {
+  readonly enabled: boolean;
+  readonly baseUrl: string;
+  readonly model: string;
+  readonly timeoutMs: number;
+};
+
 export type RuntimeConfig = {
   readonly environment: AppEnvironment;
   readonly serviceName: string;
@@ -50,6 +57,7 @@ export type RuntimeConfig = {
    * CPY_LOCAL_DEV_AUTH=true. Any other environment rejects that flag.
    */
   readonly localDevAuth: boolean;
+  readonly aiExtraction: AiExtractionRuntimeConfig;
   readonly financial: import("./financial-config.js").FinancialRuntimeConfig;
 };
 

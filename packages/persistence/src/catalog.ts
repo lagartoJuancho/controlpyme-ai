@@ -104,6 +104,16 @@ import {
   type ReceivedDocument,
   type StoredDocumentFile,
 } from "./document-intake.js";
+import {
+  claimDocumentExtraction,
+  reprocessDocument as reprocessDocumentCommand,
+  saveDocumentExtraction,
+  type ClaimedDocument,
+  type DocumentReprocess,
+  type ExtractionDraft,
+  type RequeuedExtraction,
+  type SavedExtraction,
+} from "./document-extraction-store.js";
 import { LocalDiskBlobStore, type BlobStore } from "./storage.js";
 import {
   listAccountTransfers as listAccountTransfersQuery,
@@ -268,6 +278,13 @@ export type CatalogRead = {
     input: Omit<DocumentReception, "storage">,
   ): Promise<CommandSuccess<ReceivedDocument>>;
   listPendingDocumentReviews(workspaceId: string): Promise<PendingDocumentReview[]>;
+  claimDocumentExtraction(): Promise<ClaimedDocument | null>;
+  saveDocumentExtraction(input: {
+    workspaceId: string;
+    documentId: string;
+    draft: ExtractionDraft;
+  }): Promise<SavedExtraction>;
+  reprocessDocument(input: DocumentReprocess): Promise<CommandSuccess<RequeuedExtraction>>;
   linkDocumentReview(input: DocumentLinking): Promise<CommandSuccess<LinkedDocumentReview>>;
   discardDocumentReview(input: DocumentDiscard): Promise<CommandSuccess<DiscardedDocumentReview>>;
   close(): Promise<void>;
@@ -482,6 +499,9 @@ export function openCatalogRead(connectionString: string, storage?: BlobStore): 
       readDocumentFileQuery(pool, blobs, workspaceId, documentId, actorUserId),
     receiveDocument: (input) => receiveDocumentCommand(pool, { ...input, storage: blobs }),
     listPendingDocumentReviews: (workspaceId) => listPendingDocumentReviewsQuery(pool, workspaceId),
+    claimDocumentExtraction: () => claimDocumentExtraction(pool),
+    saveDocumentExtraction: (input) => saveDocumentExtraction(pool, input),
+    reprocessDocument: (input) => reprocessDocumentCommand(pool, input),
     linkDocumentReview: (input) => linkDocumentReviewCommand(pool, input),
     discardDocumentReview: (input) => discardDocumentReviewCommand(pool, input),
     close: () => pool.end(),

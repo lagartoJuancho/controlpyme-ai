@@ -352,6 +352,7 @@ describe.runIf(runIntegration)("operational dashboard (PostgreSQL 18)", () => {
         "documents.document_expense_link",
         "documents.document_collection_link",
         "documents.document_payment_link",
+        "documents.document_extraction",
         "documents.document",
         "documents.stored_blob",
         "reconciliation.payment_expense_allocation",

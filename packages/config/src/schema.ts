@@ -23,4 +23,9 @@ export const envInputSchema = z.object({
   WORKOS_REDIRECT_URI: z.string().optional(),
   WORKOS_API_KEY_SECRET_REF: z.string().optional(),
   CPY_LOCAL_DEV_AUTH: z.enum(["true", "false"]).optional(),
+  CPY_AI_EXTRACTION_ENABLED: z.enum(["true", "false"]).optional(),
+  CPY_AI_BASE_URL: z.string().optional(),
+  CPY_AI_MODEL: z.string().optional(),
+  CPY_AI_TIMEOUT_MS: z.string().optional(),
+  CPY_EXTRACTION_WORKER_ENABLED: z.enum(["true", "false"]).optional(),
 });

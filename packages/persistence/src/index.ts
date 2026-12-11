@@ -215,10 +215,38 @@ export {
   type DocumentSubjectType,
   type LinkedDocumentReview,
   type ListedDocument,
+  type DocumentExtractionView,
+  type DocumentProcessingStatus,
   type PendingDocumentReview,
   type ReceivedDocument,
   type StoredDocumentFile,
 } from "./document-intake.js";
+export {
+  arithmeticConflicts,
+  emptyExtractedFields,
+  extractPdfText,
+  EXTRACTION_SCHEMA_VERSION,
+  formatCuit,
+  LOCAL_PIPELINE_VERSION,
+  normalizeCuit,
+  parseAfipInvoiceText,
+  suggestParty,
+  type ExtractedDocumentFields,
+  type ExtractionConflict,
+  type ExtractionDocumentKind,
+  type ExtractorKind,
+  type PartyTaxId,
+} from "./document-extraction.js";
+export {
+  claimDocumentExtraction,
+  reprocessDocument,
+  saveDocumentExtraction,
+  type ClaimedDocument,
+  type DocumentReprocess,
+  type ExtractionDraft,
+  type RequeuedExtraction,
+  type SavedExtraction,
+} from "./document-extraction-store.js";
 export { LocalDiskBlobStore, storageKey, type BlobStore } from "./storage.js";
 export {
   listAccountTransfers,
