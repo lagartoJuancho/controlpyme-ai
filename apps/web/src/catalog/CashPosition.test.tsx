@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { CashPosition } from "./CashPosition.js";
 import type { CashView } from "./types.js";
 
@@ -54,6 +54,48 @@ describe("CashPosition", () => {
     expect(screen.getAllByText("No").length).toBeGreaterThan(0);
   });
 
+  it("shows portfolio checks beside the accounts and keeps them out of consolidated cash", async () => {
+    render(
+      <CashPosition
+        showMovements={false}
+        load={async () => view}
+        loadChecks={async () => ({
+          status: "ok",
+          data: [
+            {
+              checkId: "cheque",
+              collectionId: "cobro",
+              customerName: "Ana",
+              sellerName: "Luis",
+              saleLabel: "Mesada",
+              checkNumber: "100",
+              issuerBank: "Nación",
+              dueDate: "2026-12-20",
+              amountMinor: "40000",
+              withholdingAmountMinor: "0",
+              withholdingKind: null,
+              receivableAppliedAmountMinor: "40000",
+              status: "in_portfolio",
+              clearedFinancialAccountId: null,
+            },
+          ],
+        })}
+      />,
+    );
+    const cash = await screen.findByRole("region", { name: "Caja consolidada" });
+    expect(within(cash).getByText("$ 1.000,00")).toBeInTheDocument();
+    expect(within(cash).getByText("No incluye cheques en cartera.")).toBeInTheDocument();
+    expect(within(cash).queryByText("$ 400,00")).not.toBeInTheDocument();
+    const checks = screen.getByRole("region", { name: "Cheques por cobrar" });
+    expect(within(checks).getByText("$ 400,00")).toBeInTheDocument();
+    expect(within(checks).getByText("En cartera · no suma a Caja total")).toBeInTheDocument();
+    expect(within(checks).getByRole("link", { name: "Ver cheques" })).toHaveAttribute(
+      "href",
+      "/tesoreria?tab=cheques",
+    );
+    expect(screen.queryByText("$ 1.400,00")).not.toBeInTheDocument();
+  });
+
   it("shows an empty account list without inventing a balance", async () => {
     const empty: CashView = {
       accounts: { status: "ok", data: [] },
@@ -85,6 +127,6 @@ describe("CashPosition", () => {
       cash: { status: "unauthorized" },
     };
     render(<CashPosition load={async () => denied} />);
-    expect(await screen.findAllByText("Tenés que iniciar sesión.")).toHaveLength(5);
+    expect(await screen.findAllByText("Tenés que iniciar sesión.")).toHaveLength(7);
   });
 });

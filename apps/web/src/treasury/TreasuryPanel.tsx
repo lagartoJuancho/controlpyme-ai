@@ -15,6 +15,9 @@ import {
 } from "../components/ui/index.js";
 import { useToast } from "../components/ui/toast.js";
 import type { CatalogAccount, CatalogParty, LoadResult } from "../catalog/types.js";
+import { ChecksReceivableLoader } from "../checks/ChecksReceivableBox.js";
+import { loadChecks } from "../checks/load.js";
+import type { ReceivedCheckRow } from "../checks/types.js";
 import { usdMinorFromArsAtRate } from "../money/blue-dollar.js";
 import { formatUsdMinor } from "../money/format-ars.js";
 import { parseBlueRate } from "../money/parse-blue-rate.js";
@@ -55,6 +58,7 @@ interface TreasuryPanelProps {
   focus?: "all" | "opening" | "withdrawal" | "transfer" | "movements";
   layout?: "inline" | "drawers";
   initialDrawer?: string | null;
+  loadChecks?: () => Promise<LoadResult<ReceivedCheckRow[]>>;
 }
 
 export function TreasuryPanel({
@@ -70,6 +74,7 @@ export function TreasuryPanel({
   focus = "all",
   layout = "inline",
   initialDrawer = null,
+  loadChecks: readChecks = () => loadChecks("in_portfolio"),
 }: TreasuryPanelProps) {
   const [openings, setOpenings] = useState<LoadResult<OpeningRow[]> | undefined>();
   const [withdrawals, setWithdrawals] = useState<LoadResult<WithdrawalRow[]> | undefined>();
@@ -170,6 +175,7 @@ export function TreasuryPanel({
 
   return (
     <section className="grid gap-5" aria-label="Movimientos de caja">
+      <ChecksReceivableLoader load={readChecks} />
       {layout === "drawers" && canWrite && focus !== "movements" ? (
         <div className="flex flex-wrap justify-end gap-2">
           {shows("opening") ? (

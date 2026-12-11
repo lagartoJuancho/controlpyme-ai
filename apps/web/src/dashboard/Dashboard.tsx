@@ -23,6 +23,7 @@ import {
   SectionCard,
   SegmentedControl,
 } from "../components/ui/index.js";
+import { ChecksReceivableBox } from "../checks/ChecksReceivableBox.js";
 import { formatArsMinor, formatUsdMinor } from "../money/format-ars.js";
 import { loadDashboard, type OperationalDashboard } from "./load.js";
 import { argentinaToday, formatDay, monthStart } from "./range.js";
@@ -241,7 +242,7 @@ function WorkspaceFigures({ dashboard }: { dashboard: OperationalDashboard }) {
             label="Caja por cuenta"
             className="lg:col-span-5"
             title="Caja por cuenta"
-            description={`Saldo al ${formatDay(dashboard.to)}. El total suma solo las cuentas incluidas en la caja.`}
+            description={`Saldo al ${formatDay(dashboard.to)}. El total suma solo banco y efectivo. Los cheques en cartera no entran.`}
             bodyClassName="px-0 pb-0"
             footer={
               <div className="flex items-center justify-between gap-3">
@@ -289,6 +290,9 @@ function WorkspaceFigures({ dashboard }: { dashboard: OperationalDashboard }) {
                   ))}
                 </tbody>
               </table>
+            </div>
+            <div className="border-t border-line-soft px-5 py-4">
+              <ChecksReceivableBox amountMinor={dashboard.checksInPortfolioAmountMinor} />
             </div>
           </SectionCard>
         ) : null}
@@ -415,6 +419,7 @@ function SellerFigures({ dashboard }: { dashboard: OperationalDashboard }) {
             </a>
           }
         />
+        <ChecksReceivableBox amountMinor={dashboard.checksInPortfolioAmountMinor} />
       </div>
     </div>
   );

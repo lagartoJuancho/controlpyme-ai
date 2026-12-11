@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { Dashboard } from "./Dashboard.js";
 import type { OperationalDashboard } from "./load.js";
 
@@ -37,11 +37,25 @@ describe("Dashboard", () => {
     );
     expect(screen.getByText("Banco")).toBeInTheDocument();
     expect(screen.getByText("No")).toBeInTheDocument();
+    const checks = screen.getByRole("region", { name: "Cheques por cobrar" });
+    expect(within(checks).getByText("$ 250,00")).toBeInTheDocument();
+    expect(within(checks).getByText("En cartera · no suma a Caja total")).toBeInTheDocument();
+    expect(within(checks).getByRole("link", { name: "Ver cheques" })).toHaveAttribute(
+      "href",
+      "/tesoreria?tab=cheques",
+    );
+    const cash = screen.getByRole("region", { name: "Caja total" });
+    expect(within(cash).getByText("$ 1.500,00")).toBeInTheDocument();
+    expect(within(cash).queryByText("$ 250,00")).not.toBeInTheDocument();
+    expect(screen.queryByText("$ 1.750,00")).not.toBeInTheDocument();
     expect(ranges).toEqual(["2026-12-01:2026-12-09"]);
 
     expect(screen.getByRole("radio", { name: "Este mes" })).toHaveAttribute("aria-checked", "true");
     fireEvent.click(screen.getByRole("radio", { name: "Hoy" }));
     expect(await screen.findByText(/del 09\/12\/2026 al 09\/12\/2026/)).toBeInTheDocument();
+    expect(
+      within(screen.getByRole("region", { name: "Cheques por cobrar" })).getByText("$ 0,00"),
+    ).toBeInTheDocument();
     expect(ranges).toEqual(["2026-12-01:2026-12-09", "2026-12-09:2026-12-09"]);
     expect(screen.getByRole("radio", { name: "Hoy" })).toHaveAttribute("aria-checked", "true");
 
@@ -75,7 +89,15 @@ describe("Dashboard", () => {
     );
     expect(screen.queryByText("Gastos")).not.toBeInTheDocument();
     expect(screen.queryByText("IVA estimado")).not.toBeInTheDocument();
+    expect(screen.queryByText("Caja total")).not.toBeInTheDocument();
+    expect(screen.queryByText("Caja por cuenta")).not.toBeInTheDocument();
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
+    const checks = screen.getByRole("region", { name: "Cheques por cobrar" });
+    expect(within(checks).getByText("$ 80,00")).toBeInTheDocument();
+    expect(within(checks).getByRole("link", { name: "Ver cheques" })).toHaveAttribute(
+      "href",
+      "/tesoreria?tab=cheques",
+    );
   });
 });
 
