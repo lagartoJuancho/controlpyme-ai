@@ -15,6 +15,12 @@
 #   justification: Legacy table removed after data migration to new schema
 #   approved_at: 2026-09-14
 
+- migration: 0024_messaging_telegram
+  operation: DROP CONSTRAINT
+  reviewer: implementation
+  justification: Replaces document_channel_web in the same migration so a receipt can arrive from web or telegram. Existing rows stay web, which the new check still allows.
+  approved_at: 2026-12-11
+
 - migration: 0023_document_extraction
   operation: DROP CONSTRAINT
   reviewer: implementation

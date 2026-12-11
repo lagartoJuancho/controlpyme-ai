@@ -10,6 +10,7 @@ import {
   createMountedSecretResolver,
   createSecretReference,
   readAiExtractionApiKey,
+  readTelegramBotToken,
   isSecretReference,
   loadRuntimeConfig,
   parseRuntimeConfig,
@@ -57,6 +58,11 @@ describe("runtime config", () => {
       model: "gpt-6-luna",
       timeoutMs: 30000,
     });
+    expect(config.telegram).toEqual({
+      enabled: true,
+      botUsername: null,
+      publicWebUrl: "http://127.0.0.1:5174",
+    });
     expect(config).not.toHaveProperty("apiKey");
   });
 
@@ -79,6 +85,21 @@ describe("runtime config", () => {
         throw new Error("ENOENT /missing");
       }),
     ).toThrow(/cannot be read/);
+    expect(() =>
+      parseRuntimeConfig({ ...validLocal, CPY_TELEGRAM_BOT_TOKEN: "do-not-parse" }),
+    ).toThrow(/CPY_TELEGRAM_BOT_TOKEN/);
+    expect(
+      readTelegramBotToken({ CPY_TELEGRAM_BOT_TOKEN_FILE: "/run/secrets/ai" }, (path) => {
+        const value = files.get(path);
+        if (value === undefined) {
+          throw new Error("missing");
+        }
+        return value;
+      }),
+    ).toBe("mounted-key");
+    expect(parseRuntimeConfig({ ...validLocal, APP_ENV: "production" }).telegram.publicWebUrl).toBe(
+      "https://controlpyme.wooshco.com",
+    );
   });
 
   it.each(appEnvironments)("accepts environment %s", (environment) => {

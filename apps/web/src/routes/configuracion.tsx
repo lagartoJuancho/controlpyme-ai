@@ -1,5 +1,15 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { Landmark, Percent, Scale, ScrollText, Store, Truck, UserCog, Users } from "lucide-react";
+import {
+  Landmark,
+  Percent,
+  Scale,
+  ScrollText,
+  Send,
+  Store,
+  Truck,
+  UserCog,
+  Users,
+} from "lucide-react";
 import { useState } from "react";
 import { CashPosition } from "../catalog/CashPosition.js";
 import { PartnerList } from "../catalog/PartnerList.js";
@@ -10,6 +20,7 @@ import { useSearchParam } from "../navigation/search.js";
 import { TreasuryPanel } from "../treasury/TreasuryPanel.js";
 import { ModulePlaceholder } from "../components/ModulePlaceholder.js";
 import { UsersPanel } from "../access/UsersPanel.js";
+import { TelegramPanel } from "../messaging/TelegramPanel.js";
 
 const SECTIONS = [
   { id: "cuentas", label: "Cuentas y cajas", icon: Landmark },
@@ -20,6 +31,7 @@ const SECTIONS = [
   { id: "socios", label: "Socios", icon: Users },
   { id: "auditoria", label: "Auditoría", icon: ScrollText },
   { id: "usuarios", label: "Usuarios", icon: UserCog },
+  { id: "telegram", label: "Telegram", icon: Send },
 ] as const;
 
 type SectionId = (typeof SECTIONS)[number]["id"];
@@ -27,7 +39,7 @@ type SectionId = (typeof SECTIONS)[number]["id"];
 const GROUPS: readonly { title: string; ids: readonly SectionId[] }[] = [
   { title: "Dinero", ids: ["cuentas", "saldos"] },
   { title: "Catálogos", ids: ["clientes", "proveedores", "vendedores", "socios"] },
-  { title: "Equipo y control", ids: ["usuarios", "auditoria"] },
+  { title: "Equipo y control", ids: ["usuarios", "telegram", "auditoria"] },
 ];
 
 export const Route = createFileRoute("/configuracion")({
@@ -110,6 +122,7 @@ function ConfiguracionPage() {
           ) : null}
           {section === "socios" ? <PartnerList /> : null}
           {section === "usuarios" ? <UsersPanel /> : null}
+          {section === "telegram" ? <TelegramPanel /> : null}
           {section === "auditoria" ? (
             <ModulePlaceholder
               moduleName="Auditoría"

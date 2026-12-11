@@ -28,4 +28,7 @@ export const envInputSchema = z.object({
   CPY_AI_MODEL: z.string().optional(),
   CPY_AI_TIMEOUT_MS: z.string().optional(),
   CPY_EXTRACTION_WORKER_ENABLED: z.enum(["true", "false"]).optional(),
+  CPY_TELEGRAM_BOT_ENABLED: z.enum(["true", "false"]).optional(),
+  CPY_TELEGRAM_BOT_USERNAME: z.string().optional(),
+  CPY_PUBLIC_WEB_URL: z.string().optional(),
 });

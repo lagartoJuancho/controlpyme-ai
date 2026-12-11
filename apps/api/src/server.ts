@@ -16,6 +16,7 @@ import {
   type ApiAppOptions,
 } from "./app.module.js";
 import { startExtractionWorker } from "./extraction/worker.js";
+import { startTelegramPoller } from "./messaging/poller.js";
 
 export type ApiRuntime = {
   readonly app: NestFastifyApplication;
@@ -53,6 +54,14 @@ export async function createApiApp(
               : { apiKey: options.extractionWorker.apiKey }),
           },
         });
+  const telegram =
+    options?.telegramBot?.poll === true
+      ? startTelegramPoller({
+          token: options.telegramBot.token,
+          catalog,
+          publicWebUrl: config.telegram.publicWebUrl,
+        })
+      : undefined;
   try {
     const app = await NestFactory.create<NestFastifyApplication>(
       AppModule.register(config, observability, {
@@ -80,6 +89,7 @@ export async function createApiApp(
       .getInstance()
       .addHook("onClose", async () => {
         extraction?.stop();
+        telegram?.stop();
         await preTenant.close();
         if (ownsCatalog) {
           await catalog.close();
@@ -88,6 +98,7 @@ export async function createApiApp(
     return app;
   } catch (error) {
     extraction?.stop();
+    telegram?.stop();
     await preTenant.close();
     if (ownsCatalog) {
       await catalog.close();
@@ -104,6 +115,13 @@ export async function startApi(env: EnvSource, options?: ApiAppOptions): Promise
       : config.postgres === undefined
         ? undefined
         : { apiKey: options?.extractionApiKey };
+  const telegramBot =
+    options?.telegramBot !== undefined || !telegramPollerEnabled(env, config, options)
+      ? options?.telegramBot
+      : {
+          token: options?.telegramBotToken ?? "",
+          poll: true,
+        };
   const observability = startObservability({
     serviceName: config.serviceName,
     environment: config.environment,
@@ -112,6 +130,7 @@ export async function startApi(env: EnvSource, options?: ApiAppOptions): Promise
   const app = await createApiApp(config, observability, {
     ...options,
     ...(extractionWorker === undefined ? {} : { extractionWorker }),
+    ...(telegramBot === undefined || telegramBot.token === "" ? {} : { telegramBot }),
   });
   await app.listen({
     host: config.http.host,
@@ -133,6 +152,23 @@ export async function startApi(env: EnvSource, options?: ApiAppOptions): Promise
       await observability.shutdown();
     },
   };
+}
+
+function telegramPollerEnabled(
+  env: EnvSource,
+  config: RuntimeConfig,
+  options: ApiAppOptions | undefined,
+): boolean {
+  if (!config.telegram.enabled || options?.telegramBotToken === undefined) {
+    return false;
+  }
+  if (config.postgres === undefined) {
+    return false;
+  }
+  if (config.environment === "test" && env.CPY_TELEGRAM_BOT_ENABLED !== "true") {
+    return false;
+  }
+  return true;
 }
 
 function extractionWorkerEnabled(env: EnvSource, config: RuntimeConfig): boolean {

@@ -38,6 +38,12 @@ export type AiExtractionRuntimeConfig = {
   readonly timeoutMs: number;
 };
 
+export type TelegramRuntimeConfig = {
+  readonly enabled: boolean;
+  readonly botUsername: string | null;
+  readonly publicWebUrl: string;
+};
+
 export type RuntimeConfig = {
   readonly environment: AppEnvironment;
   readonly serviceName: string;
@@ -58,6 +64,7 @@ export type RuntimeConfig = {
    */
   readonly localDevAuth: boolean;
   readonly aiExtraction: AiExtractionRuntimeConfig;
+  readonly telegram: TelegramRuntimeConfig;
   readonly financial: import("./financial-config.js").FinancialRuntimeConfig;
 };
 

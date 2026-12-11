@@ -2,15 +2,18 @@ import { sql } from "drizzle-orm";
 import {
   bigint,
   check,
+  foreignKey,
   integer,
   jsonb,
   pgSchema,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
   uuid,
   type AnyPgColumn,
 } from "drizzle-orm/pg-core";
+import { membership, workspace } from "./access-identity.js";
 import { collection } from "./collection.js";
 import { commissionPayment } from "./commission.js";
 import { sale } from "./confirmed-sale.js";
@@ -115,7 +118,7 @@ export const document = documentsSchema
       ),
       check("document_processing_attempts", sql`${table.processingAttempts} >= 0`),
       check("document_link_status", sql`${table.linkStatus} IN ('unlinked', 'linked')`),
-      check("document_channel_web", sql`${table.channel} = 'web'`),
+      check("document_channel", sql`${table.channel} IN ('web', 'telegram')`),
       tenantWorkspacePolicy("document_workspace"),
     ],
   )
@@ -317,6 +320,108 @@ export const documentExtraction = documentsSchema
         )`,
       ),
       tenantWorkspacePolicy("document_extraction_workspace"),
+    ],
+  )
+  .enableRLS();
+
+/**
+ * A Telegram user linked to one workspace member. An active external id is
+ * unique across tenants so a chat cannot authorize two companies. Revoked
+ * rows stay for history. Membership removal cascades the link.
+ */
+export const messagingIdentity = documentsSchema
+  .table(
+    "messaging_identity",
+    {
+      workspaceId: uuid("workspace_id").notNull(),
+      id: uuid("id").notNull(),
+      userId: uuid("user_id").notNull(),
+      channel: text("channel").notNull(),
+      externalUserId: text("external_user_id").notNull(),
+      externalUsername: text("external_username"),
+      linkedAt: timestamp("linked_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+      revokedAt: timestamp("revoked_at", { withTimezone: true, mode: "date" }),
+    },
+    (table) => [
+      tenantOwnedPrimaryKey(table.workspaceId, table.id),
+      foreignKey({
+        name: "messaging_identity_membership_fk",
+        columns: [table.workspaceId, table.userId],
+        foreignColumns: [membership.workspaceId, membership.userId],
+      }).onDelete("cascade"),
+      uniqueIndex("messaging_identity_external_active_uq")
+        .on(table.channel, table.externalUserId)
+        .where(sql`${table.revokedAt} IS NULL`),
+      uniqueIndex("messaging_identity_user_active_uq")
+        .on(table.workspaceId, table.userId, table.channel)
+        .where(sql`${table.revokedAt} IS NULL`),
+      check("messaging_identity_channel", sql`${table.channel} = 'telegram'`),
+      tenantWorkspacePolicy("messaging_identity_workspace"),
+    ],
+  )
+  .enableRLS();
+
+/** One-time link code. Only the SHA-256 hash is stored. */
+export const messagingLinkCode = documentsSchema
+  .table(
+    "messaging_link_code",
+    {
+      workspaceId: uuid("workspace_id").notNull(),
+      id: uuid("id").notNull(),
+      userId: uuid("user_id").notNull(),
+      codeHash: text("code_hash").notNull(),
+      expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }).notNull(),
+      consumedAt: timestamp("consumed_at", { withTimezone: true, mode: "date" }),
+      createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
+        .notNull()
+        .defaultNow(),
+    },
+    (table) => [
+      tenantOwnedPrimaryKey(table.workspaceId, table.id),
+      foreignKey({
+        name: "messaging_link_code_membership_fk",
+        columns: [table.workspaceId, table.userId],
+        foreignColumns: [membership.workspaceId, membership.userId],
+      }).onDelete("cascade"),
+      uniqueIndex("messaging_link_code_hash_uq").on(table.codeHash),
+      check("messaging_link_code_hash_hex", sql`${table.codeHash} ~ '^[a-f0-9]{64}$'`),
+      tenantWorkspacePolicy("messaging_link_code_workspace"),
+    ],
+  )
+  .enableRLS();
+
+/**
+ * Persistent dedup of a messaging update. workspace_id is null when the
+ * sender was not linked. Tenants cannot see those rows.
+ */
+export const messagingInbox = documentsSchema
+  .table(
+    "messaging_inbox",
+    {
+      channel: text("channel").notNull(),
+      externalUpdateId: text("external_update_id").notNull(),
+      workspaceId: uuid("workspace_id"),
+      outcome: text("outcome").notNull(),
+      receivedAt: timestamp("received_at", { withTimezone: true, mode: "date" })
+        .notNull()
+        .defaultNow(),
+    },
+    (table) => [
+      primaryKey({ columns: [table.channel, table.externalUpdateId] }),
+      foreignKey({
+        name: "messaging_inbox_workspace_fk",
+        columns: [table.workspaceId],
+        foreignColumns: [workspace.id],
+      }).onDelete("cascade"),
+      check("messaging_inbox_channel", sql`${table.channel} = 'telegram'`),
+      check(
+        "messaging_inbox_outcome",
+        sql`${table.outcome} IN (
+          'ignored_group', 'linked', 'link_rejected', 'unlinked', 'instruction',
+          'ingested', 'duplicate_file', 'rejected_file'
+        )`,
+      ),
+      tenantWorkspacePolicy("messaging_inbox_workspace"),
     ],
   )
   .enableRLS();

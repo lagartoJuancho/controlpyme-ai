@@ -99,6 +99,21 @@ export function createEmptyCatalog(): CatalogRead {
     reprocessDocument: async () => {
       throw new Error("catalog writes are unavailable");
     },
+    readTelegramLinkStatus: async () => ({
+      linked: false,
+      externalUsername: null,
+      linkedAt: null,
+    }),
+    issueTelegramLinkCode: async () => {
+      throw new Error("catalog writes are unavailable");
+    },
+    revokeTelegramLink: async () => {
+      throw new Error("catalog writes are unavailable");
+    },
+    messagingUpdateOutcome: async () => null,
+    rememberMessagingUpdate: async (input) => input.outcome,
+    consumeTelegramLinkCode: async () => "link_rejected",
+    resolveTelegramSender: async () => null,
     linkDocumentReview: async () => {
       throw new Error("catalog writes are unavailable");
     },

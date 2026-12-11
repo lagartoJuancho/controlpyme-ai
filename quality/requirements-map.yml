@@ -3194,17 +3194,20 @@ requirements:
     epics: [EP-14-014]
     vertical_slices: [VS-06]
     implementation:
-      modules: [persistence, web]
+      modules: [persistence, api, web]
       issue: "EP-14-014"
     verification:
       - type: unit-test
         ref: apps/api/src/extraction/worker.test.ts
+      - type: unit-test
+        ref: apps/api/src/messaging/intake.test.ts
       - type: component
         ref: apps/web/src/documents/ReviewQueue.test.tsx
     status: IMPLEMENTED_UNVERIFIED
     notes: >
       The worker may mark the pending review as an AI proposal. Confirmation
-      of a movement stays a human action. Not COVERED.
+      of a movement stays a human action. A Telegram file only opens the
+      review queue. Not COVERED.
 
   - id: D-SCOPE-011
     source: CPY-MASTER-SOURCE
@@ -3226,3 +3229,42 @@ requirements:
       OpenAI-compatible adapter only when an API key is configured. Without a
       key they are skipped and stay in manual review. A scan is not rasterized.
       Not COVERED.
+
+  - id: D-WA-007
+    source: CPY-MASTER-SOURCE
+    criticality: CRITICAL
+    milestone: M3
+    epics: [EP-14-014]
+    vertical_slices: [VS-06]
+    implementation:
+      modules: [persistence, api]
+      issue: "EP-14-014"
+    verification:
+      - type: unit-test
+        ref: apps/api/src/messaging/intake.test.ts
+      - type: unit-test
+        ref: apps/api/src/messaging.controller.test.ts
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      An unknown, revoked or read-only Telegram sender gets a generic reply
+      and no document, workspace fact or financial figure. Linking uses a
+      one-time code issued from an authenticated web session. Not COVERED.
+
+  - id: D-WA-064
+    source: CPY-MASTER-SOURCE
+    criticality: CRITICAL
+    milestone: M3
+    epics: [EP-14-014]
+    vertical_slices: [VS-06]
+    implementation:
+      modules: [api]
+      issue: "EP-14-014"
+    verification:
+      - type: unit-test
+        ref: apps/api/src/messaging/intake.test.ts
+      - type: unit-test
+        ref: apps/api/src/messaging/telegram.test.ts
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      The bot accepts only a private chat. A group update is stored as ignored
+      and gets no reply. Not COVERED.

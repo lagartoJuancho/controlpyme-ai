@@ -17,7 +17,7 @@ import {
 } from "@controlpyme/contracts";
 
 const ACTOR_TYPES: ActorType[] = ["HUMAN", "SYSTEM", "AI", "EXTERNAL"];
-const CHANNEL_TYPES: ChannelType[] = ["WEB", "WHATSAPP", "IMPORT", "SYSTEM", "API"];
+const CHANNEL_TYPES: ChannelType[] = ["WEB", "WHATSAPP", "TELEGRAM", "IMPORT", "SYSTEM", "API"];
 const ACTION_FAMILIES: AuditActionFamily[] = [
   "AUD-CREATE",
   "AUD-UPDATE",
@@ -34,6 +34,7 @@ const ACTION_FAMILIES: AuditActionFamily[] = [
 const INVALID_ACTOR_CHANNELS: Array<[ActorType, ChannelType]> = [
   ["AI", "WEB"],
   ["AI", "WHATSAPP"],
+  ["AI", "TELEGRAM"],
 ];
 
 function compatibleChannel(actor: ActorType, channel: ChannelType): boolean {
