@@ -100,8 +100,8 @@ describe("Router", () => {
 
     await waitFor(() => {
       expect(screen.getByRole("heading", { name: /^Comisiones$/i })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /Comisiones de vendedores/i })).toBeInTheDocument();
     });
-    expect(screen.getByRole("button", { name: /Comisiones de vendedores/i })).toBeInTheDocument();
   });
 
   it("renders the Impuestos page", async () => {
@@ -124,8 +124,8 @@ describe("Router", () => {
 
     await waitFor(() => {
       expect(screen.getByRole("heading", { name: /^Socios$/i })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /Retiros de socios/i })).toBeInTheDocument();
     });
-    expect(screen.getByRole("button", { name: /Retiros de socios/i })).toBeInTheDocument();
   });
 
   it("renders the Documentos page", async () => {
@@ -136,8 +136,8 @@ describe("Router", () => {
 
     await waitFor(() => {
       expect(screen.getByRole("heading", { name: /^Comprobantes$/i })).toBeInTheDocument();
+      expect(screen.getByRole("tab", { name: /Por revisar/i })).toBeInTheDocument();
     });
-    expect(screen.getByRole("tab", { name: /Por revisar/i })).toBeInTheDocument();
   });
 
   it("renders the Auditoría page", async () => {
