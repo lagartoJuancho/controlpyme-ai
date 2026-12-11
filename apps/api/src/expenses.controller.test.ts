@@ -457,6 +457,15 @@ function catalog(overrides: Partial<CatalogRead> = {}): CatalogRead {
     saveDocumentExtraction: async () => {
       throw new Error("not used");
     },
+    readTelegramLinkStatus: async () => ({ linked: false, externalUsername: null, linkedAt: null }),
+    issueTelegramLinkCode: async () => {
+      throw new Error("catalog writes are unavailable");
+    },
+    revokeTelegramLink: async () => {},
+    messagingUpdateOutcome: async () => null,
+    rememberMessagingUpdate: async (input) => input.outcome,
+    consumeTelegramLinkCode: async () => "link_rejected" as const,
+    resolveTelegramSender: async () => null,
     reprocessDocument: async () => {
       throw new Error("not used");
     },

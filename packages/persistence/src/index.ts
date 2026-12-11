@@ -206,6 +206,7 @@ export {
   readDocumentFile,
   receiveDocument,
   type DiscardedDocumentReview,
+  type DocumentChannel,
   type DocumentClassification,
   type DocumentDiscard,
   type DocumentLinking,
@@ -247,6 +248,21 @@ export {
   type RequeuedExtraction,
   type SavedExtraction,
 } from "./document-extraction-store.js";
+export {
+  consumeTelegramLinkCode,
+  hashLinkCode,
+  issueTelegramLinkCode,
+  LINK_CODE_TTL_MS,
+  messagingUpdateOutcome,
+  readTelegramLinkStatus,
+  rememberMessagingUpdate,
+  resolveTelegramSender,
+  revokeTelegramLink,
+  type IssuedTelegramLinkCode,
+  type MessagingOutcome,
+  type ResolvedTelegramSender,
+  type TelegramLinkStatus,
+} from "./messaging-store.js";
 export { LocalDiskBlobStore, storageKey, type BlobStore } from "./storage.js";
 export {
   listAccountTransfers,

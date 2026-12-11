@@ -114,6 +114,19 @@ import {
   type RequeuedExtraction,
   type SavedExtraction,
 } from "./document-extraction-store.js";
+import {
+  consumeTelegramLinkCode,
+  issueTelegramLinkCode,
+  messagingUpdateOutcome,
+  readTelegramLinkStatus,
+  rememberMessagingUpdate,
+  resolveTelegramSender,
+  revokeTelegramLink,
+  type IssuedTelegramLinkCode,
+  type MessagingOutcome,
+  type ResolvedTelegramSender,
+  type TelegramLinkStatus,
+} from "./messaging-store.js";
 import { LocalDiskBlobStore, type BlobStore } from "./storage.js";
 import {
   listAccountTransfers as listAccountTransfersQuery,
@@ -285,6 +298,26 @@ export type CatalogRead = {
     draft: ExtractionDraft;
   }): Promise<SavedExtraction>;
   reprocessDocument(input: DocumentReprocess): Promise<CommandSuccess<RequeuedExtraction>>;
+  readTelegramLinkStatus(workspaceId: string, userId: string): Promise<TelegramLinkStatus>;
+  issueTelegramLinkCode(workspaceId: string, userId: string): Promise<IssuedTelegramLinkCode>;
+  revokeTelegramLink(workspaceId: string, userId: string): Promise<void>;
+  messagingUpdateOutcome(
+    channel: string,
+    externalUpdateId: string,
+  ): Promise<MessagingOutcome | null>;
+  rememberMessagingUpdate(input: {
+    channel: string;
+    externalUpdateId: string;
+    workspaceId: string | null;
+    outcome: MessagingOutcome;
+  }): Promise<MessagingOutcome>;
+  consumeTelegramLinkCode(input: {
+    code: string;
+    externalUserId: string;
+    externalUsername: string | null;
+    externalUpdateId: string;
+  }): Promise<MessagingOutcome>;
+  resolveTelegramSender(externalUserId: string): Promise<ResolvedTelegramSender | null>;
   linkDocumentReview(input: DocumentLinking): Promise<CommandSuccess<LinkedDocumentReview>>;
   discardDocumentReview(input: DocumentDiscard): Promise<CommandSuccess<DiscardedDocumentReview>>;
   close(): Promise<void>;
@@ -502,6 +535,16 @@ export function openCatalogRead(connectionString: string, storage?: BlobStore): 
     claimDocumentExtraction: () => claimDocumentExtraction(pool),
     saveDocumentExtraction: (input) => saveDocumentExtraction(pool, input),
     reprocessDocument: (input) => reprocessDocumentCommand(pool, input),
+    readTelegramLinkStatus: (workspaceId, userId) =>
+      readTelegramLinkStatus(pool, workspaceId, userId),
+    issueTelegramLinkCode: (workspaceId, userId) =>
+      issueTelegramLinkCode(pool, workspaceId, userId),
+    revokeTelegramLink: (workspaceId, userId) => revokeTelegramLink(pool, workspaceId, userId),
+    messagingUpdateOutcome: (channel, externalUpdateId) =>
+      messagingUpdateOutcome(pool, channel, externalUpdateId),
+    rememberMessagingUpdate: (input) => rememberMessagingUpdate(pool, input),
+    consumeTelegramLinkCode: (input) => consumeTelegramLinkCode(pool, input),
+    resolveTelegramSender: (externalUserId) => resolveTelegramSender(pool, externalUserId),
     linkDocumentReview: (input) => linkDocumentReviewCommand(pool, input),
     discardDocumentReview: (input) => discardDocumentReviewCommand(pool, input),
     close: () => pool.end(),

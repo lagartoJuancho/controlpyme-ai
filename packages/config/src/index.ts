@@ -18,6 +18,7 @@ export {
   omitDirectSecretValues,
   parseRuntimeConfig,
   readAiExtractionApiKey,
+  readTelegramBotToken,
   type SecretFileReader,
 } from "./parse.js";
 export {
@@ -32,6 +33,7 @@ export {
   logLevels,
   telemetryModes,
   type AiExtractionRuntimeConfig,
+  type TelegramRuntimeConfig,
   type AppEnvironment,
   type EnvSource,
   type ErrorTrackingMode,

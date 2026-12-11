@@ -100,7 +100,7 @@ describe("Channel validation", () => {
   });
 
   it("should validate all channel types", () => {
-    const types: ChannelType[] = ["WEB", "WHATSAPP", "IMPORT", "SYSTEM", "API"];
+    const types: ChannelType[] = ["WEB", "WHATSAPP", "TELEGRAM", "IMPORT", "SYSTEM", "API"];
 
     for (const type of types) {
       const channel: Channel = {
@@ -138,6 +138,14 @@ describe("Actor-channel combination validation", () => {
 
   it("should reject AI + WHATSAPP", () => {
     expect(validateActorChannelCombination("AI", "WHATSAPP")).toBe(false);
+  });
+
+  it("should reject AI + TELEGRAM", () => {
+    expect(validateActorChannelCombination("AI", "TELEGRAM")).toBe(false);
+  });
+
+  it("should allow HUMAN + TELEGRAM", () => {
+    expect(validateActorChannelCombination("HUMAN", "TELEGRAM")).toBe(true);
   });
 
   it("should allow AI + SYSTEM", () => {

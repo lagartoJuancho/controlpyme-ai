@@ -60,6 +60,8 @@ export type DocumentSubject = {
   readonly id: string;
 };
 
+export type DocumentChannel = "web" | "telegram";
+
 export type DocumentReception = CommandIdentity & {
   readonly documentId: string;
   readonly blobId: string;
@@ -68,6 +70,7 @@ export type DocumentReception = CommandIdentity & {
   readonly classification: string;
   readonly bytes: Uint8Array;
   readonly storage: BlobStore;
+  readonly channel?: DocumentChannel;
   readonly subject?: DocumentSubject;
 };
 
@@ -170,6 +173,7 @@ export async function receiveDocument(
   const detected = inspectBytes(input.bytes, declared);
   const sha256 = createHash("sha256").update(input.bytes).digest("hex");
   const subject = input.subject === undefined ? null : requireSubject(input.subject);
+  const channel = input.channel ?? "web";
   await input.storage.putImmutable(storageKey(input.workspaceId, sha256), input.bytes);
   const payload = {
     documentId,
@@ -207,7 +211,7 @@ export async function receiveDocument(
         `INSERT INTO documents.document (
            workspace_id, id, stored_blob_id, original_filename, declared_media_type,
            classification, processing_status, link_status, channel, actor_user_id
-         ) VALUES ($1, $2, $3, $4, $5, $6, 'received', $7, 'web', $8)`,
+         ) VALUES ($1, $2, $3, $4, $5, $6, 'received', $7, $8, $9)`,
         [
           input.workspaceId,
           documentId,
@@ -216,6 +220,7 @@ export async function receiveDocument(
           declared,
           classification,
           subject === null ? "unlinked" : "linked",
+          channel,
           actorId,
         ],
       );

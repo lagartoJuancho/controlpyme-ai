@@ -8,6 +8,7 @@ import {
   type PostgresRuntimeConfig,
   type RuntimeConfig,
   type AiExtractionRuntimeConfig,
+  type TelegramRuntimeConfig,
   type WorkOSRuntimeConfig,
 } from "./types.js";
 
@@ -22,6 +23,7 @@ const REJECTED_SECRET_VALUE_KEYS = [
   "CPY_AI_API_KEY",
   "WORKOS_API_KEY",
   "WHATSAPP_ACCESS_TOKEN",
+  "CPY_TELEGRAM_BOT_TOKEN",
 ] as const;
 
 function localDevAuthFromInput(
@@ -220,6 +222,13 @@ export function parseRuntimeConfig(source: EnvSource): RuntimeConfig {
         model: "gpt-6-luna",
         timeoutMs: 30000,
       };
+  const telegram = parsed.success
+    ? telegramFromInput(parsed.data, issues)
+    : {
+        enabled: true,
+        botUsername: null,
+        publicWebUrl: "http://127.0.0.1:5174",
+      };
 
   if (issues.length > 0) {
     throw new ConfigValidationError(issues);
@@ -248,6 +257,7 @@ export function parseRuntimeConfig(source: EnvSource): RuntimeConfig {
     ...(workos === undefined ? {} : { workos }),
     localDevAuth,
     aiExtraction,
+    telegram,
     financial: financialRuntimeConfig,
   };
 }
@@ -321,11 +331,69 @@ export function createLocalSecretResolver(
   };
 }
 
+function normalizePublicWebUrl(raw: string, issues: string[], fallback: string): string {
+  const match = /^(https?:\/\/)([^/?#\s]+)([^?#]*)$/i.exec(raw);
+  if (match === null || raw.includes("?") || raw.includes("#")) {
+    issues.push("CPY_PUBLIC_WEB_URL must be an absolute http or https URL");
+    return fallback;
+  }
+  const authority = match[2] ?? "";
+  if (authority.includes("@") || authority === "") {
+    issues.push("CPY_PUBLIC_WEB_URL must not include credentials");
+    return fallback;
+  }
+  return raw.replace(/\/$/, "");
+}
+
+function telegramFromInput(
+  input: {
+    APP_ENV?: string;
+    CPY_TELEGRAM_BOT_ENABLED?: string;
+    CPY_TELEGRAM_BOT_USERNAME?: string;
+    CPY_PUBLIC_WEB_URL?: string;
+  },
+  issues: string[],
+): TelegramRuntimeConfig {
+  const fallback =
+    input.APP_ENV === "production" || input.APP_ENV === "staging"
+      ? "https://controlpyme.wooshco.com"
+      : "http://127.0.0.1:5174";
+  const publicWebUrl = normalizePublicWebUrl(
+    input.CPY_PUBLIC_WEB_URL?.trim() || fallback,
+    issues,
+    fallback,
+  );
+  const username = input.CPY_TELEGRAM_BOT_USERNAME?.trim().replace(/^@/, "") ?? "";
+  if (username !== "" && !/^[A-Za-z0-9_]{5,32}$/.test(username)) {
+    issues.push("CPY_TELEGRAM_BOT_USERNAME must be a Telegram username");
+  }
+  return {
+    enabled: input.CPY_TELEGRAM_BOT_ENABLED !== "false",
+    botUsername: username === "" ? null : username,
+    publicWebUrl,
+  };
+}
+
 /**
- * Reads the optional extraction API key from the process environment or a
+ * Reads the optional Telegram bot token from the process environment or a
  * mounted file. The value is never included in an error. Unset means the
- * local AFIP parser still runs and the model adapter is skipped.
+ * bot stays off.
  */
+export function readTelegramBotToken(
+  source: EnvSource,
+  readFile: SecretFileReader,
+): string | undefined {
+  const direct = firstNonEmpty(source, "CPY_TELEGRAM_BOT_TOKEN");
+  if (direct !== undefined) {
+    return direct;
+  }
+  const file = firstNonEmpty(source, "CPY_TELEGRAM_BOT_TOKEN_FILE");
+  if (file === undefined) {
+    return undefined;
+  }
+  return readMountedFile(readFile, file);
+}
+
 export function readAiExtractionApiKey(
   source: EnvSource,
   readFile: SecretFileReader,

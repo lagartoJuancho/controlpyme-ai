@@ -30,6 +30,7 @@ import { CatalogSellerGateway } from "./catalog-seller.js";
 import { CATALOG, CatalogController } from "./catalog.controller.js";
 import { DashboardController } from "./dashboard.controller.js";
 import { DocumentsController } from "./documents.controller.js";
+import { MessagingController, TELEGRAM_BOT } from "./messaging.controller.js";
 import { ExpensesController } from "./expenses.controller.js";
 import { ChecksController } from "./checks.controller.js";
 import { CommissionsController } from "./commissions.controller.js";
@@ -73,6 +74,10 @@ export type ApiAppOptions = {
   extractionWorker?: { apiKey?: string };
   /** Raw key from the original env or a mounted file. Never logged. */
   extractionApiKey?: string;
+  /** Present when a token exists. poll starts long polling. The token is not logged. */
+  telegramBot?: { token: string; poll: boolean };
+  /** Raw token from the original env or a mounted file. Never logged. */
+  telegramBotToken?: string;
 };
 
 async function resolveSecretValue(
@@ -229,6 +234,7 @@ export class AppModule {
         CommissionsController,
         ChecksController,
         DocumentsController,
+        MessagingController,
         AccessController,
       ],
       providers: [
@@ -237,6 +243,14 @@ export class AppModule {
         { provide: PRE_TENANT, useValue: preTenant },
         { provide: WORKSPACE_LOOKUP, useValue: preTenant },
         { provide: CATALOG, useValue: catalog },
+        {
+          provide: TELEGRAM_BOT,
+          useValue: {
+            configured: options.telegramBot !== undefined,
+            botUsername: config.telegram.botUsername,
+            publicWebUrl: config.telegram.publicWebUrl,
+          },
+        },
         { provide: WORKOS_CLIENT, useValue: workosClient },
         { provide: IdentityResolutionService, useValue: identity },
         { provide: IDENTITY_RESOLVER, useValue: identity },

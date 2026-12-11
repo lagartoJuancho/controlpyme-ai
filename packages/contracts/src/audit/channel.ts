@@ -7,6 +7,7 @@
  * Canonical channel categories from D-AUD-006:
  * - WEB: Web application interface
  * - WHATSAPP: WhatsApp conversational interface
+ * - TELEGRAM: Telegram 1:1 conversational interface
  * - IMPORT: Import/batch upload (bank statements, bulk data)
  * - SYSTEM: System-initiated (scheduled jobs, automated processes)
  * - API: API/integration (future external integrations)
@@ -14,7 +15,7 @@
  * Technical subtypes (admin tool, migration, specific job) belong in metadata.
  */
 
-export const channelTypes = ["WEB", "WHATSAPP", "IMPORT", "SYSTEM", "API"] as const;
+export const channelTypes = ["WEB", "WHATSAPP", "TELEGRAM", "IMPORT", "SYSTEM", "API"] as const;
 
 export type ChannelType = (typeof channelTypes)[number];
 
@@ -88,6 +89,7 @@ export function validateActorChannelCombination(
   const invalidCombinations: Array<[string, ChannelType]> = [
     ["AI", "WEB"],
     ["AI", "WHATSAPP"],
+    ["AI", "TELEGRAM"],
   ];
 
   return !invalidCombinations.some(([a, c]) => a === actorType && c === channelType);
