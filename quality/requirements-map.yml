@@ -3042,3 +3042,187 @@ requirements:
       and says it is not a confirmed tax obligation. Issued invoices do not exist yet, so there
       is no documented debit. Commissions, overdue receivables, committed cash and forecast stay
       out of this slice. Not COVERED.
+
+  - id: ST-DOC-001
+    source: CPY-MASTER-SOURCE
+    criticality: MATERIAL
+    milestone: M3
+    epics: [EP-14-014]
+    vertical_slices: [VS-06]
+    implementation:
+      modules: [persistence, api]
+      issue: "EP-14-014"
+    verification:
+      - type: unit-test
+        ref: packages/persistence/src/document-extraction.test.ts
+      - type: unit-test
+        ref: packages/persistence/src/document-extraction.test.ts
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      A received document stays received until a worker claims it. Processing,
+      processed and failed are explicit. PostgreSQL RLS and upgrade evidence
+      is not attached. Not COVERED.
+
+  - id: ST-DOC-002
+    source: CPY-MASTER-SOURCE
+    criticality: MATERIAL
+    milestone: M3
+    epics: [EP-14-014]
+    vertical_slices: [VS-06]
+    implementation:
+      modules: [persistence, api]
+      issue: "EP-14-014"
+    verification:
+      - type: unit-test
+        ref: apps/api/src/extraction/worker.test.ts
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      The worker claims one received document and marks it processing before
+      extraction finishes. Not COVERED.
+
+  - id: ST-DOC-003
+    source: CPY-MASTER-SOURCE
+    criticality: CRITICAL
+    milestone: M3
+    epics: [EP-14-014]
+    vertical_slices: [VS-06]
+    implementation:
+      modules: [persistence, api, web]
+      issue: "EP-14-014"
+    verification:
+      - type: unit-test
+        ref: apps/api/src/extraction/worker.test.ts
+      - type: component
+        ref: apps/web/src/documents/ReviewQueue.test.tsx
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      A processed extraction is a proposal on the review item. It does not
+      confirm a sale, expense, collection or payment. Not COVERED.
+
+  - id: ST-DOC-004
+    source: CPY-MASTER-SOURCE
+    criticality: MATERIAL
+    milestone: M3
+    epics: [EP-14-014]
+    vertical_slices: [VS-06]
+    implementation:
+      modules: [persistence, api, web]
+      issue: "EP-14-014"
+    verification:
+      - type: unit-test
+        ref: apps/api/src/documents.controller.test.ts
+      - type: component
+        ref: apps/web/src/documents/ReviewQueue.test.tsx
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      A failed or skipped extraction stays in the manual review queue. An admin
+      or operator can requeue it. Not COVERED.
+
+  - id: D-AI-045
+    source: CPY-MASTER-SOURCE
+    criticality: CRITICAL
+    milestone: M3
+    epics: [EP-14-014]
+    vertical_slices: [VS-06]
+    implementation:
+      modules: [api]
+      issue: "EP-14-014"
+    verification:
+      - type: unit-test
+        ref: apps/api/src/extraction/hybrid.test.ts
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      The model call uses closed schema AI-SCHEMA-INVOICE-001. Amounts, dates,
+      currency and direction outside that schema are rejected. Not COVERED.
+
+  - id: D-AI-046
+    source: CPY-MASTER-SOURCE
+    criticality: CRITICAL
+    milestone: M3
+    epics: [EP-14-014]
+    vertical_slices: [VS-06]
+    implementation:
+      modules: [api]
+      issue: "EP-14-014"
+    verification:
+      - type: unit-test
+        ref: apps/api/src/extraction/hybrid.test.ts
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      Output that does not match the closed schema is stored as schema_rejected
+      and is not turned into a command. Not COVERED.
+
+  - id: D-AI-060
+    source: CPY-MASTER-SOURCE
+    criticality: CRITICAL
+    milestone: M3
+    epics: [EP-14-014]
+    vertical_slices: [VS-06]
+    implementation:
+      modules: [persistence]
+      issue: "EP-14-014"
+    verification:
+      - type: unit-test
+        ref: packages/persistence/src/document-extraction.test.ts
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      When net, VAT and total are present and net plus VAT is not the total,
+      the amounts stay as extracted and the mismatch is a conflict. A CUIT
+      suggests an existing party and never creates one. Not COVERED.
+
+  - id: D-ARCH-196
+    source: CPY-MASTER-SOURCE
+    criticality: MATERIAL
+    milestone: M3
+    epics: [EP-14-014]
+    vertical_slices: [VS-06]
+    implementation:
+      modules: [api]
+      issue: "EP-14-014"
+    verification:
+      - type: unit-test
+        ref: apps/api/src/extraction/worker.test.ts
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      receiveDocument returns before extraction. A worker claims one received
+      document with FOR UPDATE SKIP LOCKED. Not COVERED.
+
+  - id: D-WA-005
+    source: CPY-MASTER-SOURCE
+    criticality: CRITICAL
+    milestone: M3
+    epics: [EP-14-014]
+    vertical_slices: [VS-06]
+    implementation:
+      modules: [persistence, web]
+      issue: "EP-14-014"
+    verification:
+      - type: unit-test
+        ref: apps/api/src/extraction/worker.test.ts
+      - type: component
+        ref: apps/web/src/documents/ReviewQueue.test.tsx
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      The worker may mark the pending review as an AI proposal. Confirmation
+      of a movement stays a human action. Not COVERED.
+
+  - id: D-SCOPE-011
+    source: CPY-MASTER-SOURCE
+    criticality: MATERIAL
+    milestone: M3
+    epics: [EP-14-014]
+    vertical_slices: [VS-06]
+    implementation:
+      modules: [persistence, api]
+      issue: "EP-14-014"
+    verification:
+      - type: unit-test
+        ref: packages/persistence/src/document-extraction.test.ts
+      - type: unit-test
+        ref: apps/api/src/extraction/hybrid.test.ts
+    status: IMPLEMENTED_UNVERIFIED
+    notes: >
+      Digital AFIP/ARCA PDFs are parsed locally. Images and scans use an
+      OpenAI-compatible adapter only when an API key is configured. Without a
+      key they are skipped and stay in manual review. A scan is not rasterized.
+      Not COVERED.

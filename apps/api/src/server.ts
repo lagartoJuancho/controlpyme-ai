@@ -15,6 +15,7 @@ import {
   resolveWorkosClient,
   type ApiAppOptions,
 } from "./app.module.js";
+import { startExtractionWorker } from "./extraction/worker.js";
 
 export type ApiRuntime = {
   readonly app: NestFastifyApplication;
@@ -37,6 +38,21 @@ export async function createApiApp(
   const preTenant = await resolvePreTenant(config, options);
   const catalog = await resolveCatalog(config, options);
   const ownsCatalog = options?.catalog === undefined;
+  const extraction =
+    options?.extractionWorker === undefined
+      ? undefined
+      : startExtractionWorker({
+          catalog,
+          ai: {
+            enabled: config.aiExtraction.enabled,
+            baseUrl: config.aiExtraction.baseUrl,
+            model: config.aiExtraction.model,
+            timeoutMs: config.aiExtraction.timeoutMs,
+            ...(options.extractionWorker.apiKey === undefined
+              ? {}
+              : { apiKey: options.extractionWorker.apiKey }),
+          },
+        });
   try {
     const app = await NestFactory.create<NestFastifyApplication>(
       AppModule.register(config, observability, {
@@ -63,6 +79,7 @@ export async function createApiApp(
       .getHttpAdapter()
       .getInstance()
       .addHook("onClose", async () => {
+        extraction?.stop();
         await preTenant.close();
         if (ownsCatalog) {
           await catalog.close();
@@ -70,6 +87,7 @@ export async function createApiApp(
       });
     return app;
   } catch (error) {
+    extraction?.stop();
     await preTenant.close();
     if (ownsCatalog) {
       await catalog.close();
@@ -80,12 +98,21 @@ export async function createApiApp(
 
 export async function startApi(env: EnvSource, options?: ApiAppOptions): Promise<ApiRuntime> {
   const config = parseRuntimeConfig(env);
+  const extractionWorker =
+    options?.extractionWorker !== undefined || !extractionWorkerEnabled(env, config)
+      ? options?.extractionWorker
+      : config.postgres === undefined
+        ? undefined
+        : { apiKey: options?.extractionApiKey };
   const observability = startObservability({
     serviceName: config.serviceName,
     environment: config.environment,
     mode: telemetryMode(config),
   });
-  const app = await createApiApp(config, observability, options);
+  const app = await createApiApp(config, observability, {
+    ...options,
+    ...(extractionWorker === undefined ? {} : { extractionWorker }),
+  });
   await app.listen({
     host: config.http.host,
     port: config.http.port,
@@ -106,4 +133,14 @@ export async function startApi(env: EnvSource, options?: ApiAppOptions): Promise
       await observability.shutdown();
     },
   };
+}
+
+function extractionWorkerEnabled(env: EnvSource, config: RuntimeConfig): boolean {
+  if (env.CPY_EXTRACTION_WORKER_ENABLED === "false" || config.postgres === undefined) {
+    return false;
+  }
+  if (config.environment === "test" && env.CPY_EXTRACTION_WORKER_ENABLED !== "true") {
+    return false;
+  }
+  return true;
 }

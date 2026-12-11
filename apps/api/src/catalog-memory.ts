@@ -92,6 +92,13 @@ export function createEmptyCatalog(): CatalogRead {
       throw new Error("catalog writes are unavailable");
     },
     listPendingDocumentReviews: async () => [],
+    claimDocumentExtraction: async () => null,
+    saveDocumentExtraction: async () => {
+      throw new Error("catalog writes are unavailable");
+    },
+    reprocessDocument: async () => {
+      throw new Error("catalog writes are unavailable");
+    },
     linkDocumentReview: async () => {
       throw new Error("catalog writes are unavailable");
     },

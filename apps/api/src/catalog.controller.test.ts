@@ -425,6 +425,13 @@ function sampleCatalog(): CatalogRead {
       throw new Error("not used");
     },
     listPendingDocumentReviews: async () => [],
+    claimDocumentExtraction: async () => null,
+    saveDocumentExtraction: async () => {
+      throw new Error("not used");
+    },
+    reprocessDocument: async () => {
+      throw new Error("not used");
+    },
     linkDocumentReview: async () => {
       throw new Error("not used");
     },

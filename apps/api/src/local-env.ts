@@ -9,6 +9,7 @@ import {
 
 export type StartupEnv = {
   readonly configEnv: EnvSource;
+  readonly secretSource: EnvSource;
   readonly resolveSecret?: (secret: SecretReference) => Promise<string>;
 };
 
@@ -20,20 +21,22 @@ export type StartupEnv = {
  */
 export function resolveStartupEnv(processEnv: EnvSource, fileEnv: EnvSource | null): StartupEnv {
   if (processEnv.APP_ENV === "test") {
-    return { configEnv: processEnv };
+    return { configEnv: processEnv, secretSource: processEnv };
   }
   if (processEnv.APP_ENV === "staging" || processEnv.APP_ENV === "production") {
     return {
       configEnv: omitDirectSecretValues(processEnv),
+      secretSource: processEnv,
       resolveSecret: createMountedSecretResolver(processEnv, (path) => readFileSync(path, "utf8")),
     };
   }
   const merged: EnvSource = { ...(fileEnv ?? {}), ...processEnv };
   if (merged.APP_ENV !== "local") {
-    return { configEnv: processEnv };
+    return { configEnv: processEnv, secretSource: processEnv };
   }
   return {
     configEnv: configEnvWithoutSecretValues(merged),
+    secretSource: merged,
     resolveSecret: createLocalSecretResolver(merged),
   };
 }

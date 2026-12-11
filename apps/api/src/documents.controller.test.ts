@@ -336,6 +336,8 @@ describe("documents HTTP", () => {
             sha256: "a".repeat(64),
             byteSize: "12",
             duplicateOfDocumentId: null,
+            processingStatus: "processed",
+            extraction: null,
           },
         ],
       }),
@@ -623,6 +625,60 @@ describe("documents HTTP", () => {
       payload: {},
     });
     expect(badReview.statusCode).toBe(400);
+  });
+
+  it("requeues a failed extraction for an admin or an operator and refuses the other roles", async () => {
+    const seen: string[] = [];
+    const catalogRead = catalog({
+      reprocessDocument: async (input) => {
+        seen.push(input.actorId ?? "");
+        if (input.documentId !== DOCUMENT) {
+          throw new DocumentNotFoundError();
+        }
+        return {
+          replayed: false,
+          commandId: COMMAND,
+          result: {
+            documentId: input.documentId,
+            processingStatus: "received" as const,
+            financialMovementCreated: false as const,
+          },
+        };
+      },
+    });
+    const admin = await boot("ADMIN", catalogRead);
+    const headers = writeHeaders(admin);
+    const requeued = await admin.http.inject({
+      method: "POST",
+      url: `/documents/${DOCUMENT}/reprocess`,
+      headers: { ...headers, "idempotency-key": "reprocess-1" },
+      payload: {},
+    });
+    expect(requeued.statusCode).toBe(200);
+    expect(requeued.json()).toMatchObject({
+      document: {
+        documentId: DOCUMENT,
+        processingStatus: "received",
+        financialMovementCreated: false,
+      },
+    });
+    const operator = await boot("OPERATOR", catalogRead);
+    const again = await operator.http.inject({
+      method: "POST",
+      url: `/documents/${DOCUMENT}/reprocess`,
+      headers: { ...writeHeaders(operator), "idempotency-key": "reprocess-2" },
+      payload: {},
+    });
+    expect(again.statusCode).toBe(200);
+    const seller = await boot("SELLER", catalogRead);
+    const refused = await seller.http.inject({
+      method: "POST",
+      url: `/documents/${DOCUMENT}/reprocess`,
+      headers: { ...writeHeaders(seller), "idempotency-key": "reprocess-3" },
+      payload: {},
+    });
+    expect(refused.statusCode).toBe(403);
+    expect(seen).toEqual([USER, USER]);
   });
 });
 

@@ -22,6 +22,45 @@ export type DocumentRow = {
   reviewStatus: "pending" | "linked" | "discarded" | null;
 };
 
+export type ExtractedFields = {
+  voucherType: string | null;
+  pointOfSale: string | null;
+  voucherNumber: string | null;
+  issueDate: string | null;
+  issuerName: string | null;
+  issuerCuit: string | null;
+  recipientName: string | null;
+  recipientCuit: string | null;
+  currency: "ARS" | null;
+  netAmountMinor: string | null;
+  vatAmountMinor: string | null;
+  totalAmountMinor: string | null;
+  cae: string | null;
+  caeDueDate: string | null;
+  concept: string | null;
+  direction: "issued" | "received" | null;
+};
+
+export type ExtractionConflict =
+  | { code: "ambiguous_party" }
+  | {
+      code: "net_vat_total_mismatch";
+      netAmountMinor: string;
+      vatAmountMinor: string;
+      totalAmountMinor: string;
+    };
+
+export type ReviewExtraction = {
+  extractorKind: "afip_pdf_local" | "openai_compatible";
+  modelName: string | null;
+  documentKind: "invoice" | "transfer" | "receipt" | "unknown";
+  status: "succeeded" | "skipped" | "failed";
+  errorCode: string | null;
+  suggestedPartyId: string | null;
+  fields: ExtractedFields;
+  conflicts: ExtractionConflict[];
+};
+
 export type PendingReview = {
   reviewItemId: string;
   documentId: string;
@@ -31,6 +70,8 @@ export type PendingReview = {
   sha256: string;
   byteSize: string;
   duplicateOfDocumentId: string | null;
+  processingStatus: "received" | "processing" | "processed" | "failed";
+  extraction: ReviewExtraction | null;
 };
 
 export type UploadInput = {

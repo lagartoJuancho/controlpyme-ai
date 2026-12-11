@@ -17,6 +17,7 @@ import {
   TextInput,
 } from "../components/ui/index.js";
 import { useToast } from "../components/ui/toast.js";
+import { formatArsMinor } from "../money/format-ars.js";
 import { parseArsToMinor } from "../money/parse-ars.js";
 import { FilePreview } from "./FilePreview.js";
 import { SubjectPicker } from "./SubjectPicker.js";
@@ -25,6 +26,7 @@ import {
   createMovement,
   discardReview,
   linkReview,
+  reprocessDocument,
   loadDocumentAccounts,
   loadDocumentCustomers,
   loadDocumentSellers,
@@ -39,6 +41,7 @@ import type {
   MovementInput,
   MovementKind,
   PendingReview,
+  ReviewExtraction,
 } from "./types.js";
 
 const CLASSIFICATION_LABEL = {
@@ -65,6 +68,7 @@ interface ReviewQueueProps {
   link?: (csrfToken: string, reviewItemId: string, input: LinkInput) => Promise<string>;
   discard?: (csrfToken: string, reviewItemId: string, idempotencyKey: string) => Promise<string>;
   create?: (csrfToken: string, reviewItemId: string, input: MovementInput) => Promise<string>;
+  reprocess?: (csrfToken: string, documentId: string, idempotencyKey: string) => Promise<string>;
   embedded?: boolean;
   split?: boolean;
 }
@@ -79,6 +83,7 @@ export function ReviewQueue({
   link = linkReview,
   discard = discardReview,
   create = createMovement,
+  reprocess = reprocessDocument,
   embedded = false,
   split = false,
 }: ReviewQueueProps) {
@@ -171,6 +176,9 @@ export function ReviewQueue({
             discard(ready.csrfToken, reviewItemId, idempotencyKey)
           }
           create={(reviewItemId, input) => create(ready.csrfToken, reviewItemId, input)}
+          reprocess={(documentId, idempotencyKey) =>
+            reprocess(ready.csrfToken, documentId, idempotencyKey)
+          }
           onChanged={() => setVersion((current) => current + 1)}
           split={split}
         />
@@ -189,6 +197,7 @@ function ReviewList({
   link,
   discard,
   create,
+  reprocess,
   onChanged,
   split = false,
 }: {
@@ -201,6 +210,7 @@ function ReviewList({
   link: (reviewItemId: string, input: LinkInput) => Promise<string>;
   discard: (reviewItemId: string, idempotencyKey: string) => Promise<string>;
   create: (reviewItemId: string, input: MovementInput) => Promise<string>;
+  reprocess: (documentId: string, idempotencyKey: string) => Promise<string>;
   onChanged: () => void;
   split?: boolean;
 }) {
@@ -231,6 +241,7 @@ function ReviewList({
         link={link}
         discard={discard}
         create={create}
+        reprocess={reprocess}
         onChanged={onChanged}
       />
     );
@@ -249,6 +260,7 @@ function ReviewList({
           link={link}
           discard={discard}
           create={create}
+          reprocess={reprocess}
           onChanged={onChanged}
         />
       ))}
@@ -266,6 +278,7 @@ function ReviewSplit({
   link,
   discard,
   create,
+  reprocess,
   onChanged,
 }: {
   reviews: PendingReview[];
@@ -277,6 +290,7 @@ function ReviewSplit({
   link: (reviewItemId: string, input: LinkInput) => Promise<string>;
   discard: (reviewItemId: string, idempotencyKey: string) => Promise<string>;
   create: (reviewItemId: string, input: MovementInput) => Promise<string>;
+  reprocess: (documentId: string, idempotencyKey: string) => Promise<string>;
   onChanged: () => void;
 }) {
   const [selectedId, setSelectedId] = useState(reviews[0]?.reviewItemId);
@@ -333,6 +347,7 @@ function ReviewSplit({
           link={link}
           discard={discard}
           create={create}
+          reprocess={reprocess}
           onChanged={onChanged}
         />
       )}
@@ -350,6 +365,7 @@ function ReviewItem({
   link,
   discard,
   create,
+  reprocess,
   onChanged,
 }: {
   review: PendingReview;
@@ -361,6 +377,7 @@ function ReviewItem({
   link: (reviewItemId: string, input: LinkInput) => Promise<string>;
   discard: (reviewItemId: string, idempotencyKey: string) => Promise<string>;
   create: (reviewItemId: string, input: MovementInput) => Promise<string>;
+  reprocess: (documentId: string, idempotencyKey: string) => Promise<string>;
   onChanged: () => void;
 }) {
   const suggestion = suggestedSubject(review.classification, admin);
@@ -401,7 +418,15 @@ function ReviewItem({
               {review.duplicateOfDocumentId === null ? null : (
                 <Badge tone="warning">Posible duplicado</Badge>
               )}
+              {extractionLabel(review) === null ? null : (
+                <Badge tone="warning">{extractionLabel(review)}</Badge>
+              )}
             </p>
+            {extractionSummary(review) === null ? null : (
+              <p className="mt-2 text-body-sm text-ink-2 tabular-nums">
+                {extractionSummary(review)}
+              </p>
+            )}
           </div>
           <div className="flex items-center gap-2">
             <a
@@ -421,6 +446,46 @@ function ReviewItem({
             </Button>
           </div>
         </div>
+        {review.extraction?.conflicts.some(
+          (conflict) => conflict.code === "net_vat_total_mismatch",
+        ) ? (
+          <div className="px-5 pt-4">
+            <Notice tone="warning">
+              El neto más el IVA no cierran con el total. Revisá los importes antes de confirmar.
+            </Notice>
+          </div>
+        ) : null}
+        {review.extraction?.conflicts.some((conflict) => conflict.code === "ambiguous_party") ? (
+          <div className="px-5 pt-4">
+            <Notice tone="warning">
+              Hay más de un tercero con esos CUIT. Elegí la contraparte a mano.
+            </Notice>
+          </div>
+        ) : null}
+        {canReprocess(review) ? (
+          <div className="px-5 pt-4">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                void reprocess(review.documentId, crypto.randomUUID()).then((outcome) => {
+                  if (outcome === "ok") {
+                    toast("Volvimos a encolar la extracción.");
+                    onChanged();
+                    return;
+                  }
+                  setMessage(
+                    outcome === "forbidden"
+                      ? "No tenés permiso para esa operación."
+                      : "No pudimos reintentar la extracción.",
+                  );
+                });
+              }}
+            >
+              Reintentar extracción
+            </Button>
+          </div>
+        ) : null}
         <div className="p-4">
           <FilePreview documentId={review.documentId} filename={review.originalFilename} />
         </div>
@@ -501,6 +566,7 @@ function ReviewItem({
               account.movesCash &&
               (account.kind === "bank" || account.kind === "cash"),
           )}
+          extraction={review.extraction}
           submit={(input) => create(review.reviewItemId, input)}
           onSaved={done("Operación creada desde el comprobante.")}
         />
@@ -516,6 +582,7 @@ function MovementForm({
   sellers,
   suppliers,
   accounts,
+  extraction,
   submit,
   onSaved,
 }: {
@@ -525,24 +592,42 @@ function MovementForm({
   sellers: readonly CatalogSeller[];
   suppliers: readonly CatalogParty[];
   accounts: readonly CatalogAccount[];
+  extraction: ReviewExtraction | null;
   submit: (input: MovementInput) => Promise<string>;
   onSaved: () => void;
 }) {
+  const fields = extraction?.status === "succeeded" ? extraction.fields : null;
+  const suggested = extraction?.suggestedPartyId ?? "";
+  const detectedDate = fields?.issueDate ?? "";
   const [kind, setKind] = useState<MovementKind>(initialKind);
   const [customerPartyId, setCustomerPartyId] = useState("");
   const [sellerPartyId, setSellerPartyId] = useState("");
   const [supplierPartyId, setSupplierPartyId] = useState("");
   const [financialAccountId, setFinancialAccountId] = useState("");
-  const [description, setDescription] = useState("");
-  const [operationDate, setOperationDate] = useState("");
-  const [dueDate, setDueDate] = useState("");
-  const [expectedDate, setExpectedDate] = useState("");
-  const [amount, setAmount] = useState("");
+  const [description, setDescription] = useState(detectedDescription(fields));
+  const [operationDate, setOperationDate] = useState(detectedDate);
+  const [dueDate, setDueDate] = useState(detectedDate);
+  const [expectedDate, setExpectedDate] = useState(detectedDate);
+  const [amount, setAmount] = useState(
+    minorToInput(fields?.netAmountMinor ?? fields?.totalAmountMinor ?? null),
+  );
+  const [netAmount, setNetAmount] = useState(minorToInput(fields?.netAmountMinor ?? null));
+  const [vatAmount, setVatAmount] = useState(minorToInput(fields?.vatAmountMinor ?? null));
   const [command, setCommand] = useState(newMovementCommand);
   const [message, setMessage] = useState<string | undefined>();
   const sale = kind === "sale" || kind === "sale_proposal";
   const expense = kind === "expense";
   const money = kind === "collection" || kind === "payment";
+  const invoiceA = fields?.voucherType === "A" && netAmount !== "" && vatAmount !== "";
+
+  useEffect(() => {
+    if (customerPartyId === "" && customers.some((party) => party.partyId === suggested)) {
+      setCustomerPartyId(suggested);
+    }
+    if (supplierPartyId === "" && suppliers.some((party) => party.partyId === suggested)) {
+      setSupplierPartyId(suggested);
+    }
+  }, [customerPartyId, customers, suggested, supplierPartyId, suppliers]);
 
   return (
     <form
@@ -585,8 +670,10 @@ function MovementForm({
           dueDate,
           expectedDate,
           amountMinor: minor,
-          netAmountMinor: minor,
-          invoiceKind: "C",
+          netAmountMinor: expense && invoiceA ? (parseArsToMinor(netAmount) ?? minor) : minor,
+          vatAmountMinor:
+            expense && invoiceA ? parseArsToMinor(vatAmount, { allowZero: true }) : undefined,
+          invoiceKind: expense && invoiceA ? "A" : "C",
         }).then((outcome) =>
           finish(outcome, setMessage, () => {
             setCommand(newMovementCommand());
@@ -679,6 +766,29 @@ function MovementForm({
             onChange={(event) => setAmount(event.target.value)}
           />
         </FormGrid>
+        {expense && invoiceA ? (
+          <FormGrid>
+            <MoneyInput
+              label="Neto"
+              value={netAmount}
+              onChange={(event) => setNetAmount(event.target.value)}
+            />
+            <MoneyInput
+              label="IVA"
+              value={vatAmount}
+              onChange={(event) => setVatAmount(event.target.value)}
+            />
+          </FormGrid>
+        ) : null}
+        {fields?.vatAmountMinor !== null && fields?.vatAmountMinor !== undefined && sale ? (
+          <p className="hint tabular-nums">
+            IVA detectado {formatArsMinor(fields.vatAmountMinor)}
+            {fields.totalAmountMinor === null
+              ? ""
+              : ` · total ${formatArsMinor(fields.totalAmountMinor)}`}
+            . El importe de la venta es el neto.
+          </p>
+        ) : null}
         {sale || expense ? (
           <FormGrid>
             <DateInput
@@ -705,6 +815,82 @@ function MovementForm({
       </fieldset>
     </form>
   );
+}
+
+function extractionLabel(review: PendingReview): string | null {
+  const extraction = review.extraction;
+  if (review.processingStatus === "processing") {
+    return "Procesando…";
+  }
+  if (review.processingStatus === "received") {
+    return "En cola";
+  }
+  if (review.processingStatus === "failed" || extraction?.status === "failed") {
+    return "La extracción falló";
+  }
+  if (extraction?.status === "skipped") {
+    return "Sin extracción automática";
+  }
+  if (extraction?.extractorKind === "afip_pdf_local" && extraction.status === "succeeded") {
+    return "PDF AFIP detectado";
+  }
+  if (
+    extraction?.extractorKind === "openai_compatible" &&
+    extraction.status === "succeeded" &&
+    review.source !== "ai_proposal"
+  ) {
+    return "Propuesta de IA";
+  }
+  return null;
+}
+
+function extractionSummary(review: PendingReview): string | null {
+  const fields = review.extraction?.status === "succeeded" ? review.extraction.fields : null;
+  if (fields === null) {
+    return null;
+  }
+  const parts = [
+    fields.voucherType === null ? null : `Comprobante ${fields.voucherType}`,
+    fields.pointOfSale !== null && fields.voucherNumber !== null
+      ? `${fields.pointOfSale}-${fields.voucherNumber}`
+      : fields.voucherNumber,
+    fields.issuerName,
+    fields.totalAmountMinor === null ? null : formatArsMinor(fields.totalAmountMinor),
+    fields.issueDate === null ? null : fields.issueDate.split("-").reverse().join("/"),
+  ].filter((part): part is string => part !== null && part !== "");
+  return parts.length === 0 ? null : parts.join(" · ");
+}
+
+function canReprocess(review: PendingReview): boolean {
+  return (
+    review.processingStatus === "failed" ||
+    review.extraction?.status === "failed" ||
+    review.extraction?.status === "skipped"
+  );
+}
+
+function detectedDescription(fields: ReviewExtraction["fields"] | null): string {
+  if (fields === null) {
+    return "";
+  }
+  if (fields.concept !== null && fields.concept.trim() !== "") {
+    return fields.concept.trim();
+  }
+  if (fields.voucherType !== null && fields.voucherNumber !== null) {
+    const point = fields.pointOfSale === null ? "" : `${fields.pointOfSale}-`;
+    return `Comprobante ${fields.voucherType} ${point}${fields.voucherNumber}`.trim();
+  }
+  return "";
+}
+
+function minorToInput(minor: string | null): string {
+  if (minor === null || !/^\d+$/.test(minor)) {
+    return "";
+  }
+  const value = BigInt(minor);
+  const whole = (value / 100n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  const cents = (value % 100n).toString().padStart(2, "0");
+  return `${whole},${cents}`;
 }
 
 function finish(

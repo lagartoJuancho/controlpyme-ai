@@ -9,6 +9,7 @@ import {
   createLocalSecretResolver,
   createMountedSecretResolver,
   createSecretReference,
+  readAiExtractionApiKey,
   isSecretReference,
   loadRuntimeConfig,
   parseRuntimeConfig,
@@ -50,6 +51,34 @@ describe("runtime config", () => {
     expect(config.postgres).toBeUndefined();
     expect(config.workos).toBeUndefined();
     expect(config.http).toEqual({ host: "127.0.0.1", port: 3001 });
+    expect(config.aiExtraction).toEqual({
+      enabled: true,
+      baseUrl: "https://api.openai.com/v1",
+      model: "gpt-6-luna",
+      timeoutMs: 30000,
+    });
+    expect(config).not.toHaveProperty("apiKey");
+  });
+
+  it("reads the extraction key from a mounted file and refuses it inside parsed config", () => {
+    expect(() => parseRuntimeConfig({ ...validLocal, CPY_AI_API_KEY: "do-not-parse" })).toThrow(
+      /CPY_AI_API_KEY/,
+    );
+    const files = new Map([["/run/secrets/ai", "  mounted-key  \n"]]);
+    expect(
+      readAiExtractionApiKey({ CPY_AI_API_KEY_FILE: "/run/secrets/ai" }, (path) => {
+        const value = files.get(path);
+        if (value === undefined) {
+          throw new Error("missing");
+        }
+        return value;
+      }),
+    ).toBe("mounted-key");
+    expect(() =>
+      readAiExtractionApiKey({ CPY_AI_API_KEY_FILE: "/missing" }, () => {
+        throw new Error("ENOENT /missing");
+      }),
+    ).toThrow(/cannot be read/);
   });
 
   it.each(appEnvironments)("accepts environment %s", (environment) => {

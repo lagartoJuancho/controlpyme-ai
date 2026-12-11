@@ -125,7 +125,7 @@ describe("document commands", () => {
         if (text.includes("FROM documents.stored_blob")) {
           return { rowCount: 1, rows: [{ id: "00000000-0000-4000-8000-000000000081" }] };
         }
-        if (text.includes("stored_blob_id") && text.includes("FROM documents.document")) {
+        if (text.includes("stored_blob_id = $2")) {
           return {
             rowCount: harness.priorDocumentId === null ? 0 : 1,
             rows: harness.priorDocumentId === null ? [] : [{ id: harness.priorDocumentId }],
@@ -144,6 +144,15 @@ describe("document commands", () => {
                 sha256: "a".repeat(64),
                 byte_size: "12",
                 duplicate_of_document_id: null,
+                processing_status: "processed",
+                extractor_kind: null,
+                model_name: null,
+                document_kind: null,
+                extraction_status: null,
+                error_code: null,
+                extracted_json: null,
+                conflicts_json: null,
+                suggested_party_id: null,
               },
             ],
           };

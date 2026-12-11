@@ -22,6 +22,8 @@ const review: PendingReview = {
   sha256: "a".repeat(64),
   byteSize: "12",
   duplicateOfDocumentId: null,
+  processingStatus: "processed",
+  extraction: null,
 };
 
 const customer: CatalogParty = {
@@ -235,5 +237,118 @@ describe("ReviewQueue", () => {
     );
     await waitFor(() => expect(discards).toHaveLength(1));
     expect(screen.getAllByText("Listo.").length).toBeGreaterThan(0);
+  });
+
+  it("prefills a detected AFIP invoice and retries a failed extraction", async () => {
+    const created: MovementInput[] = [];
+    const retried: string[] = [];
+    const detected = {
+      ...review,
+      processingStatus: "processed" as const,
+      extraction: {
+        extractorKind: "afip_pdf_local" as const,
+        modelName: null,
+        documentKind: "invoice" as const,
+        status: "succeeded" as const,
+        errorCode: null,
+        suggestedPartyId: CUSTOMER,
+        fields: {
+          voucherType: "A",
+          pointOfSale: "00003",
+          voucherNumber: "00001234",
+          issueDate: "2026-12-11",
+          issuerName: "Proveedor SA",
+          issuerCuit: "30-71234567-8",
+          recipientName: "Cliente Norte",
+          recipientCuit: null,
+          currency: "ARS" as const,
+          netAmountMinor: "100000",
+          vatAmountMinor: "21000",
+          totalAmountMinor: "130000",
+          cae: null,
+          caeDueDate: null,
+          concept: null,
+          direction: null,
+        },
+        conflicts: [
+          {
+            code: "net_vat_total_mismatch" as const,
+            netAmountMinor: "100000",
+            vatAmountMinor: "21000",
+            totalAmountMinor: "130000",
+          },
+        ],
+      },
+    };
+    const { unmount } = render(
+      <ReviewQueue
+        session={async () => ({ status: "ready", role: "ADMIN", csrfToken: "csrf" })}
+        loadReviews={async () => ({ status: "ok", data: [detected] })}
+        loadCustomers={async () => ({ status: "ok", data: [customer] })}
+        loadSellers={async () => ({ status: "ok", data: [seller] })}
+        loadSuppliers={async () => ({ status: "ok", data: [supplier] })}
+        loadAccounts={async () => ({ status: "ok", data: [account] })}
+        create={async (_csrf, _reviewItemId, input) => {
+          created.push(input);
+          return "ok";
+        }}
+      />,
+    );
+    expect(await screen.findByText("PDF AFIP detectado")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "El neto más el IVA no cierran con el total. Revisá los importes antes de confirmar.",
+      ),
+    ).toBeInTheDocument();
+    const form = screen.getByRole("group", { name: "Crear desde el comprobante" });
+    expect(within(form).getByLabelText("Fecha")).toHaveValue("2026-12-11");
+    expect(within(form).getByRole("textbox", { name: "Importe" })).toHaveValue("1.000,00");
+    expect(within(form).getByRole("textbox", { name: "Descripción" })).toHaveValue(
+      "Comprobante A 00003-00001234",
+    );
+    chooseOption(within(form).getByRole("combobox", { name: "Operación" }), "Venta confirmada");
+    await waitFor(() =>
+      expect(within(form).getByRole("combobox", { name: "Cliente" })).toHaveTextContent(
+        "Cliente Norte",
+      ),
+    );
+    chooseOption(within(form).getByRole("combobox", { name: "Vendedor" }), "Ada");
+    fireEvent.change(within(form).getByLabelText("Vencimiento"), {
+      target: { value: "2026-12-20" },
+    });
+    fireEvent.change(within(form).getByLabelText("Fecha esperada"), {
+      target: { value: "2026-12-20" },
+    });
+    fireEvent.click(within(form).getByRole("button", { name: "Crear y vincular" }));
+    await waitFor(() => expect(created).toHaveLength(1));
+    expect(created[0]).toMatchObject({
+      kind: "sale",
+      customerPartyId: CUSTOMER,
+      operationDate: "2026-12-11",
+      amountMinor: "100000",
+      description: "Comprobante A 00003-00001234",
+    });
+    unmount();
+
+    render(
+      <ReviewQueue
+        session={async () => ({ status: "ready", role: "OPERATOR", csrfToken: "csrf" })}
+        loadReviews={async () => ({
+          status: "ok",
+          data: [{ ...review, processingStatus: "failed", extraction: null }],
+        })}
+        loadCustomers={async () => ({ status: "ok", data: [] })}
+        loadSellers={async () => ({ status: "ok", data: [] })}
+        loadSuppliers={async () => ({ status: "ok", data: [] })}
+        loadAccounts={async () => ({ status: "ok", data: [] })}
+        reprocess={async (_csrf, documentId) => {
+          retried.push(documentId);
+          return "ok";
+        }}
+      />,
+    );
+    expect(await screen.findByText("La extracción falló")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Reintentar extracción" }));
+    await waitFor(() => expect(retried).toEqual([DOCUMENT]));
   });
 });

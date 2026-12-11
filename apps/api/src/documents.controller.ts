@@ -58,6 +58,7 @@ import {
   movementResponseSchema,
   pendingReviewsSchema,
   receiveDocumentResponseSchema,
+  reprocessResponseSchema,
   uploadFieldsSchema,
 } from "./documents.schema.js";
 import { SessionGuard } from "./session.guard.js";
@@ -171,6 +172,30 @@ export class DocumentsController {
       });
       return { replayed: saved.replayed, commandId: saved.commandId, document: saved.result };
     }, receiveDocumentResponseSchema);
+  }
+
+  @Post(":documentId/reprocess")
+  @HttpCode(200)
+  @UseGuards(...WRITE_GUARDS)
+  @RequireCapability("session.use")
+  @RequireRole(...REVIEW_ROLES)
+  async reprocess(
+    @Actor() actor: ActorContext,
+    @Param("documentId") documentId: string,
+    @Req() request: FastifyRequest,
+  ) {
+    const id = uuidParam(documentId);
+    return this.command(async () => {
+      const saved = await this.catalog.reprocessDocument({
+        workspaceId: actor.workspaceId,
+        actorId: actor.userId,
+        idempotencyKey: idempotencyKey(request),
+        commandId: randomUUID(),
+        correlationId: randomUUID(),
+        documentId: id,
+      });
+      return { replayed: saved.replayed, commandId: saved.commandId, document: saved.result };
+    }, reprocessResponseSchema);
   }
 
   @Get("reviews")
@@ -363,6 +388,9 @@ export class DocumentsController {
       }
       if (error instanceof IdempotencyConflictError) {
         throw new ConflictException(CONFLICT);
+      }
+      if (error instanceof DocumentNotFoundError) {
+        throw new NotFoundException(MISSING);
       }
       if (
         error instanceof DocumentIntakeError ||

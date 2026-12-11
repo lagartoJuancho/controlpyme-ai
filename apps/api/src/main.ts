@@ -1,14 +1,19 @@
+import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { readAiExtractionApiKey } from "@controlpyme/config";
 import { readEnvFile, resolveStartupEnv } from "./local-env.js";
 import { startApi } from "./server.js";
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "../../..");
 const startup = resolveStartupEnv(process.env, readEnvFile(join(repoRoot, ".env.local")));
-const runtime = await startApi(
-  startup.configEnv,
-  startup.resolveSecret === undefined ? undefined : { resolveSecret: startup.resolveSecret },
+const extractionApiKey = readAiExtractionApiKey(startup.secretSource, (path) =>
+  readFileSync(path, "utf8"),
 );
+const runtime = await startApi(startup.configEnv, {
+  ...(startup.resolveSecret === undefined ? {} : { resolveSecret: startup.resolveSecret }),
+  ...(extractionApiKey === undefined ? {} : { extractionApiKey }),
+});
 
 const shutdown = async () => {
   await runtime.shutdown();

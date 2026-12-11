@@ -11,6 +11,12 @@
 import { createHash, randomUUID } from "node:crypto";
 import type pg from "pg";
 import { CommandInputError, executeCommand, type CommandSuccess } from "./command-runtime.js";
+import type {
+  ExtractedDocumentFields,
+  ExtractionConflict,
+  ExtractionDocumentKind,
+  ExtractorKind,
+} from "./document-extraction.js";
 import { storageKey, type BlobStore } from "./storage.js";
 import { withTenantDbContext } from "./tenant-db-context.js";
 
@@ -104,6 +110,19 @@ export type DiscardedDocumentReview = {
   readonly bytesRetained: true;
 };
 
+export type DocumentProcessingStatus = "received" | "processing" | "processed" | "failed";
+
+export type DocumentExtractionView = {
+  readonly extractorKind: ExtractorKind;
+  readonly modelName: string | null;
+  readonly documentKind: ExtractionDocumentKind;
+  readonly status: "succeeded" | "skipped" | "failed";
+  readonly errorCode: string | null;
+  readonly suggestedPartyId: string | null;
+  readonly fields: ExtractedDocumentFields;
+  readonly conflicts: readonly ExtractionConflict[];
+};
+
 export type PendingDocumentReview = {
   readonly reviewItemId: string;
   readonly documentId: string;
@@ -113,6 +132,8 @@ export type PendingDocumentReview = {
   readonly sha256: string;
   readonly byteSize: string;
   readonly duplicateOfDocumentId: string | null;
+  readonly processingStatus: DocumentProcessingStatus;
+  readonly extraction: DocumentExtractionView | null;
 };
 
 export type ListedDocument = {
@@ -344,6 +365,15 @@ export async function listPendingDocumentReviews(
         sha256: string;
         byte_size: string;
         duplicate_of_document_id: string | null;
+        processing_status: string;
+        extractor_kind: string | null;
+        model_name: string | null;
+        document_kind: string | null;
+        extraction_status: string | null;
+        error_code: string | null;
+        extracted_json: unknown;
+        conflicts_json: unknown;
+        suggested_party_id: string | null;
       }>(
         `SELECT review.id::text AS review_item_id,
                 document.id::text AS document_id,
@@ -352,12 +382,30 @@ export async function listPendingDocumentReviews(
                 document.original_filename,
                 blob.sha256,
                 blob.byte_size::text AS byte_size,
-                document.duplicate_of_document_id::text AS duplicate_of_document_id
+                document.duplicate_of_document_id::text AS duplicate_of_document_id,
+                document.processing_status,
+                extraction.extractor_kind,
+                extraction.model_name,
+                extraction.document_kind,
+                extraction.status AS extraction_status,
+                extraction.error_code,
+                extraction.extracted_json,
+                extraction.conflicts_json,
+                extraction.suggested_party_id::text AS suggested_party_id
          FROM documents.review_item AS review
          JOIN documents.document AS document
            ON document.workspace_id = review.workspace_id AND document.id = review.document_id
          JOIN documents.stored_blob AS blob
            ON blob.workspace_id = document.workspace_id AND blob.id = document.stored_blob_id
+         LEFT JOIN LATERAL (
+           SELECT extractor_kind, model_name, document_kind, status, error_code,
+                  extracted_json, conflicts_json, suggested_party_id
+           FROM documents.document_extraction AS extraction
+           WHERE extraction.workspace_id = document.workspace_id
+             AND extraction.document_id = document.id
+           ORDER BY extraction.created_at DESC, extraction.id DESC
+           LIMIT 1
+         ) AS extraction ON true
          WHERE review.workspace_id = $1 AND review.status = 'pending'
          ORDER BY document.received_at, review.id`,
         [workspaceId],
@@ -371,6 +419,8 @@ export async function listPendingDocumentReviews(
         sha256: row.sha256,
         byteSize: row.byte_size,
         duplicateOfDocumentId: row.duplicate_of_document_id,
+        processingStatus: requireProcessingStatus(row.processing_status),
+        extraction: extractionView(row),
       }));
     },
   );
@@ -480,6 +530,139 @@ function requireLinkStatus(value: string): "unlinked" | "linked" {
     return value;
   }
   throw new DocumentIntakeError("document link status is not readable");
+}
+
+function requireProcessingStatus(value: string): DocumentProcessingStatus {
+  if (
+    value === "received" ||
+    value === "processing" ||
+    value === "processed" ||
+    value === "failed"
+  ) {
+    return value;
+  }
+  throw new DocumentIntakeError("document processing status is not readable");
+}
+
+function extractionView(row: {
+  extractor_kind: string | null;
+  model_name: string | null;
+  document_kind: string | null;
+  extraction_status: string | null;
+  error_code: string | null;
+  extracted_json: unknown;
+  conflicts_json: unknown;
+  suggested_party_id: string | null;
+}): DocumentExtractionView | null {
+  if (row.extraction_status === null || row.extractor_kind === null || row.document_kind === null) {
+    return null;
+  }
+  if (row.extractor_kind !== "afip_pdf_local" && row.extractor_kind !== "openai_compatible") {
+    throw new DocumentIntakeError("extraction kind is not readable");
+  }
+  if (
+    row.document_kind !== "invoice" &&
+    row.document_kind !== "transfer" &&
+    row.document_kind !== "receipt" &&
+    row.document_kind !== "unknown"
+  ) {
+    throw new DocumentIntakeError("extraction document kind is not readable");
+  }
+  if (
+    row.extraction_status !== "succeeded" &&
+    row.extraction_status !== "skipped" &&
+    row.extraction_status !== "failed"
+  ) {
+    throw new DocumentIntakeError("extraction status is not readable");
+  }
+  return {
+    extractorKind: row.extractor_kind,
+    modelName: row.model_name,
+    documentKind: row.document_kind,
+    status: row.extraction_status,
+    errorCode: row.error_code,
+    suggestedPartyId: row.suggested_party_id,
+    fields: requireFields(row.extracted_json),
+    conflicts: requireConflicts(row.conflicts_json),
+  };
+}
+
+function requireFields(value: unknown): ExtractedDocumentFields {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    throw new DocumentIntakeError("extraction fields are not readable");
+  }
+  const record = value as Record<string, unknown>;
+  return {
+    voucherType: nullableText(record.voucherType),
+    pointOfSale: nullableText(record.pointOfSale),
+    voucherNumber: nullableText(record.voucherNumber),
+    issueDate: nullableText(record.issueDate),
+    issuerName: nullableText(record.issuerName),
+    issuerCuit: nullableText(record.issuerCuit),
+    recipientName: nullableText(record.recipientName),
+    recipientCuit: nullableText(record.recipientCuit),
+    currency: record.currency === null || record.currency === "ARS" ? record.currency : null,
+    netAmountMinor: nullableMinor(record.netAmountMinor),
+    vatAmountMinor: nullableMinor(record.vatAmountMinor),
+    totalAmountMinor: nullableMinor(record.totalAmountMinor),
+    cae: nullableText(record.cae),
+    caeDueDate: nullableText(record.caeDueDate),
+    concept: nullableText(record.concept),
+    direction:
+      record.direction === null || record.direction === "issued" || record.direction === "received"
+        ? record.direction
+        : null,
+  };
+}
+
+function requireConflicts(value: unknown): ExtractionConflict[] {
+  if (!Array.isArray(value)) {
+    throw new DocumentIntakeError("extraction conflicts are not readable");
+  }
+  return value.map((item) => {
+    if (item === null || typeof item !== "object" || Array.isArray(item)) {
+      throw new DocumentIntakeError("extraction conflicts are not readable");
+    }
+    const record = item as Record<string, unknown>;
+    if (record.code === "ambiguous_party") {
+      return { code: "ambiguous_party" };
+    }
+    if (record.code !== "net_vat_total_mismatch") {
+      throw new DocumentIntakeError("extraction conflicts are not readable");
+    }
+    const net = nullableMinor(record.netAmountMinor);
+    const vat = nullableMinor(record.vatAmountMinor);
+    const total = nullableMinor(record.totalAmountMinor);
+    if (net === null || vat === null || total === null) {
+      throw new DocumentIntakeError("extraction conflicts are not readable");
+    }
+    return {
+      code: "net_vat_total_mismatch",
+      netAmountMinor: net,
+      vatAmountMinor: vat,
+      totalAmountMinor: total,
+    };
+  });
+}
+
+function nullableText(value: unknown): string | null {
+  if (value === null || value === undefined) {
+    return null;
+  }
+  if (typeof value !== "string" || value.length > 200) {
+    throw new DocumentIntakeError("extraction fields are not readable");
+  }
+  return value;
+}
+
+function nullableMinor(value: unknown): string | null {
+  if (value === null || value === undefined) {
+    return null;
+  }
+  if (typeof value !== "string" || !/^\d+$/.test(value)) {
+    throw new DocumentIntakeError("extraction fields are not readable");
+  }
+  return value;
 }
 
 function requireReviewStatus(value: string): "pending" | "linked" | "discarded" {

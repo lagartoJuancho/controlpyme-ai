@@ -7,6 +7,7 @@ import {
   type HttpRuntimeConfig,
   type PostgresRuntimeConfig,
   type RuntimeConfig,
+  type AiExtractionRuntimeConfig,
   type WorkOSRuntimeConfig,
 } from "./types.js";
 
@@ -18,6 +19,7 @@ const REJECTED_SECRET_VALUE_KEYS = [
   "AWS_SECRET_ACCESS_KEY",
   "AWS_ACCESS_KEY_ID",
   "OPENAI_API_KEY",
+  "CPY_AI_API_KEY",
   "WORKOS_API_KEY",
   "WHATSAPP_ACCESS_TOKEN",
 ] as const;
@@ -138,6 +140,39 @@ function workosFromInput(
   }
 }
 
+function aiExtractionFromInput(
+  input: {
+    CPY_AI_EXTRACTION_ENABLED?: string;
+    CPY_AI_BASE_URL?: string;
+    CPY_AI_MODEL?: string;
+    CPY_AI_TIMEOUT_MS?: string;
+  },
+  issues: string[],
+): AiExtractionRuntimeConfig {
+  const baseUrl = input.CPY_AI_BASE_URL?.trim() || "https://api.openai.com/v1";
+  const model = input.CPY_AI_MODEL?.trim() || "gpt-6-luna";
+  const timeoutRaw = input.CPY_AI_TIMEOUT_MS?.trim() || "30000";
+  const timeoutMs = Number(timeoutRaw);
+  if (
+    !/^https:\/\/\S+$/.test(baseUrl) &&
+    !/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/\S*)?$/.test(baseUrl)
+  ) {
+    issues.push("CPY_AI_BASE_URL must be an https URL, or http on localhost");
+  }
+  if (model.length < 1 || model.length > 80 || /\s/.test(model)) {
+    issues.push("CPY_AI_MODEL must be a single token");
+  }
+  if (!Number.isInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > 120000) {
+    issues.push("CPY_AI_TIMEOUT_MS must be an integer between 1000 and 120000");
+  }
+  return {
+    enabled: input.CPY_AI_EXTRACTION_ENABLED !== "false",
+    baseUrl: baseUrl.replace(/\/$/, ""),
+    model,
+    timeoutMs: Number.isInteger(timeoutMs) ? timeoutMs : 30000,
+  };
+}
+
 function httpFromInput(
   input: {
     HTTP_HOST?: string;
@@ -177,6 +212,14 @@ export function parseRuntimeConfig(source: EnvSource): RuntimeConfig {
   const http = parsed.success
     ? httpFromInput(parsed.data, issues)
     : { host: "127.0.0.1", port: 3001 };
+  const aiExtraction = parsed.success
+    ? aiExtractionFromInput(parsed.data, issues)
+    : {
+        enabled: true,
+        baseUrl: "https://api.openai.com/v1",
+        model: "gpt-6-luna",
+        timeoutMs: 30000,
+      };
 
   if (issues.length > 0) {
     throw new ConfigValidationError(issues);
@@ -204,6 +247,7 @@ export function parseRuntimeConfig(source: EnvSource): RuntimeConfig {
     ...(postgres === undefined ? {} : { postgres }),
     ...(workos === undefined ? {} : { workos }),
     localDevAuth,
+    aiExtraction,
     financial: financialRuntimeConfig,
   };
 }
@@ -275,6 +319,26 @@ export function createLocalSecretResolver(
     }
     return value;
   };
+}
+
+/**
+ * Reads the optional extraction API key from the process environment or a
+ * mounted file. The value is never included in an error. Unset means the
+ * local AFIP parser still runs and the model adapter is skipped.
+ */
+export function readAiExtractionApiKey(
+  source: EnvSource,
+  readFile: SecretFileReader,
+): string | undefined {
+  const direct = firstNonEmpty(source, "CPY_AI_API_KEY");
+  if (direct !== undefined) {
+    return direct;
+  }
+  const file = firstNonEmpty(source, "CPY_AI_API_KEY_FILE");
+  if (file === undefined) {
+    return undefined;
+  }
+  return readMountedFile(readFile, file);
 }
 
 export function loadRuntimeConfig(source: EnvSource): RuntimeConfig {
