@@ -17,7 +17,13 @@ import {
 import { formatDay } from "../dashboard/range.js";
 import { formatArsMinor, formatUsdMinor } from "../money/format-ars.js";
 import { loadCashbook, type CashbookRow } from "./load.js";
-import type { OpeningRow, TransferRow, WithdrawalRow } from "./types.js";
+import type {
+  OpeningRow,
+  PartnerDebtRow,
+  ReimbursementRow,
+  TransferRow,
+  WithdrawalRow,
+} from "./types.js";
 
 const KIND_LABEL: Record<CashbookRow["kind"], string> = {
   opening: "Saldo inicial",
@@ -27,6 +33,7 @@ const KIND_LABEL: Record<CashbookRow["kind"], string> = {
   commission_payment: "Pago de comisión",
   transfer: "Transferencia",
   partner_withdrawal: "Retiro de socio",
+  partner_reimbursement: "Reembolso a socio",
 };
 
 export function OpeningTable({
@@ -108,6 +115,82 @@ export function WithdrawalTable({
                     ? "Sin cotización"
                     : formatUsdMinor(row.usdAmountMinor)}
                 </Td>
+              </tr>
+            ))}
+          </tbody>
+          <TotalRow label="Total" span={4} amounts={data.map((row) => row.amountMinor)} trailing />
+        </Table>
+      )}
+    </Section>
+  );
+}
+
+export function PartnerDebtTable({ rows }: { rows: LoadResult<PartnerDebtRow[]> | undefined }) {
+  return (
+    <Section
+      title="Deuda con socios por gastos que pagaron"
+      rows={rows}
+      empty="Ningún socio adelantó gastos."
+    >
+      {(data) => (
+        <Table label="Deuda con socios" compact>
+          <thead>
+            <tr>
+              <Th>Socio</Th>
+              <Th numeric>Adelantado</Th>
+              <Th numeric>Reembolsado</Th>
+              <Th numeric>Saldo a reembolsar</Th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.map((row) => (
+              <tr key={row.partnerPartyId}>
+                <Td>{row.partnerName}</Td>
+                <Td numeric>{formatArsMinor(row.advancedMinor)}</Td>
+                <Td numeric>{formatArsMinor(row.reimbursedMinor)}</Td>
+                <Td numeric>{formatArsMinor(row.outstandingMinor)}</Td>
+              </tr>
+            ))}
+          </tbody>
+          <TotalRow
+            label="Total adeudado a socios"
+            span={3}
+            amounts={data.map((row) => row.outstandingMinor)}
+            trailing
+          />
+        </Table>
+      )}
+    </Section>
+  );
+}
+
+export function ReimbursementTable({ rows }: { rows: LoadResult<ReimbursementRow[]> | undefined }) {
+  return (
+    <Section title="Reembolsos a socios" rows={rows} empty="Todavía no hay reembolsos.">
+      {(data) => (
+        <Table label="Reembolsos a socios" compact>
+          <thead>
+            <tr>
+              <Th>Fecha</Th>
+              <Th>Socio</Th>
+              <Th>Cuenta</Th>
+              <Th>Nota</Th>
+              <Th numeric>Importe</Th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.map((row) => (
+              <tr key={row.reimbursementId}>
+                <Td className="whitespace-nowrap">{formatDay(row.reimbursedOn)}</Td>
+                <Td>{row.partnerName}</Td>
+                <Td>{row.accountName}</Td>
+                <Td>
+                  <Truncate
+                    text={row.note ?? "—"}
+                    className="max-w-28 min-[1440px]:max-w-48 2xl:max-w-72"
+                  />
+                </Td>
+                <Td numeric>{formatArsMinor(row.amountMinor)}</Td>
               </tr>
             ))}
           </tbody>

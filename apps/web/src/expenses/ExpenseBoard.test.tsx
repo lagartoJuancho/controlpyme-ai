@@ -21,10 +21,17 @@ const INTERNET = "13131313-1313-4131-8131-131313131313";
 const FIXED_EXPENSE = "14141414-1414-4141-8141-141414141414";
 const CASH = "66666666-6666-4666-8666-666666666666";
 const CANJE = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const PARTNER = "77777777-7777-4777-8777-777777777777";
 
 const supplier: CatalogParty = {
   partyId: SUPPLIER,
   displayName: "Proveedor Sur",
+  taxId: null,
+  status: "active",
+};
+const partner: CatalogParty = {
+  partyId: PARTNER,
+  displayName: "Socio Norte",
   taxId: null,
   status: "active",
 };
@@ -63,6 +70,17 @@ const expense: ExpenseRow = {
   payableOpenAmountMinor: "121000",
   costType: "variable",
   recurringTemplateId: null,
+  paidByPartnerId: null,
+  paidByPartnerName: null,
+};
+const partnerPaidExpense: ExpenseRow = {
+  ...expense,
+  expenseId: "99999999-9999-4999-8999-999999999991",
+  description: "Flete de mercadería",
+  paymentState: "paid_by_partner",
+  payableOpenAmountMinor: "0",
+  paidByPartnerId: PARTNER,
+  paidByPartnerName: "Socio Norte",
 };
 const fixedExpense: ExpenseRow = {
   ...expense,
@@ -286,6 +304,97 @@ describe("expense board", () => {
       invoiceKind: "C",
       totalAmountMinor: "150000",
     });
+  });
+
+  it("sends an expense a partner paid with that partner and no payable to the supplier", async () => {
+    const seen: ExpenseInput[] = [];
+    render(
+      <ExpenseBoard
+        loadExpenses={() => ok([])}
+        loadSuppliers={() => ok([supplier])}
+        loadPartners={() => ok([partner])}
+        loadAccounts={() => ok([cash])}
+        session={session("OPERATOR")}
+        confirmExpense={async (_csrf, input) => {
+          seen.push(input);
+          return { outcome: "ok" };
+        }}
+        recordPayment={async () => "error"}
+      />,
+    );
+    const form = await screen.findByRole("group", { name: "Cargar gasto" });
+    chooseOption(within(form).getByRole("combobox", { name: "Proveedor" }), "Proveedor Sur");
+    fireEvent.change(within(form).getByRole("textbox", { name: "Descripción" }), {
+      target: { value: "Flete de mercadería" },
+    });
+    fireEvent.click(within(form).getByRole("radio", { name: "Un socio" }));
+    chooseOption(within(form).getByRole("combobox", { name: "Socio que pagó" }), "Socio Norte");
+    fireEvent.change(within(form).getByRole("textbox", { name: "Neto" }), {
+      target: { value: "1.000,00" },
+    });
+    fireEvent.change(within(form).getByRole("textbox", { name: "IVA" }), {
+      target: { value: "210,00" },
+    });
+    fireEvent.submit(form);
+    await waitFor(() => expect(seen).toHaveLength(1));
+    expect(seen[0]).toMatchObject({
+      supplierPartyId: SUPPLIER,
+      paidByPartnerPartyId: PARTNER,
+      currency: "ARS",
+      invoiceKind: "A",
+    });
+  });
+
+  it("asks for the partner and keeps a company-paid expense without a partner", async () => {
+    const seen: ExpenseInput[] = [];
+    render(
+      <ExpenseBoard
+        loadExpenses={() => ok([])}
+        loadSuppliers={() => ok([supplier])}
+        loadPartners={() => ok([partner])}
+        loadAccounts={() => ok([cash])}
+        session={session("OPERATOR")}
+        confirmExpense={async (_csrf, input) => {
+          seen.push(input);
+          return { outcome: "ok" };
+        }}
+        recordPayment={async () => "error"}
+      />,
+    );
+    const form = await screen.findByRole("group", { name: "Cargar gasto" });
+    chooseOption(within(form).getByRole("combobox", { name: "Proveedor" }), "Proveedor Sur");
+    fireEvent.change(within(form).getByRole("textbox", { name: "Descripción" }), {
+      target: { value: "Repuesto" },
+    });
+    fireEvent.click(within(form).getByRole("radio", { name: "Un socio" }));
+    fireEvent.change(within(form).getByRole("textbox", { name: "Neto" }), {
+      target: { value: "1.000,00" },
+    });
+    fireEvent.change(within(form).getByRole("textbox", { name: "IVA" }), {
+      target: { value: "0,00" },
+    });
+    fireEvent.submit(form);
+    expect(await screen.findByText("Elegí el socio que pagó.")).toBeInTheDocument();
+    expect(seen).toHaveLength(0);
+    fireEvent.click(within(form).getByRole("radio", { name: "La empresa" }));
+    expect(within(form).queryByRole("combobox", { name: "Socio que pagó" })).toBeNull();
+  });
+
+  it("shows a partner-paid expense as paid by that partner in the expense table", async () => {
+    render(
+      <ExpenseBoard
+        loadExpenses={() => ok([partnerPaidExpense, expense])}
+        loadSuppliers={() => ok([supplier])}
+        loadPartners={() => ok([partner])}
+        loadAccounts={() => ok([cash])}
+        session={session("OPERATOR")}
+        confirmExpense={async () => ({ outcome: "ok" })}
+        recordPayment={async () => "error"}
+      />,
+    );
+    const row = (await screen.findByText("Pagado por Socio Norte")).closest("tr");
+    expect(row).not.toBeNull();
+    expect(row).not.toHaveTextContent("Pendiente");
   });
 
   it("filters the expenses by cost type", async () => {

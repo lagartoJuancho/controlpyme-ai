@@ -127,6 +127,7 @@ describe("CashPosition", () => {
       cash: { status: "unauthorized" },
     };
     render(<CashPosition load={async () => denied} />);
-    expect(await screen.findAllByText("Tenés que iniciar sesión.")).toHaveLength(7);
+    // Two of the nine sections are the partner debt and the reimbursements inside Caja's TreasuryPanel.
+    expect(await screen.findAllByText("Tenés que iniciar sesión.")).toHaveLength(9);
   });
 });

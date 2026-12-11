@@ -2,6 +2,9 @@ import type { CatalogAccount, CatalogParty, LoadResult } from "../catalog/types.
 import type {
   OpeningInput,
   OpeningRow,
+  PartnerDebtRow,
+  ReimbursementInput,
+  ReimbursementRow,
   TransferInput,
   TransferRow,
   TreasuryRole,
@@ -11,6 +14,9 @@ import type {
 } from "./types.js";
 
 export type TreasuryOutcome = "ok" | "invalid" | "conflict" | "forbidden" | "error";
+
+/** The server's Spanish domain message is kept when it explains a rejected reimbursement. */
+export type ReimbursementOutcome = { outcome: TreasuryOutcome; message?: string };
 
 async function getJson<T>(path: string): Promise<LoadResult<T>> {
   try {
@@ -40,7 +46,8 @@ export type CashbookRow = {
     | "expense_payment"
     | "commission_payment"
     | "transfer"
-    | "partner_withdrawal";
+    | "partner_withdrawal"
+    | "partner_reimbursement";
   description: string;
   counterparty: string;
   accountId: string;
@@ -75,6 +82,22 @@ export function loadOpenings(): Promise<LoadResult<OpeningRow[]>> {
 
 export function loadWithdrawals(): Promise<LoadResult<WithdrawalRow[]>> {
   return getJson("/treasury/withdrawals");
+}
+
+export async function loadPartnerDebts(): Promise<LoadResult<PartnerDebtRow[]>> {
+  const result = await getJson<{ partners: PartnerDebtRow[] }>("/treasury/partner-debts");
+  if (result.status !== "ok") {
+    return result;
+  }
+  // Only partners with a gasto adelantado or a reembolso appear in the summary.
+  const rows = result.data.partners.filter(
+    (row) => row.advancedMinor !== "0" || row.reimbursedMinor !== "0",
+  );
+  return { status: "ok", data: rows };
+}
+
+export function loadReimbursements(): Promise<LoadResult<ReimbursementRow[]>> {
+  return getJson("/treasury/reimbursements");
 }
 
 export function loadTransfers(): Promise<LoadResult<TransferRow[]>> {
@@ -117,6 +140,51 @@ export function recordWithdrawal(
 ): Promise<TreasuryOutcome> {
   const { idempotencyKey, ...body } = input;
   return postCommand("/treasury/withdrawals", csrfToken, idempotencyKey, body);
+}
+
+export async function recordReimbursement(
+  csrfToken: string,
+  input: ReimbursementInput,
+): Promise<ReimbursementOutcome> {
+  const { idempotencyKey, ...body } = input;
+  try {
+    const response = await fetch("/treasury/reimbursements", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: {
+        "content-type": "application/json",
+        "idempotency-key": idempotencyKey,
+        "x-csrf-token": csrfToken,
+      },
+      body: JSON.stringify(body),
+    });
+    if (response.status === 200) {
+      return { outcome: "ok" };
+    }
+    if (response.status === 422) {
+      const problem = (await response.json().catch(() => null)) as { error?: unknown } | null;
+      return {
+        outcome: "invalid",
+        ...(typeof problem?.error === "string" ? { message: problem.error } : {}),
+      };
+    }
+    return { outcome: await outcomeOf(response.status) };
+  } catch {
+    return { outcome: "error" };
+  }
+}
+
+async function outcomeOf(status: number): Promise<TreasuryOutcome> {
+  if (status === 400) {
+    return "invalid";
+  }
+  if (status === 409) {
+    return "conflict";
+  }
+  if (status === 401 || status === 403) {
+    return "forbidden";
+  }
+  return "error";
 }
 
 export function recordTransfer(csrfToken: string, input: TransferInput): Promise<TreasuryOutcome> {

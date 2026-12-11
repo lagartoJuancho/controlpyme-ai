@@ -148,18 +148,25 @@ import { LocalDiskBlobStore, type BlobStore } from "./storage.js";
 import {
   listAccountTransfers as listAccountTransfersQuery,
   listOpeningBalances as listOpeningBalancesQuery,
+  listPartnerReimbursements as listPartnerReimbursementsQuery,
   listPartnerWithdrawals as listPartnerWithdrawalsQuery,
+  readPartnerDebts as readPartnerDebtsQuery,
   recordAccountTransfer as recordAccountTransferCommand,
   recordOpeningBalance as recordOpeningBalanceCommand,
+  recordPartnerReimbursement as recordPartnerReimbursementCommand,
   recordPartnerWithdrawal as recordPartnerWithdrawalCommand,
   type AccountTransferRecording,
   type ListedAccountTransfer,
   type ListedOpeningBalance,
+  type ListedPartnerReimbursement,
   type ListedPartnerWithdrawal,
   type OpeningBalanceRecording,
+  type PartnerDebtSummary,
+  type PartnerReimbursementRecording,
   type PartnerWithdrawalRecording,
   type RecordedAccountTransfer,
   type RecordedOpeningBalance,
+  type RecordedPartnerReimbursement,
   type RecordedPartnerWithdrawal,
 } from "./treasury-position.js";
 import {
@@ -292,6 +299,11 @@ export type CatalogRead = {
   updateCompanyProfile(input: CompanyProfileUpdate): Promise<CommandSuccess<CompanyProfile>>;
   listOpeningBalances(workspaceId: string): Promise<readonly ListedOpeningBalance[]>;
   listPartnerWithdrawals(workspaceId: string): Promise<readonly ListedPartnerWithdrawal[]>;
+  listPartnerReimbursements(workspaceId: string): Promise<readonly ListedPartnerReimbursement[]>;
+  readPartnerDebts(workspaceId: string): Promise<PartnerDebtSummary>;
+  recordPartnerReimbursement(
+    input: PartnerReimbursementRecording,
+  ): Promise<CommandSuccess<RecordedPartnerReimbursement>>;
   listAccountTransfers(workspaceId: string): Promise<readonly ListedAccountTransfer[]>;
   recordOpeningBalance(
     input: OpeningBalanceRecording,
@@ -561,6 +573,9 @@ export function openCatalogRead(connectionString: string, storage?: BlobStore): 
     recordPayment: (input) => recordPaymentCommand(pool, input),
     listOpeningBalances: (workspaceId) => listOpeningBalancesQuery(pool, workspaceId),
     listPartnerWithdrawals: (workspaceId) => listPartnerWithdrawalsQuery(pool, workspaceId),
+    listPartnerReimbursements: (workspaceId) => listPartnerReimbursementsQuery(pool, workspaceId),
+    readPartnerDebts: (workspaceId) => readPartnerDebtsQuery(pool, workspaceId),
+    recordPartnerReimbursement: (input) => recordPartnerReimbursementCommand(pool, input),
     listAccountTransfers: (workspaceId) => listAccountTransfersQuery(pool, workspaceId),
     recordOpeningBalance: (input) => recordOpeningBalanceCommand(pool, input),
     recordPartnerWithdrawal: (input) => recordPartnerWithdrawalCommand(pool, input),

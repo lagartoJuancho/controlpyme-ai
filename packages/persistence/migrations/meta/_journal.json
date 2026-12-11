@@ -190,6 +190,13 @@
       "when": 1797100800000,
       "tag": "0026_billing_axis_fixed_expenses",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1797200000000,
+      "tag": "0027_partner_paid_expenses_reimbursements",
+      "breakpoints": true
     }
   ]
 }

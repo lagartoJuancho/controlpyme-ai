@@ -226,6 +226,9 @@ export class ExpensesController {
         ...(input.recurringTemplateId === undefined
           ? {}
           : { recurringTemplateId: input.recurringTemplateId }),
+        ...(input.paidByPartnerPartyId === undefined
+          ? {}
+          : { paidByPartnerPartyId: input.paidByPartnerPartyId }),
         ...(input.invoiceKind === "A"
           ? { netAmountMinor: input.netAmountMinor, vatAmountMinor: input.vatAmountMinor }
           : { totalAmountMinor: input.totalAmountMinor }),

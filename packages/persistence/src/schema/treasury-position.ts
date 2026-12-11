@@ -147,6 +147,55 @@ export const accountTransfer = treasurySchema
   )
   .enableRLS();
 
+/**
+ * Partner reimbursement (EP-14-013 follow-up, Bloque 1B). The company repays a
+ * partner for an expense that partner paid out of pocket. It is a real outgoing
+ * cash movement and lowers the debt owed to that partner. It never creates an
+ * expense, so it does not change the monthly economic result.
+ */
+export const partnerReimbursement = treasurySchema
+  .table(
+    "partner_reimbursement",
+    {
+      workspaceId: uuid("workspace_id").notNull(),
+      id: uuid("id").notNull(),
+      partnerPartyId: uuid("partner_party_id").notNull(),
+      financialAccountId: uuid("financial_account_id").notNull(),
+      currency: currencyColumn(),
+      amountMinor: bigint("amount_minor", { mode: "bigint" }).notNull(),
+      reimbursedOn: date("reimbursed_on", { mode: "string" }).notNull(),
+      note: text("note"),
+      createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
+        .notNull()
+        .defaultNow(),
+    },
+    (table) => [
+      tenantOwnedPrimaryKey(table.workspaceId, table.id),
+      tenantOwnedForeignKey({
+        name: "partner_reimbursement_partner_fk",
+        workspaceId: table.workspaceId,
+        parentId: table.partnerPartyId,
+        foreignWorkspaceId: partner.workspaceId,
+        foreignId: partner.partyId,
+      }),
+      tenantOwnedForeignKey({
+        name: "partner_reimbursement_account_fk",
+        workspaceId: table.workspaceId,
+        parentId: table.financialAccountId,
+        foreignWorkspaceId: financialAccount.workspaceId,
+        foreignId: financialAccount.id,
+      }),
+      check("partner_reimbursement_amount_positive", sql`${table.amountMinor} > 0`),
+      check("partner_reimbursement_currency", sql`${table.currency} = 'ARS'`),
+      check(
+        "partner_reimbursement_note",
+        sql`${table.note} IS NULL OR length(btrim(${table.note})) BETWEEN 1 AND 200`,
+      ),
+      tenantWorkspacePolicy("partner_reimbursement_workspace"),
+    ],
+  )
+  .enableRLS();
+
 export const cashPositionMovement = treasurySchema
   .table(
     "cash_position_movement",
@@ -161,6 +210,7 @@ export const cashPositionMovement = treasurySchema
       openingBalanceId: uuid("opening_balance_id"),
       partnerWithdrawalId: uuid("partner_withdrawal_id"),
       accountTransferId: uuid("account_transfer_id"),
+      partnerReimbursementId: uuid("partner_reimbursement_id"),
       createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
         .notNull()
         .defaultNow(),
@@ -189,6 +239,13 @@ export const cashPositionMovement = treasurySchema
         foreignId: partnerWithdrawal.id,
       }),
       tenantOwnedForeignKey({
+        name: "cash_position_reimbursement_fk",
+        workspaceId: table.workspaceId,
+        parentId: table.partnerReimbursementId,
+        foreignWorkspaceId: partnerReimbursement.workspaceId,
+        foreignId: partnerReimbursement.id,
+      }),
+      tenantOwnedForeignKey({
         name: "cash_position_transfer_fk",
         workspaceId: table.workspaceId,
         parentId: table.accountTransferId,
@@ -197,6 +254,10 @@ export const cashPositionMovement = treasurySchema
       }),
       uniqueIndex("cash_position_opening_uq").on(table.workspaceId, table.openingBalanceId),
       uniqueIndex("cash_position_withdrawal_uq").on(table.workspaceId, table.partnerWithdrawalId),
+      uniqueIndex("cash_position_reimbursement_uq").on(
+        table.workspaceId,
+        table.partnerReimbursementId,
+      ),
       uniqueIndex("cash_position_transfer_direction_uq").on(
         table.workspaceId,
         table.accountTransferId,
@@ -207,11 +268,13 @@ export const cashPositionMovement = treasurySchema
       check(
         "cash_position_one_source",
         sql`(
-          (${table.openingBalanceId} IS NOT NULL AND ${table.partnerWithdrawalId} IS NULL AND ${table.accountTransferId} IS NULL AND ${table.direction} = 'in')
+          (${table.openingBalanceId} IS NOT NULL AND ${table.partnerWithdrawalId} IS NULL AND ${table.accountTransferId} IS NULL AND ${table.partnerReimbursementId} IS NULL AND ${table.direction} = 'in')
           OR
-          (${table.partnerWithdrawalId} IS NOT NULL AND ${table.openingBalanceId} IS NULL AND ${table.accountTransferId} IS NULL AND ${table.direction} = 'out')
+          (${table.partnerWithdrawalId} IS NOT NULL AND ${table.openingBalanceId} IS NULL AND ${table.accountTransferId} IS NULL AND ${table.partnerReimbursementId} IS NULL AND ${table.direction} = 'out')
           OR
-          (${table.accountTransferId} IS NOT NULL AND ${table.openingBalanceId} IS NULL AND ${table.partnerWithdrawalId} IS NULL)
+          (${table.accountTransferId} IS NOT NULL AND ${table.openingBalanceId} IS NULL AND ${table.partnerWithdrawalId} IS NULL AND ${table.partnerReimbursementId} IS NULL)
+          OR
+          (${table.partnerReimbursementId} IS NOT NULL AND ${table.openingBalanceId} IS NULL AND ${table.partnerWithdrawalId} IS NULL AND ${table.accountTransferId} IS NULL AND ${table.direction} = 'out')
         )`,
       ),
       tenantWorkspacePolicy("cash_position_workspace"),

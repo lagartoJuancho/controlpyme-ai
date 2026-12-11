@@ -285,6 +285,47 @@ describe("fixed expense HTTP", () => {
     }
   });
 
+  it("records an expense a partner paid: the partner passes through and no payable is returned", async () => {
+    const seen: ExpenseConfirmation[] = [];
+    const payer = "77777777-7777-4777-8777-777777777777";
+    const operator = await boot(
+      "OPERATOR",
+      catalog({
+        confirmExpense: async (input) => {
+          seen.push(input);
+          return {
+            replayed: false,
+            commandId: COMMAND,
+            result: confirmedExpense({
+              paymentState: "paid_by_partner",
+              payableId: null,
+              payableOpenAmountMinor: "0",
+              paidByPartnerId: payer,
+              paidByPartnerName: "Socio Norte",
+            }),
+          };
+        },
+      }),
+    );
+    const created = await operator.http.inject({
+      method: "POST",
+      url: "/expenses",
+      headers: { ...writeHeaders(operator), "idempotency-key": "expense-partner" },
+      payload: { ...expenseA(), paidByPartnerPartyId: payer },
+    });
+    expect(created.statusCode).toBe(200);
+    expect(created.json()).toMatchObject({
+      expense: {
+        paymentState: "paid_by_partner",
+        payableId: null,
+        payableOpenAmountMinor: "0",
+        paidByPartnerName: "Socio Norte",
+        cashMoved: false,
+      },
+    });
+    expect(seen[0]?.paidByPartnerPartyId).toBe(payer);
+  });
+
   it("filters expenses by cost type and rejects an unknown filter", async () => {
     const admin = await boot(
       "ADMIN",
@@ -553,6 +594,8 @@ function confirmedExpense(overrides: Partial<ConfirmedExpense> = {}): ConfirmedE
     cashMoved: false,
     costType: "variable",
     recurringTemplateId: null,
+    paidByPartnerId: null,
+    paidByPartnerName: null,
     ...overrides,
   };
 }

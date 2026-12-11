@@ -65,6 +65,7 @@ export {
   accountTransfer,
   cashPositionMovement,
   openingBalance,
+  partnerReimbursement,
   partnerWithdrawal,
 } from "./treasury-position.js";
 export { payment, paymentExpenseAllocation } from "./payment.js";

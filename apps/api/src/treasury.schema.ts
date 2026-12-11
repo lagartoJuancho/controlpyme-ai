@@ -35,6 +35,22 @@ export const recordWithdrawalBodySchema = z
   })
   .strict();
 
+/**
+ * Reimbursement of an expense a partner paid. ARS only: the debt and the cash
+ * movement are in ARS. The amount must not exceed the outstanding balance.
+ */
+export const recordReimbursementBodySchema = z
+  .object({
+    reimbursementId: z.uuid(),
+    partnerPartyId: z.uuid(),
+    financialAccountId: z.uuid(),
+    amountMinor: positiveMinor,
+    reimbursedOn: day,
+    currency: z.literal("ARS"),
+    note: note.optional(),
+  })
+  .strict();
+
 export const recordTransferBodySchema = z
   .object({
     transferId: z.uuid(),
@@ -71,6 +87,54 @@ const withdrawalSchema = z.object({
   cashMoved: z.literal(true),
   expenseGenerated: z.literal(false),
   payableCreated: z.literal(false),
+});
+
+const reimbursementSchema = z.object({
+  reimbursementId: z.uuid(),
+  partnerPartyId: z.uuid(),
+  partnerName: z.string(),
+  financialAccountId: z.uuid(),
+  accountName: z.string(),
+  amountMinor: z.string(),
+  currency: z.string(),
+  reimbursedOn: z.string(),
+  note: z.string().nullable(),
+});
+
+const recordedReimbursementSchema = z.object({
+  reimbursementId: z.uuid(),
+  partnerPartyId: z.uuid(),
+  financialAccountId: z.uuid(),
+  amountMinor: z.string(),
+  currency: z.string(),
+  reimbursedOn: z.string(),
+  note: z.string().nullable(),
+  outstandingAfterMinor: z.string(),
+  cashMovementId: z.uuid(),
+  cashMoved: z.literal(true),
+  expenseGenerated: z.literal(false),
+  payableCreated: z.literal(false),
+});
+
+export const reimbursementsSchema = z.array(reimbursementSchema);
+
+export const reimbursementResponseSchema = z.object({
+  replayed: z.boolean(),
+  commandId: z.uuid(),
+  reimbursement: recordedReimbursementSchema,
+});
+
+export const partnerDebtsSchema = z.object({
+  partners: z.array(
+    z.object({
+      partnerPartyId: z.uuid(),
+      partnerName: z.string(),
+      advancedMinor: z.string(),
+      reimbursedMinor: z.string(),
+      outstandingMinor: z.string(),
+    }),
+  ),
+  totalOutstandingMinor: z.string(),
 });
 
 const transferSchema = z.object({
@@ -131,6 +195,7 @@ const cashbookMovementSchema = z
       "commission_payment",
       "transfer",
       "partner_withdrawal",
+      "partner_reimbursement",
     ]),
     description: z.string(),
     counterparty: z.string(),
