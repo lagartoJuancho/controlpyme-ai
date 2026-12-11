@@ -26,6 +26,7 @@ import type { ActorContext, MembershipRole } from "@controlpyme/access";
 import {
   CommandInputError,
   IdempotencyConflictError,
+  PartnerReimbursementError,
   TreasuryPositionError,
   type CatalogRead,
 } from "@controlpyme/persistence";
@@ -42,10 +43,14 @@ import {
   cashbookSchema,
   openingResponseSchema,
   openingsSchema,
+  partnerDebtsSchema,
   partnersSchema,
   recordOpeningBodySchema,
+  recordReimbursementBodySchema,
   recordTransferBodySchema,
   recordWithdrawalBodySchema,
+  reimbursementResponseSchema,
+  reimbursementsSchema,
   transferResponseSchema,
   transfersSchema,
   withdrawalResponseSchema,
@@ -188,6 +193,59 @@ export class TreasuryController {
     }, withdrawalResponseSchema);
   }
 
+  @Get("partner-debts")
+  @UseGuards(...READ_GUARDS)
+  @RequireCapability("session.use")
+  @RequireRole(...READ_ROLES)
+  async partnerDebts(@Actor() actor: ActorContext) {
+    return this.read(() => this.catalog.readPartnerDebts(actor.workspaceId), partnerDebtsSchema);
+  }
+
+  @Get("reimbursements")
+  @UseGuards(...READ_GUARDS)
+  @RequireCapability("session.use")
+  @RequireRole(...READ_ROLES)
+  async reimbursements(@Actor() actor: ActorContext) {
+    return this.read(
+      () => this.catalog.listPartnerReimbursements(actor.workspaceId),
+      reimbursementsSchema,
+    );
+  }
+
+  @Post("reimbursements")
+  @HttpCode(200)
+  @UseGuards(...WRITE_GUARDS)
+  @RequireCapability("session.use")
+  @RequireRole(...WRITE_ROLES)
+  async reimburse(@Actor() actor: ActorContext, @Req() request: FastifyRequest) {
+    const body = recordReimbursementBodySchema.safeParse(request.body);
+    if (!body.success) {
+      throw new BadRequestException(INVALID);
+    }
+    const input = body.data;
+    return this.command(async () => {
+      const saved = await this.catalog.recordPartnerReimbursement({
+        workspaceId: actor.workspaceId,
+        actorId: actor.userId,
+        idempotencyKey: idempotencyKey(request),
+        commandId: randomUUID(),
+        correlationId: randomUUID(),
+        reimbursementId: input.reimbursementId,
+        partnerPartyId: input.partnerPartyId,
+        financialAccountId: input.financialAccountId,
+        amountMinor: input.amountMinor,
+        reimbursedOn: input.reimbursedOn,
+        currency: input.currency,
+        ...(input.note === undefined ? {} : { note: input.note }),
+      });
+      return {
+        replayed: saved.replayed,
+        commandId: saved.commandId,
+        reimbursement: saved.result,
+      };
+    }, reimbursementResponseSchema);
+  }
+
   @Get("transfers")
   @UseGuards(...READ_GUARDS)
   @RequireCapability("session.use")
@@ -249,6 +307,9 @@ export class TreasuryController {
       }
       if (error instanceof IdempotencyConflictError) {
         throw new ConflictException(CONFLICT);
+      }
+      if (error instanceof PartnerReimbursementError) {
+        throw new UnprocessableEntityException({ error: error.message });
       }
       if (error instanceof TreasuryPositionError) {
         throw new UnprocessableEntityException(UNPROCESSABLE);

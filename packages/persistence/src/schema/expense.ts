@@ -10,7 +10,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
-import { supplier } from "./master-data.js";
+import { partner, supplier } from "./master-data.js";
 import { amountMinorColumn, currencyColumn } from "./money-columns.js";
 import { tenantWorkspacePolicy } from "./rls.js";
 import {
@@ -97,6 +97,11 @@ export const expense = expensesSchema
       paymentState: text("payment_state").notNull(),
       costType: text("cost_type").notNull().default("variable"),
       recurringTemplateId: uuid("recurring_template_id"),
+      /**
+       * Set when a partner paid the supplier out of pocket. Such an expense has no
+       * payable and never moves company cash: the company owes the partner instead.
+       */
+      paidByPartnerPartyId: uuid("paid_by_partner_id"),
       createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
         .notNull()
         .defaultNow(),
@@ -116,6 +121,13 @@ export const expense = expensesSchema
         parentId: table.recurringTemplateId,
         foreignWorkspaceId: recurringExpenseTemplate.workspaceId,
         foreignId: recurringExpenseTemplate.id,
+      }),
+      tenantOwnedForeignKey({
+        name: "expense_paid_by_partner_fk",
+        workspaceId: table.workspaceId,
+        parentId: table.paidByPartnerPartyId,
+        foreignWorkspaceId: partner.workspaceId,
+        foreignId: partner.partyId,
       }),
       tenantLeadingIndex(
         "expense_recurring_template_month_idx",
@@ -137,7 +149,16 @@ export const expense = expensesSchema
           (${table.invoiceKind} = 'C' AND ${table.vatComputable} = false AND ${table.vatAmountMinor} = 0 AND ${table.netAmountMinor} = ${table.totalAmountMinor} AND ${table.totalAmountMinor} > 0)
         )`,
       ),
-      check("expense_payment_pending", sql`${table.paymentState} = 'pending'`),
+      check(
+        "expense_payment_state",
+        sql`(${table.paymentState} = 'pending' AND ${table.paidByPartnerPartyId} IS NULL)
+          OR
+          (${table.paymentState} = 'paid_by_partner' AND ${table.paidByPartnerPartyId} IS NOT NULL)`,
+      ),
+      check(
+        "expense_partner_paid_ars",
+        sql`${table.paidByPartnerPartyId} IS NULL OR ${table.currency} = 'ARS'`,
+      ),
       tenantWorkspacePolicy("expense_workspace"),
     ],
   )

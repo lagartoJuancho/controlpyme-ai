@@ -50,3 +50,9 @@
   reviewer: implementation
   justification: Replaces review_item_subject_type in the same migration with a wider check that adds commission_payment. Existing values stay valid.
   approved_at: 2026-12-10
+
+- migration: 0027_partner_paid_expenses_reimbursements
+  operation: DROP CONSTRAINT
+  reviewer: implementation
+  justification: Replaces expense_payment_pending with expense_payment_state, which allows paid_by_partner only when paid_by_partner_id is set, and replaces cash_position_one_source with a wider check that adds partner_reimbursement_id. Existing rows stay valid, since every expense is pending with a NULL paid_by_partner_id and every cash movement keeps its single source. Each DROP is paired with an ADD in the same DO block and runs IF EXISTS, so the migration is re-runnable.
+  approved_at: 2026-12-12

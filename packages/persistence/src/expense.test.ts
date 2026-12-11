@@ -2,7 +2,12 @@ import { readFileSync } from "node:fs";
 import type pg from "pg";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CommandInputError } from "./command-runtime.js";
-import { confirmExpense, ExpenseError, type ExpenseConfirmation } from "./expense.js";
+import {
+  confirmExpense,
+  ExpenseError,
+  ExpenseRuleError,
+  type ExpenseConfirmation,
+} from "./expense.js";
 
 const harness = vi.hoisted(() => ({
   client: null as {
@@ -147,5 +152,60 @@ describe("expense command", () => {
       { match: "access.membership", rowCount: 0 },
     ]);
     await expect(confirmExpense(pool, confirmation())).rejects.toBeInstanceOf(ExpenseError);
+  });
+  it("records an expense a partner paid out of pocket with no payable and no cash", async () => {
+    const partnerPartyId = "00000000-0000-4000-8000-000000000072";
+    scripted([
+      { match: "INSERT INTO system.idempotency_record" },
+      { match: "access.membership" },
+      { match: "parties.supplier" },
+      { match: "parties.partner", rows: [{ display_name: "Socio Norte" }] },
+      { match: "INSERT INTO expenses.expense" },
+      { match: "audit.command_audit_event" },
+      { match: "system.outbox_message" },
+      { match: "UPDATE system.idempotency_record" },
+    ]);
+    const created = await confirmExpense(
+      pool,
+      confirmation({ paidByPartnerPartyId: partnerPartyId }),
+    );
+    // The script has no INSERT INTO expenses.payable step: a payable would fail the script.
+    expect(created.result).toMatchObject({
+      paymentState: "paid_by_partner",
+      payableId: null,
+      payableOpenAmountMinor: "0",
+      paidByPartnerId: partnerPartyId,
+      paidByPartnerName: "Socio Norte",
+      cashMoved: false,
+    });
+  });
+
+  it("refuses a partner-paid expense in a foreign currency before writing", async () => {
+    harness.client = null;
+    await expect(
+      confirmExpense(
+        pool,
+        confirmation({
+          currency: "USD",
+          paidByPartnerPartyId: "00000000-0000-4000-8000-000000000072",
+        }),
+      ),
+    ).rejects.toBeInstanceOf(CommandInputError);
+    expect(harness.client).toBeNull();
+  });
+
+  it("refuses a partner who is not an active partner", async () => {
+    scripted([
+      { match: "INSERT INTO system.idempotency_record" },
+      { match: "access.membership" },
+      { match: "parties.supplier" },
+      { match: "parties.partner", rowCount: 0, rows: [] },
+    ]);
+    await expect(
+      confirmExpense(
+        pool,
+        confirmation({ paidByPartnerPartyId: "00000000-0000-4000-8000-000000000072" }),
+      ),
+    ).rejects.toBeInstanceOf(ExpenseRuleError);
   });
 });

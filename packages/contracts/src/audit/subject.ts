@@ -18,6 +18,7 @@ export const knownAuditSubjectTypes = [
   "commission",
   "tax_obligation",
   "partner_withdrawal",
+  "partner_reimbursement",
   "reconciliation",
   "document",
   "ai_proposal",

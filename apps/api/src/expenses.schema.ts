@@ -24,6 +24,8 @@ const expenseFields = {
   /** Defaults to variable. Naming a recurring template requires fixed (checked in the domain). */
   costType: costType.optional(),
   recurringTemplateId: z.uuid().optional(),
+  /** A partner paid the supplier out of pocket. The company owes that partner, not the supplier. */
+  paidByPartnerPartyId: z.uuid().optional(),
 };
 
 export const expensesListQuerySchema = z.object({ costType: costType.optional() }).strict();
@@ -110,12 +112,14 @@ const confirmedExpenseSchema = z.object({
   vatAmountMinor: z.string(),
   totalAmountMinor: z.string(),
   economicAmountMinor: z.string(),
-  paymentState: z.enum(["pending", "partial", "paid"]),
-  payableId: z.uuid(),
+  paymentState: z.enum(["pending", "partial", "paid", "paid_by_partner"]),
+  payableId: z.uuid().nullable(),
   payableOpenAmountMinor: z.string(),
   cashMoved: z.literal(false),
   costType: costType,
   recurringTemplateId: z.uuid().nullable(),
+  paidByPartnerId: z.uuid().nullable(),
+  paidByPartnerName: z.string().nullable(),
 });
 
 export const confirmedExpensesSchema = z.array(confirmedExpenseSchema);

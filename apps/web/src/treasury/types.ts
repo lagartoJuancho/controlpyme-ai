@@ -25,6 +25,27 @@ export type WithdrawalRow = {
   usdAmountMinor: string | null;
 };
 
+/** Debt to one partner for expenses that partner paid out of pocket. ARS minor units. */
+export type PartnerDebtRow = {
+  partnerPartyId: string;
+  partnerName: string;
+  advancedMinor: string;
+  reimbursedMinor: string;
+  outstandingMinor: string;
+};
+
+export type ReimbursementRow = {
+  reimbursementId: string;
+  partnerPartyId: string;
+  partnerName: string;
+  financialAccountId: string;
+  accountName: string;
+  amountMinor: string;
+  currency: string;
+  reimbursedOn: string;
+  note: string | null;
+};
+
 export type TransferRow = {
   transferId: string;
   sourceAccountId: string;
@@ -56,6 +77,17 @@ export type WithdrawalInput = {
   currency: string;
   reference?: string;
   blueRateArsPerUsd?: string;
+};
+
+export type ReimbursementInput = {
+  reimbursementId: string;
+  idempotencyKey: string;
+  partnerPartyId: string;
+  financialAccountId: string;
+  amountMinor: string;
+  reimbursedOn: string;
+  currency: "ARS";
+  note?: string;
 };
 
 export type TransferInput = {

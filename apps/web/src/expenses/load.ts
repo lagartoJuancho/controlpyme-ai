@@ -54,6 +54,11 @@ export function loadExpenseSuppliers(): Promise<LoadResult<CatalogParty[]>> {
   return getJson("/catalog/suppliers");
 }
 
+/** Partners who can have paid an expense out of pocket. */
+export function loadExpensePartners(): Promise<LoadResult<CatalogParty[]>> {
+  return getJson("/treasury/partners");
+}
+
 export function loadExpenseAccounts(): Promise<LoadResult<CatalogAccount[]>> {
   return getJson("/catalog/accounts");
 }

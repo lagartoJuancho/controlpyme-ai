@@ -52,7 +52,8 @@ export type CashbookMovement = {
     | "expense_payment"
     | "commission_payment"
     | "transfer"
-    | "partner_withdrawal";
+    | "partner_withdrawal"
+    | "partner_reimbursement";
   readonly description: string;
   readonly counterparty: string;
   readonly accountId: string;
@@ -341,16 +342,19 @@ FROM (
          CASE
            WHEN position.opening_balance_id IS NOT NULL THEN 'opening'
            WHEN position.partner_withdrawal_id IS NOT NULL THEN 'partner_withdrawal'
+           WHEN position.partner_reimbursement_id IS NOT NULL THEN 'partner_reimbursement'
            ELSE 'transfer'
          END,
          CASE
            WHEN position.opening_balance_id IS NOT NULL THEN COALESCE(opening.provenance, 'Saldo inicial')
            WHEN position.partner_withdrawal_id IS NOT NULL THEN 'Retiro de socio'
+           WHEN position.partner_reimbursement_id IS NOT NULL THEN 'Reembolso a socio'
            WHEN position.direction = 'out' THEN 'Salida a ' || destination.name
            ELSE 'Entrada desde ' || source.name
          END,
          CASE
            WHEN position.partner_withdrawal_id IS NOT NULL THEN partner_party.display_name
+           WHEN position.partner_reimbursement_id IS NOT NULL THEN reimbursement_party.display_name
            ELSE ''
          END,
          position.financial_account_id::text,
@@ -367,6 +371,11 @@ FROM (
     ON withdrawal.workspace_id = position.workspace_id AND withdrawal.id = position.partner_withdrawal_id
   LEFT JOIN parties.party AS partner_party
     ON partner_party.workspace_id = withdrawal.workspace_id AND partner_party.id = withdrawal.partner_party_id
+  LEFT JOIN treasury.partner_reimbursement AS reimbursement
+    ON reimbursement.workspace_id = position.workspace_id AND reimbursement.id = position.partner_reimbursement_id
+  LEFT JOIN parties.party AS reimbursement_party
+    ON reimbursement_party.workspace_id = reimbursement.workspace_id
+   AND reimbursement_party.id = reimbursement.partner_party_id
   LEFT JOIN treasury.account_transfer AS transfer
     ON transfer.workspace_id = position.workspace_id AND transfer.id = position.account_transfer_id
   LEFT JOIN treasury.financial_account AS source

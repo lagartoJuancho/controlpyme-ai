@@ -1,4 +1,4 @@
-import { FileText, Plus, Receipt, Wallet } from "lucide-react";
+import { FileText, Plus, Receipt, UserRound, Wallet } from "lucide-react";
 import { useEffect, useState } from "react";
 import {
   Badge,
@@ -20,6 +20,7 @@ import {
   Tabs,
   FilterBar,
   FilterSelect,
+  InfoTooltip,
   Td,
   TextInput,
   Th,
@@ -44,6 +45,7 @@ import {
   saveRecurringTemplate,
   type ExpenseCommandResult,
   type ListedExpensePayment,
+  loadExpensePartners,
   loadExpenseSuppliers,
   recordPayment,
   type ExpenseOutcome,
@@ -64,13 +66,18 @@ const STATE_LABEL = {
   pending: "Pendiente",
   partial: "Parcial",
   paid: "Pagada",
+  paid_by_partner: "Pagado por socio",
 } as const;
 
 const STATE_TONE = {
   pending: "warning",
   partial: "info",
   paid: "success",
+  paid_by_partner: "info",
 } as const;
+
+const PARTNER_PAID_HELP =
+  "Si un socio pagó la factura con su plata, el gasto cuenta en el mes pero no sale de la caja. La empresa le debe ese importe al socio hasta que se lo reembolse desde Socios.";
 
 const COST_TYPE_LABEL = { fixed: "Fijo", variable: "Variable" } as const;
 const COST_FILTER_OPTIONS = [
@@ -91,6 +98,7 @@ type ExpensePreset = {
 interface ExpenseBoardProps {
   loadExpenses?: () => Promise<LoadResult<ExpenseRow[]>>;
   loadSuppliers?: () => Promise<LoadResult<CatalogParty[]>>;
+  loadPartners?: () => Promise<LoadResult<CatalogParty[]>>;
   loadAccounts?: () => Promise<LoadResult<CatalogAccount[]>>;
   loadTemplates?: () => Promise<LoadResult<RecurringTemplate[]>>;
   loadMonthly?: (year: string, month: string) => Promise<LoadResult<MonthlyRecurring>>;
@@ -106,6 +114,7 @@ interface ExpenseBoardProps {
 export function ExpenseBoard({
   loadExpenses: readExpenses = loadExpenses,
   loadSuppliers: readSuppliers = loadExpenseSuppliers,
+  loadPartners: readPartners = loadExpensePartners,
   loadAccounts: readAccounts = loadExpenseAccounts,
   loadTemplates: readTemplates = loadRecurringTemplates,
   loadMonthly: readMonthly = loadMonthlyRecurring,
@@ -119,6 +128,7 @@ export function ExpenseBoard({
 }: ExpenseBoardProps) {
   const [expenses, setExpenses] = useState<LoadResult<ExpenseRow[]> | undefined>();
   const [suppliers, setSuppliers] = useState<LoadResult<CatalogParty[]> | undefined>();
+  const [partners, setPartners] = useState<LoadResult<CatalogParty[]> | undefined>();
   const [accounts, setAccounts] = useState<LoadResult<CatalogAccount[]> | undefined>();
   const [templates, setTemplates] = useState<LoadResult<RecurringTemplate[]> | undefined>();
   const [monthly, setMonthly] = useState<LoadResult<MonthlyRecurring> | undefined>();
@@ -140,21 +150,26 @@ export function ExpenseBoard({
 
   useEffect(() => {
     let active = true;
-    void Promise.all([readExpenses(), readSuppliers(), readAccounts(), readTemplates()]).then(
-      ([nextExpenses, nextSuppliers, nextAccounts, nextTemplates]) => {
-        if (!active) {
-          return;
-        }
-        setExpenses(nextExpenses);
-        setSuppliers(nextSuppliers);
-        setAccounts(nextAccounts);
-        setTemplates(nextTemplates);
-      },
-    );
+    void Promise.all([
+      readExpenses(),
+      readSuppliers(),
+      readAccounts(),
+      readTemplates(),
+      readPartners(),
+    ]).then(([nextExpenses, nextSuppliers, nextAccounts, nextTemplates, nextPartners]) => {
+      if (!active) {
+        return;
+      }
+      setExpenses(nextExpenses);
+      setSuppliers(nextSuppliers);
+      setAccounts(nextAccounts);
+      setTemplates(nextTemplates);
+      setPartners(nextPartners);
+    });
     return () => {
       active = false;
     };
-  }, [readExpenses, readSuppliers, readAccounts, readTemplates, version]);
+  }, [readExpenses, readSuppliers, readAccounts, readTemplates, readPartners, version]);
 
   useEffect(() => {
     let active = true;
@@ -263,6 +278,11 @@ export function ExpenseBoard({
       <ExpenseForm
         key={preset?.key ?? "nuevo"}
         suppliers={suppliers.data.filter((party) => party.status === "active")}
+        partners={
+          partners?.status === "ok"
+            ? partners.data.filter((party) => party.status === "active")
+            : []
+        }
         categories={[...new Set([...EXPENSE_CATEGORIES, ...usedCategories])]}
         templates={activeTemplates}
         {...(preset === null ? {} : { preset })}
@@ -405,6 +425,7 @@ export function ExpenseBoard({
 
 function ExpenseForm({
   suppliers,
+  partners,
   categories,
   templates,
   preset,
@@ -412,6 +433,7 @@ function ExpenseForm({
   onSaved,
 }: {
   suppliers: CatalogParty[];
+  partners: CatalogParty[];
   categories: string[];
   templates: RecurringTemplate[];
   preset?: ExpensePreset;
@@ -431,11 +453,15 @@ function ExpenseForm({
   const [net, setNet] = useState("");
   const [vat, setVat] = useState("");
   const [total, setTotal] = useState("");
+  const [paidBy, setPaidBy] = useState<"company" | "partner">("company");
+  const [payerPartnerId, setPayerPartnerId] = useState("");
   const [command, setCommand] = useState(newCommand);
   const [signature, setSignature] = useState("");
   const [message, setMessage] = useState<string | undefined>();
   const [pending, setPending] = useState(false);
   const currentSignature = [
+    paidBy,
+    payerPartnerId,
     supplierPartyId,
     description,
     category,
@@ -488,8 +514,17 @@ function ExpenseForm({
           invoiceKind === "A"
             ? netAmountMinor !== undefined && vatAmountMinor !== undefined
             : totalAmountMinor !== undefined;
+        const byPartner = paidBy === "partner";
         if (pending || supplierPartyId === "" || description.trim() === "" || !amounts) {
           setMessage("Revisá los datos.");
+          return;
+        }
+        if (byPartner && payerPartnerId === "") {
+          setMessage("Elegí el socio que pagó.");
+          return;
+        }
+        if (byPartner && currency.trim().toUpperCase() !== "ARS") {
+          setMessage("Un gasto pagado por un socio se carga en ARS.");
           return;
         }
         setPending(true);
@@ -508,6 +543,7 @@ function ExpenseForm({
           ...(invoiceKind === "A" ? { netAmountMinor, vatAmountMinor } : { totalAmountMinor }),
           costType,
           ...(templateId === "" || costType !== "fixed" ? {} : { recurringTemplateId: templateId }),
+          ...(byPartner ? { paidByPartnerPartyId: payerPartnerId } : {}),
         }).then((result) => {
           setPending(false);
           if (result.outcome === "ok") {
@@ -519,6 +555,8 @@ function ExpenseForm({
             setNet("");
             setVat("");
             setTotal("");
+            setPaidBy("company");
+            setPayerPartnerId("");
             setMessage("Gasto cargado. Si lo reenviás igual, no se duplica.");
             onSaved("Gasto cargado.");
             return;
@@ -555,6 +593,40 @@ function ExpenseForm({
             ]}
             onChange={setCategory}
           />
+        </FormSection>
+        <FormSection title="Quién pagó">
+          <div className="flex items-center gap-2">
+            <SegmentedControl
+              label="Quién pagó"
+              value={paidBy}
+              fullWidth
+              onChange={(next) => {
+                setPaidBy(next === "partner" ? "partner" : "company");
+                if (next !== "partner") {
+                  setPayerPartnerId("");
+                }
+              }}
+              options={[
+                { value: "company", label: "La empresa", icon: Wallet },
+                { value: "partner", label: "Un socio", icon: UserRound },
+              ]}
+            />
+            <InfoTooltip text={PARTNER_PAID_HELP} />
+          </div>
+          {paidBy === "partner" ? (
+            <Select
+              label="Socio que pagó"
+              placeholder="Elegí un socio"
+              value={payerPartnerId}
+              searchable={partners.length > 5}
+              emptyMessage="No hay socios activos. Se cargan en Configuración."
+              options={partners.map((party) => ({
+                value: party.partyId,
+                label: party.displayName,
+              }))}
+              onChange={setPayerPartnerId}
+            />
+          ) : null}
         </FormSection>
         <FormSection title="Tipo de costo">
           <SegmentedControl
@@ -928,7 +1000,9 @@ function ExpenseTable({
             </Td>
             <Td>
               <Badge tone={STATE_TONE[expense.paymentState]}>
-                {STATE_LABEL[expense.paymentState]}
+                {expense.paymentState === "paid_by_partner"
+                  ? `Pagado por ${expense.paidByPartnerName ?? "socio"}`
+                  : STATE_LABEL[expense.paymentState]}
               </Badge>
             </Td>
           </tr>

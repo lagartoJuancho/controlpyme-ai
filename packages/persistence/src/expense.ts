@@ -7,6 +7,8 @@
  * total as both the economic expense and the payable, with no computable VAT.
  * No purchase rate, perception or withholding is calculated. Cash does not move.
  * The live payable is the total minus later payment allocations.
+ * An expense a partner paid out of pocket (Bloque 1B) has no payable and moves no
+ * cash. The company owes that partner instead, and the monthly result still counts it.
  */
 import { randomUUID } from "node:crypto";
 import { assertIso4217CurrencyCode } from "@controlpyme/shared-kernel";
@@ -61,6 +63,8 @@ export type ExpenseConfirmation = CommandIdentity & {
   /** Defaults to variable. A recurring template requires fixed. */
   readonly costType?: CostType;
   readonly recurringTemplateId?: string;
+  /** The partner who paid the supplier out of pocket. Only ARS. Excludes any payable. */
+  readonly paidByPartnerPartyId?: string;
 };
 
 export type ConfirmedExpense = {
@@ -78,12 +82,15 @@ export type ConfirmedExpense = {
   readonly vatAmountMinor: string;
   readonly totalAmountMinor: string;
   readonly economicAmountMinor: string;
-  readonly paymentState: "pending" | "partial" | "paid";
-  readonly payableId: string;
+  readonly paymentState: "pending" | "partial" | "paid" | "paid_by_partner";
+  /** Null for an expense a partner paid: it has no payable to the supplier. */
+  readonly payableId: string | null;
   readonly payableOpenAmountMinor: string;
   readonly cashMoved: false;
   readonly costType: CostType;
   readonly recurringTemplateId: string | null;
+  readonly paidByPartnerId: string | null;
+  readonly paidByPartnerName: string | null;
 };
 
 type ExpenseRow = {
@@ -103,8 +110,10 @@ type ExpenseRow = {
   payment_state: string;
   cost_type: string;
   recurring_template_id: string | null;
-  payable_id: string;
-  open_amount_minor: string;
+  paid_by_partner_id: string | null;
+  paid_by_partner_name: string | null;
+  payable_id: string | null;
+  open_amount_minor: string | null;
   allocated_amount_minor: string;
 };
 
@@ -141,6 +150,13 @@ export async function confirmExpense(
     input.recurringTemplateId === undefined
       ? null
       : requireToken(input.recurringTemplateId, "recurringTemplateId");
+  const paidByPartnerPartyId =
+    input.paidByPartnerPartyId === undefined
+      ? null
+      : requireToken(input.paidByPartnerPartyId, "paidByPartnerPartyId");
+  if (paidByPartnerPartyId !== null && currency !== "ARS") {
+    throw new CommandInputError("an expense paid by a partner is recorded in ARS");
+  }
   const payload = {
     expenseId,
     supplierPartyId,
@@ -157,6 +173,7 @@ export async function confirmExpense(
     totalAmountMinor: amounts.total.toString(),
     costType,
     recurringTemplateId,
+    paidByPartnerPartyId,
   };
 
   return executeCommand(
@@ -206,14 +223,30 @@ export async function confirmExpense(
           throw new ExpenseRuleError("La plantilla de gasto fijo no existe o está inactiva.");
         }
       }
-      const payableId = randomUUID();
+      let paidByPartnerName: string | null = null;
+      if (paidByPartnerPartyId !== null) {
+        const partner = await client.query<{ display_name: string }>(
+          `SELECT party.display_name
+           FROM parties.partner AS partner
+           JOIN parties.party AS party
+             ON party.workspace_id = partner.workspace_id AND party.id = partner.party_id
+           WHERE partner.workspace_id = $1 AND partner.party_id = $2 AND party.status = 'active'`,
+          [input.workspaceId, paidByPartnerPartyId],
+        );
+        if ((partner.rowCount ?? 0) !== 1 || partner.rows[0] === undefined) {
+          throw new ExpenseRuleError("El socio que pagó no existe o está inactivo.");
+        }
+        paidByPartnerName = partner.rows[0].display_name;
+      }
+      const paymentState = paidByPartnerPartyId === null ? "pending" : "paid_by_partner";
+      const payableId = paidByPartnerPartyId === null ? randomUUID() : null;
       await client.query(
         `INSERT INTO expenses.expense (
            workspace_id, id, supplier_party_id, description, category, expense_date,
            due_date, expected_payment_date, currency, invoice_kind, vat_computable,
            net_amount_minor, vat_amount_minor, total_amount_minor, payment_state,
-           cost_type, recurring_template_id
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'pending', $15, $16)`,
+           cost_type, recurring_template_id, paid_by_partner_id
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)`,
         [
           input.workspaceId,
           expenseId,
@@ -229,26 +262,32 @@ export async function confirmExpense(
           amounts.net.toString(),
           amounts.vat.toString(),
           amounts.total.toString(),
+          paymentState,
           costType,
           recurringTemplateId,
+          paidByPartnerPartyId,
         ],
       );
-      await client.query(
-        `INSERT INTO expenses.payable (
-           workspace_id, id, expense_id, currency, original_amount_minor,
-           paid_amount_minor, open_amount_minor
-         ) VALUES ($1, $2, $3, $4, $5, 0, $5)`,
-        [input.workspaceId, payableId, expenseId, currency, amounts.total.toString()],
-      );
+      if (payableId !== null) {
+        await client.query(
+          `INSERT INTO expenses.payable (
+             workspace_id, id, expense_id, currency, original_amount_minor,
+             paid_amount_minor, open_amount_minor
+           ) VALUES ($1, $2, $3, $4, $5, 0, $5)`,
+          [input.workspaceId, payableId, expenseId, currency, amounts.total.toString()],
+        );
+      }
       return confirmedExpense({
         ...payload,
         economicAmountMinor: amounts.net.toString(),
-        paymentState: "pending",
+        paymentState,
         payableId,
-        payableOpenAmountMinor: amounts.total.toString(),
+        payableOpenAmountMinor: payableId === null ? "0" : amounts.total.toString(),
         cashMoved: false,
         costType,
         recurringTemplateId,
+        paidByPartnerId: paidByPartnerPartyId,
+        paidByPartnerName,
       });
     },
   );
@@ -327,6 +366,8 @@ const EXPENSE_SELECT = `SELECT
          expense.payment_state,
          expense.cost_type,
          expense.recurring_template_id::text AS recurring_template_id,
+         expense.paid_by_partner_id::text AS paid_by_partner_id,
+         partner_party.display_name AS paid_by_partner_name,
          payable.id::text AS payable_id,
          payable.open_amount_minor::text AS open_amount_minor,
          COALESCE((
@@ -336,15 +377,54 @@ const EXPENSE_SELECT = `SELECT
              AND allocation.expense_id = expense.id
          ), 0)::text AS allocated_amount_minor
        FROM expenses.expense AS expense
-       JOIN expenses.payable AS payable
+       LEFT JOIN expenses.payable AS payable
          ON payable.workspace_id = expense.workspace_id
-        AND payable.expense_id = expense.id`;
+        AND payable.expense_id = expense.id
+       LEFT JOIN parties.party AS partner_party
+         ON partner_party.workspace_id = expense.workspace_id
+        AND partner_party.id = expense.paid_by_partner_id`;
 
 function toConfirmedExpense(row: ExpenseRow): ConfirmedExpense {
   if (row.invoice_kind !== "A" && row.invoice_kind !== "C") {
     throw new ExpenseError("confirmed expense invoice kind is not A or C");
   }
-  if (row.payment_state !== "pending") {
+  const common = {
+    expenseId: row.expense_id,
+    supplierPartyId: row.supplier_party_id,
+    description: row.description,
+    category: row.category,
+    expenseDate: row.expense_date,
+    dueDate: row.due_date,
+    expectedPaymentDate: row.expected_payment_date,
+    currency: row.currency.trim(),
+    invoiceKind: row.invoice_kind as "A" | "C",
+    vatComputable: row.vat_computable,
+    netAmountMinor: row.net_amount_minor,
+    vatAmountMinor: row.vat_amount_minor,
+    totalAmountMinor: row.total_amount_minor,
+    economicAmountMinor: row.net_amount_minor,
+    cashMoved: false as const,
+    costType: row.cost_type === "fixed" ? ("fixed" as const) : ("variable" as const),
+    recurringTemplateId: row.recurring_template_id,
+    paidByPartnerId: row.paid_by_partner_id,
+    paidByPartnerName: row.paid_by_partner_name,
+  };
+  if (row.paid_by_partner_id !== null) {
+    if (row.payment_state !== "paid_by_partner" || row.payable_id !== null) {
+      throw new ExpenseError("expense paid by a partner keeps no payable");
+    }
+    return confirmedExpense({
+      ...common,
+      paymentState: "paid_by_partner",
+      payableId: null,
+      payableOpenAmountMinor: "0",
+    });
+  }
+  if (
+    row.payment_state !== "pending" ||
+    row.payable_id === null ||
+    row.open_amount_minor === null
+  ) {
     throw new ExpenseError("confirmed expense keeps the pending payment snapshot");
   }
   const original = BigInt(row.open_amount_minor);
@@ -354,26 +434,10 @@ function toConfirmedExpense(row: ExpenseRow): ConfirmedExpense {
   }
   const open = original - allocated;
   return confirmedExpense({
-    expenseId: row.expense_id,
-    supplierPartyId: row.supplier_party_id,
-    description: row.description,
-    category: row.category,
-    expenseDate: row.expense_date,
-    dueDate: row.due_date,
-    expectedPaymentDate: row.expected_payment_date,
-    currency: row.currency.trim(),
-    invoiceKind: row.invoice_kind,
-    vatComputable: row.vat_computable,
-    netAmountMinor: row.net_amount_minor,
-    vatAmountMinor: row.vat_amount_minor,
-    totalAmountMinor: row.total_amount_minor,
-    economicAmountMinor: row.net_amount_minor,
+    ...common,
     paymentState: open === original ? "pending" : open === 0n ? "paid" : "partial",
     payableId: row.payable_id,
     payableOpenAmountMinor: open.toString(),
-    cashMoved: false,
-    costType: row.cost_type === "fixed" ? "fixed" : "variable",
-    recurringTemplateId: row.recurring_template_id,
   });
 }
 

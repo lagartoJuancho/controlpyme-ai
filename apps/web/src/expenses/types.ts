@@ -1,4 +1,5 @@
-export type PaymentState = "pending" | "partial" | "paid";
+/** paid_by_partner: a partner paid the supplier; the company owes that partner. */
+export type PaymentState = "pending" | "partial" | "paid" | "paid_by_partner";
 
 /** Fixed costs repeat every month. Variable ones do not. */
 export type CostType = "fixed" | "variable";
@@ -20,6 +21,8 @@ export type ExpenseRow = {
   payableOpenAmountMinor: string;
   costType: CostType;
   recurringTemplateId: string | null;
+  paidByPartnerId: string | null;
+  paidByPartnerName: string | null;
 };
 
 export type ExpenseInput = {
@@ -38,6 +41,7 @@ export type ExpenseInput = {
   totalAmountMinor?: string;
   costType: CostType;
   recurringTemplateId?: string;
+  paidByPartnerPartyId?: string;
 };
 
 /** A fixed expense the company expects every month. It is a forecast, not a payable. */

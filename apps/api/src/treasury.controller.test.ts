@@ -4,11 +4,13 @@ import { parseRuntimeConfig } from "@controlpyme/config";
 import { startObservability, type ObservabilityRuntime } from "@controlpyme/observability";
 import {
   IdempotencyConflictError,
+  PartnerReimbursementError,
   TreasuryPositionError,
   createInMemoryPreTenantAccess,
   type CatalogRead,
   type InMemoryPreTenantAccess,
   type OpeningBalanceRecording,
+  type PartnerReimbursementRecording,
 } from "@controlpyme/persistence";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { createApiApp } from "./server.js";
@@ -316,6 +318,161 @@ describe("treasury HTTP", () => {
   });
 });
 
+describe("partner reimbursement HTTP", () => {
+  it("records a reimbursement for an operator and replays the same key", async () => {
+    const seen: PartnerReimbursementRecording[] = [];
+    const operator = await boot(
+      "OPERATOR",
+      catalog({
+        recordPartnerReimbursement: async (input) => {
+          seen.push(input);
+          return {
+            replayed:
+              seen.filter((item) => item.idempotencyKey === input.idempotencyKey).length > 1,
+            commandId: COMMAND,
+            result: {
+              reimbursementId: input.reimbursementId,
+              partnerPartyId: input.partnerPartyId,
+              financialAccountId: input.financialAccountId,
+              amountMinor: input.amountMinor,
+              currency: "ARS",
+              reimbursedOn: input.reimbursedOn,
+              note: input.note ?? null,
+              outstandingAfterMinor: "28400",
+              cashMovementId: MOVEMENT,
+              cashMoved: true,
+              expenseGenerated: false,
+              payableCreated: false,
+            },
+          };
+        },
+      }),
+    );
+    const headers = { ...writeHeaders(operator), "idempotency-key": "reimburse-1" };
+    const body = reimbursementBody();
+    const created = await operator.http.inject({
+      method: "POST",
+      url: "/treasury/reimbursements",
+      headers,
+      payload: body,
+    });
+    expect(created.statusCode).toBe(200);
+    expect(created.json()).toMatchObject({
+      replayed: false,
+      reimbursement: {
+        amountMinor: "20000",
+        currency: "ARS",
+        outstandingAfterMinor: "28400",
+        cashMoved: true,
+        expenseGenerated: false,
+        payableCreated: false,
+      },
+    });
+    expect(seen[0]).toMatchObject({ amountMinor: "20000", note: "reembolso de la prensa" });
+
+    const replay = await operator.http.inject({
+      method: "POST",
+      url: "/treasury/reimbursements",
+      headers,
+      payload: body,
+    });
+    expect(replay.statusCode).toBe(200);
+    expect(replay.json()).toMatchObject({ replayed: true });
+  });
+
+  it("returns the domain message when a reimbursement exceeds the debt", async () => {
+    const operator = await boot(
+      "OPERATOR",
+      catalog({
+        recordPartnerReimbursement: async () => {
+          throw new PartnerReimbursementError(
+            "El reembolso supera el saldo pendiente con el socio ($ 484,00).",
+          );
+        },
+      }),
+    );
+    const response = await operator.http.inject({
+      method: "POST",
+      url: "/treasury/reimbursements",
+      headers: { ...writeHeaders(operator), "idempotency-key": "reimburse-big" },
+      payload: { ...reimbursementBody(), amountMinor: "48401" },
+    });
+    expect(response.statusCode).toBe(422);
+    expect(response.json()).toEqual({
+      error: "El reembolso supera el saldo pendiente con el socio ($ 484,00).",
+    });
+  });
+
+  it("refuses a foreign currency and a seller who tries to reimburse", async () => {
+    const seller = await boot("SELLER", catalog());
+    const denied = await seller.http.inject({
+      method: "POST",
+      url: "/treasury/reimbursements",
+      headers: { ...writeHeaders(seller), "idempotency-key": "reimburse-seller" },
+      payload: reimbursementBody(),
+    });
+    expect(denied.statusCode).toBe(403);
+
+    const operator = await boot("OPERATOR", catalog());
+    const invalid = await operator.http.inject({
+      method: "POST",
+      url: "/treasury/reimbursements",
+      headers: { ...writeHeaders(operator), "idempotency-key": "reimburse-usd" },
+      payload: { ...reimbursementBody(), currency: "USD" },
+    });
+    expect(invalid.statusCode).toBe(400);
+  });
+
+  it("shows the debt per partner and the reimbursement history to a seller", async () => {
+    const seller = await boot(
+      "SELLER",
+      catalog({
+        readPartnerDebts: async () => ({
+          partners: [
+            {
+              partnerPartyId: PARTNER,
+              partnerName: "Socio Norte",
+              advancedMinor: "48400",
+              reimbursedMinor: "20000",
+              outstandingMinor: "28400",
+            },
+          ],
+          totalOutstandingMinor: "28400",
+        }),
+        listPartnerReimbursements: async () => [
+          {
+            reimbursementId: WITHDRAWAL,
+            partnerPartyId: PARTNER,
+            partnerName: "Socio Norte",
+            financialAccountId: ACCOUNT,
+            accountName: "Efectivo",
+            amountMinor: "20000",
+            currency: "ARS",
+            reimbursedOn: "2026-12-10",
+            note: null,
+          },
+        ],
+      }),
+    );
+    const debts = await seller.http.inject({
+      method: "GET",
+      url: "/treasury/partner-debts",
+      headers: { cookie: `${SESSION_COOKIE_NAME}=${seller.session}` },
+    });
+    expect(debts.statusCode).toBe(200);
+    expect(debts.json()).toMatchObject({ totalOutstandingMinor: "28400" });
+    const list = await seller.http.inject({
+      method: "GET",
+      url: "/treasury/reimbursements",
+      headers: { cookie: `${SESSION_COOKIE_NAME}=${seller.session}` },
+    });
+    expect(list.statusCode).toBe(200);
+    expect(list.json()).toEqual([
+      expect.objectContaining({ amountMinor: "20000", partnerName: "Socio Norte" }),
+    ]);
+  });
+});
+
 function recordOpening(seen: OpeningBalanceRecording[]): CatalogRead["recordOpeningBalance"] {
   return async (input) => {
     const previous = seen.find((item) => item.idempotencyKey === input.idempotencyKey);
@@ -350,6 +507,18 @@ function openingBody() {
     balanceDate: "2026-11-15",
     currency: "ARS",
     provenance: "arqueo de noviembre",
+  };
+}
+
+function reimbursementBody() {
+  return {
+    reimbursementId: WITHDRAWAL,
+    partnerPartyId: PARTNER,
+    financialAccountId: ACCOUNT,
+    amountMinor: "20000",
+    reimbursedOn: "2026-12-10",
+    currency: "ARS",
+    note: "reembolso de la prensa",
   };
 }
 
@@ -447,11 +616,16 @@ function catalog(overrides: Partial<CatalogRead> = {}): CatalogRead {
     },
     listOpeningBalances: async () => [],
     listPartnerWithdrawals: async () => [],
+    listPartnerReimbursements: async () => [],
+    readPartnerDebts: async () => ({ partners: [], totalOutstandingMinor: "0" }),
     listAccountTransfers: async () => [],
     recordOpeningBalance: async () => {
       throw new Error("not used");
     },
     recordPartnerWithdrawal: async () => {
+      throw new Error("not used");
+    },
+    recordPartnerReimbursement: async () => {
       throw new Error("not used");
     },
     recordAccountTransfer: async () => {

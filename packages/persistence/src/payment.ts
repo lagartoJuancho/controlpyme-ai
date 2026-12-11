@@ -187,6 +187,16 @@ export async function recordPayment(
 
       const locked: LockedExpense[] = [];
       for (const allocation of allocations) {
+        // A partner paid this expense out of pocket: it never takes a payment from company cash.
+        const partnerPaid = await client.query<{ paid_by_partner_id: string | null }>(
+          `SELECT paid_by_partner_id::text AS paid_by_partner_id
+           FROM expenses.expense
+           WHERE workspace_id = $1 AND id = $2`,
+          [input.workspaceId, allocation.expenseId],
+        );
+        if (partnerPaid.rows[0]?.paid_by_partner_id) {
+          throw new PaymentError("un gasto pagado por un socio no admite pagos desde caja");
+        }
         const expense = await client.query<{
           supplier_party_id: string;
           currency: string;

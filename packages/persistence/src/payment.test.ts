@@ -88,6 +88,7 @@ const expense = {
     },
   ],
 };
+const notPartnerPaid = { match: "paid_by_partner_id", rows: [{ paid_by_partner_id: null }] };
 const audit = { match: "audit.command_audit_event" };
 const outbox = { match: "system.outbox_message" };
 const complete = { match: "UPDATE system.idempotency_record" };
@@ -134,6 +135,7 @@ describe("payment command", () => {
       membership,
       supplier,
       cash,
+      notPartnerPaid,
       expense,
       { match: "INSERT INTO treasury.payment" },
       { match: "INSERT INTO treasury.cash_movement" },
@@ -179,6 +181,7 @@ describe("payment command", () => {
       membership,
       supplier,
       cash,
+      notPartnerPaid,
       {
         ...expense,
         rows: [
@@ -194,5 +197,18 @@ describe("payment command", () => {
     await expect(
       recordPayment(pool, recording({ allocations: [{ expenseId, amountMinor: "40000" }] })),
     ).rejects.toBeInstanceOf(PaymentError);
+  });
+
+  it("rejects a payment allocated to an expense a partner paid, before any movement", async () => {
+    scripted([
+      claimed,
+      membership,
+      supplier,
+      cash,
+      { match: "paid_by_partner_id", rows: [{ paid_by_partner_id: supplierPartyId }] },
+    ]);
+    await expect(
+      recordPayment(pool, recording({ allocations: [{ expenseId, amountMinor: "40000" }] })),
+    ).rejects.toThrow("un gasto pagado por un socio no admite pagos desde caja");
   });
 });

@@ -1,4 +1,4 @@
-import { ArrowLeftRight, DollarSign, HandCoins, Landmark, Plus, Wallet } from "lucide-react";
+import { ArrowLeftRight, DollarSign, HandCoins, Landmark, Plus, Undo2, Wallet } from "lucide-react";
 import { useEffect, useState } from "react";
 import {
   Button,
@@ -19,25 +19,39 @@ import { ChecksReceivableLoader } from "../checks/ChecksReceivableBox.js";
 import { loadChecks } from "../checks/load.js";
 import type { ReceivedCheckRow } from "../checks/types.js";
 import { usdMinorFromArsAtRate } from "../money/blue-dollar.js";
-import { formatUsdMinor } from "../money/format-ars.js";
+import { formatArsMinor, formatUsdMinor } from "../money/format-ars.js";
 import { parseBlueRate } from "../money/parse-blue-rate.js";
 import { parseArsToMinor } from "../money/parse-ars.js";
-import { Ledger, OpeningTable, TransferTable, WithdrawalTable } from "./MovementTables.js";
+import {
+  Ledger,
+  OpeningTable,
+  PartnerDebtTable,
+  ReimbursementTable,
+  TransferTable,
+  WithdrawalTable,
+} from "./MovementTables.js";
 import {
   loadOpenings,
+  loadPartnerDebts,
+  loadReimbursements,
   loadTransfers,
   loadTreasuryAccounts,
   loadTreasuryPartners,
   loadTreasurySession,
   loadWithdrawals,
   recordOpening,
+  recordReimbursement,
   recordTransfer,
   recordWithdrawal,
+  type ReimbursementOutcome,
   type TreasuryOutcome,
 } from "./load.js";
 import type {
   OpeningInput,
   OpeningRow,
+  PartnerDebtRow,
+  ReimbursementInput,
+  ReimbursementRow,
   TransferInput,
   TransferRow,
   TreasurySession,
@@ -49,13 +63,16 @@ interface TreasuryPanelProps {
   loadOpenings?: () => Promise<LoadResult<OpeningRow[]>>;
   loadWithdrawals?: () => Promise<LoadResult<WithdrawalRow[]>>;
   loadTransfers?: () => Promise<LoadResult<TransferRow[]>>;
+  loadPartnerDebts?: () => Promise<LoadResult<PartnerDebtRow[]>>;
+  loadReimbursements?: () => Promise<LoadResult<ReimbursementRow[]>>;
   loadPartners?: () => Promise<LoadResult<CatalogParty[]>>;
   loadAccounts?: () => Promise<LoadResult<CatalogAccount[]>>;
   session?: () => Promise<TreasurySession>;
   recordOpening?: typeof recordOpening;
   recordWithdrawal?: typeof recordWithdrawal;
   recordTransfer?: typeof recordTransfer;
-  focus?: "all" | "opening" | "withdrawal" | "transfer" | "movements";
+  recordReimbursement?: typeof recordReimbursement;
+  focus?: "all" | "opening" | "withdrawal" | "transfer" | "reimbursement" | "movements";
   layout?: "inline" | "drawers";
   initialDrawer?: string | null;
   loadChecks?: () => Promise<LoadResult<ReceivedCheckRow[]>>;
@@ -65,12 +82,15 @@ export function TreasuryPanel({
   loadOpenings: readOpenings = loadOpenings,
   loadWithdrawals: readWithdrawals = loadWithdrawals,
   loadTransfers: readTransfers = loadTransfers,
+  loadPartnerDebts: readPartnerDebts = loadPartnerDebts,
+  loadReimbursements: readReimbursements = loadReimbursements,
   loadPartners: readPartners = loadTreasuryPartners,
   loadAccounts: readAccounts = loadTreasuryAccounts,
   session = loadTreasurySession,
   recordOpening: saveOpening = recordOpening,
   recordWithdrawal: saveWithdrawal = recordWithdrawal,
   recordTransfer: saveTransfer = recordTransfer,
+  recordReimbursement: saveReimbursement = recordReimbursement,
   focus = "all",
   layout = "inline",
   initialDrawer = null,
@@ -79,14 +99,16 @@ export function TreasuryPanel({
   const [openings, setOpenings] = useState<LoadResult<OpeningRow[]> | undefined>();
   const [withdrawals, setWithdrawals] = useState<LoadResult<WithdrawalRow[]> | undefined>();
   const [transfers, setTransfers] = useState<LoadResult<TransferRow[]> | undefined>();
+  const [debts, setDebts] = useState<LoadResult<PartnerDebtRow[]> | undefined>();
+  const [reimbursements, setReimbursements] = useState<
+    LoadResult<ReimbursementRow[]> | undefined
+  >();
   const [partners, setPartners] = useState<LoadResult<CatalogParty[]> | undefined>();
   const [accounts, setAccounts] = useState<LoadResult<CatalogAccount[]> | undefined>();
   const [write, setWrite] = useState<TreasurySession>({ status: "hidden" });
   const [version, setVersion] = useState(0);
-  const [drawer, setDrawer] = useState<"opening" | "withdrawal" | "transfer" | null>(
-    initialDrawer === "opening" || initialDrawer === "withdrawal" || initialDrawer === "transfer"
-      ? initialDrawer
-      : null,
+  const [drawer, setDrawer] = useState<DrawerKind | null>(
+    isDrawerKind(initialDrawer) ? initialDrawer : null,
   );
   const toast = useToast();
 
@@ -98,20 +120,43 @@ export function TreasuryPanel({
       readTransfers(),
       readPartners(),
       readAccounts(),
-    ]).then(([nextOpenings, nextWithdrawals, nextTransfers, nextPartners, nextAccounts]) => {
-      if (!active) {
-        return;
-      }
-      setOpenings(nextOpenings);
-      setWithdrawals(nextWithdrawals);
-      setTransfers(nextTransfers);
-      setPartners(nextPartners);
-      setAccounts(nextAccounts);
-    });
+      readPartnerDebts(),
+      readReimbursements(),
+    ]).then(
+      ([
+        nextOpenings,
+        nextWithdrawals,
+        nextTransfers,
+        nextPartners,
+        nextAccounts,
+        nextDebts,
+        nextReimbursements,
+      ]) => {
+        if (!active) {
+          return;
+        }
+        setOpenings(nextOpenings);
+        setWithdrawals(nextWithdrawals);
+        setTransfers(nextTransfers);
+        setPartners(nextPartners);
+        setAccounts(nextAccounts);
+        setDebts(nextDebts);
+        setReimbursements(nextReimbursements);
+      },
+    );
     return () => {
       active = false;
     };
-  }, [readOpenings, readWithdrawals, readTransfers, readPartners, readAccounts, version]);
+  }, [
+    readOpenings,
+    readWithdrawals,
+    readTransfers,
+    readPartners,
+    readAccounts,
+    readPartnerDebts,
+    readReimbursements,
+    version,
+  ]);
 
   useEffect(() => {
     let active = true;
@@ -145,7 +190,11 @@ export function TreasuryPanel({
     setDrawer(null);
     toast(message);
   };
-  const shows = (kind: "opening" | "withdrawal" | "transfer") => focus === "all" || focus === kind;
+  const shows = (kind: "opening" | "withdrawal" | "transfer" | "reimbursement") =>
+    focus === "all" || focus === kind;
+  /** Socios shows the partner debt next to withdrawals; the reimbursement lives there too. */
+  const showsDebts = focus === "all" || focus === "withdrawal" || focus === "reimbursement";
+  const debtRows = debts?.status === "ok" ? debts.data : [];
 
   const openingForm = (onSaved: (message: string) => void) =>
     canWrite && ready !== undefined ? (
@@ -161,6 +210,15 @@ export function TreasuryPanel({
         accounts={money}
         partners={partnerRows.filter((party) => party.status === "active")}
         submit={(input) => saveWithdrawal(ready.csrfToken, input)}
+        onSaved={onSaved}
+      />
+    ) : null;
+  const reimbursementForm = (onSaved: (message: string) => void) =>
+    canWrite && ready !== undefined ? (
+      <ReimbursementForm
+        accounts={money}
+        debts={debtRows}
+        submit={(input) => saveReimbursement(ready.csrfToken, input)}
         onSaved={onSaved}
       />
     ) : null;
@@ -188,6 +246,11 @@ export function TreasuryPanel({
               Registrar retiro
             </Button>
           ) : null}
+          {showsDebts ? (
+            <Button icon={Undo2} onClick={() => setDrawer("reimbursement")}>
+              Registrar reembolso
+            </Button>
+          ) : null}
           {shows("transfer") ? (
             <Button icon={ArrowLeftRight} onClick={() => setDrawer("transfer")}>
               Transferir
@@ -197,6 +260,7 @@ export function TreasuryPanel({
       ) : null}
       {layout === "inline" && shows("opening") ? openingForm(reload) : null}
       {layout === "inline" && shows("withdrawal") ? withdrawalForm(reload) : null}
+      {layout === "inline" && showsDebts ? reimbursementForm(reload) : null}
       {layout === "inline" && shows("transfer") ? transferForm(reload) : null}
       <Drawer
         open={layout === "drawers" && drawer === "opening"}
@@ -215,6 +279,14 @@ export function TreasuryPanel({
         {withdrawalForm(savedInDrawer)}
       </Drawer>
       <Drawer
+        open={layout === "drawers" && drawer === "reimbursement"}
+        title="Registrar reembolso"
+        description="Devuelve a un socio un gasto que pagó de su bolsillo. Sale de caja y baja la deuda. No es un gasto nuevo."
+        onClose={() => setDrawer(null)}
+      >
+        {reimbursementForm(savedInDrawer)}
+      </Drawer>
+      <Drawer
         open={layout === "drawers" && drawer === "transfer"}
         title="Transferir"
         description="Mueve dinero entre dos cuentas propias. No cambia la caja total."
@@ -227,6 +299,8 @@ export function TreasuryPanel({
       {shows("withdrawal") ? (
         <WithdrawalTable rows={withdrawals} accounts={accountRows} partners={partnerRows} />
       ) : null}
+      {showsDebts ? <PartnerDebtTable rows={debts} /> : null}
+      {showsDebts ? <ReimbursementTable rows={reimbursements} /> : null}
       {shows("transfer") ? <TransferTable rows={transfers} accounts={accountRows} /> : null}
       {focus === "opening" ? (
         <p className="hint">
@@ -240,6 +314,148 @@ export function TreasuryPanel({
         <p className="hint">La transferencia no incluye comisiones del banco.</p>
       ) : null}
     </section>
+  );
+}
+
+type DrawerKind = "opening" | "withdrawal" | "transfer" | "reimbursement";
+
+function isDrawerKind(value: string | null): value is DrawerKind {
+  return (
+    value === "opening" ||
+    value === "withdrawal" ||
+    value === "transfer" ||
+    value === "reimbursement"
+  );
+}
+
+function ReimbursementForm({
+  accounts,
+  debts,
+  submit,
+  onSaved,
+}: {
+  accounts: CatalogAccount[];
+  debts: PartnerDebtRow[];
+  submit: (input: ReimbursementInput) => Promise<ReimbursementOutcome>;
+  onSaved: (message: string) => void;
+}) {
+  const owed = debts.filter((row) => BigInt(row.outstandingMinor) > 0n);
+  const [partnerId, setPartnerId] = useState("");
+  const [accountId, setAccountId] = useState("");
+  const [amount, setAmount] = useState("");
+  const [reimbursedOn, setReimbursedOn] = useState(today);
+  const [note, setNote] = useState("");
+  const [command, setCommand] = useState(newCommand);
+  const [signature, setSignature] = useState("");
+  const [message, setMessage] = useState<string | undefined>();
+  const [pending, setPending] = useState(false);
+  const currentSignature = [partnerId, accountId, amount, reimbursedOn, note].join("\n");
+  if (currentSignature !== signature) {
+    setSignature(currentSignature);
+    setCommand(newCommand());
+  }
+  const chosen = owed.find((row) => row.partnerPartyId === partnerId);
+
+  /** Choosing the partner prefills the amount with what the company still owes them. */
+  const choosePartner = (id: string) => {
+    setPartnerId(id);
+    const row = owed.find((item) => item.partnerPartyId === id);
+    setAmount(row === undefined ? "" : formatArsMinor(row.outstandingMinor).replace("$ ", ""));
+  };
+
+  return (
+    <form
+      className="form"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const amountMinor = parseArsToMinor(amount);
+        if (pending || partnerId === "" || accountId === "" || amountMinor === undefined) {
+          setMessage("Revisá los datos.");
+          return;
+        }
+        setPending(true);
+        setMessage(undefined);
+        void submit({
+          reimbursementId: command.id,
+          idempotencyKey: command.idempotencyKey,
+          partnerPartyId: partnerId,
+          financialAccountId: accountId,
+          amountMinor,
+          reimbursedOn,
+          currency: "ARS",
+          ...(note.trim() === "" ? {} : { note: note.trim() }),
+        }).then((result) => {
+          setPending(false);
+          if (result.outcome === "ok") {
+            setPartnerId("");
+            setAccountId("");
+            setAmount("");
+            setNote("");
+            setMessage("Reembolso guardado. Si lo reenviás igual, no se duplica.");
+            onSaved("Reembolso guardado.");
+            return;
+          }
+          setMessage(result.message ?? outcomeMessage(result.outcome));
+        });
+      }}
+    >
+      <fieldset>
+        <legend>Reembolso a socio</legend>
+        <FormSection title="Quién y de dónde">
+          <Select
+            label="Socio"
+            placeholder="Elegí un socio"
+            value={partnerId}
+            searchable={owed.length > 5}
+            emptyMessage="No hay socios con gastos pendientes de reembolso."
+            options={owed.map((row) => ({
+              value: row.partnerPartyId,
+              label: row.partnerName,
+              description: `Debe ${formatArsMinor(row.outstandingMinor)}`,
+            }))}
+            onChange={choosePartner}
+          />
+          <AccountSelect
+            label="Cuenta"
+            value={accountId}
+            accounts={accounts}
+            onChange={setAccountId}
+          />
+        </FormSection>
+        <FormSection title="Importe">
+          <FormGrid>
+            <MoneyInput
+              label="Importe"
+              currency="ARS"
+              value={amount}
+              placeholder="0,00"
+              hint={
+                chosen === undefined
+                  ? undefined
+                  : `Saldo pendiente: ${formatArsMinor(chosen.outstandingMinor)}`
+              }
+              onChange={(event) => setAmount(event.target.value)}
+            />
+            <DateInput
+              label="Fecha"
+              value={reimbursedOn}
+              onChange={(event) => setReimbursedOn(event.target.value)}
+            />
+          </FormGrid>
+          <TextInput
+            label="Nota"
+            value={note}
+            placeholder="Opcional"
+            onChange={(event) => setNote(event.target.value)}
+          />
+        </FormSection>
+        <FormFooter message={message}>
+          <Button type="submit" pending={pending}>
+            Registrar reembolso
+          </Button>
+        </FormFooter>
+      </fieldset>
+    </form>
   );
 }
 

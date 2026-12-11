@@ -1,5 +1,6 @@
 /**
- * Opening balances, partner withdrawals and account transfers (EP-14-013).
+ * Opening balances, partner withdrawals, account transfers (EP-14-013) and
+ * partner reimbursements (Bloque 1B).
  *
  * An active admin or operator records one opening balance per cash account, with
  * the date and provenance they submit. That movement is not period income. An
@@ -11,6 +12,9 @@
  * The blue-dollar quote is optional; when present, the USD cents are calculated
  * once and stored. Capital contributions, bank fees, commissions and cash
  * adjustments are absent.
+ * A partner reimbursement repays an expense a partner paid out of pocket. It is
+ * one outgoing ARS movement that lowers the debt to that partner. It never adds
+ * an expense, so the monthly result is unchanged. It is not a withdrawal.
  */
 import { randomUUID } from "node:crypto";
 import { assertIso4217CurrencyCode } from "@controlpyme/shared-kernel";
@@ -26,6 +30,14 @@ export class TreasuryPositionError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "TreasuryPositionError";
+  }
+}
+
+/** A reimbursement rule the user can act on. The message is shown in Spanish. */
+export class PartnerReimbursementError extends TreasuryPositionError {
+  constructor(message: string) {
+    super(message);
+    this.name = "PartnerReimbursementError";
   }
 }
 
@@ -115,6 +127,57 @@ export type RecordedAccountTransfer = {
   readonly destinationMovementId: string;
   readonly consolidatedUnchanged: boolean;
   readonly expenseGenerated: false;
+};
+
+export type PartnerReimbursementRecording = CommandIdentity & {
+  readonly reimbursementId: string;
+  readonly partnerPartyId: string;
+  readonly financialAccountId: string;
+  readonly amountMinor: string;
+  readonly reimbursedOn: string;
+  readonly currency: string;
+  readonly note?: string;
+};
+
+export type RecordedPartnerReimbursement = {
+  readonly reimbursementId: string;
+  readonly partnerPartyId: string;
+  readonly financialAccountId: string;
+  readonly amountMinor: string;
+  readonly currency: string;
+  readonly reimbursedOn: string;
+  readonly note: string | null;
+  readonly outstandingAfterMinor: string;
+  readonly cashMovementId: string;
+  readonly cashMoved: true;
+  readonly expenseGenerated: false;
+  readonly payableCreated: false;
+};
+
+export type ListedPartnerReimbursement = {
+  readonly reimbursementId: string;
+  readonly partnerPartyId: string;
+  readonly partnerName: string;
+  readonly financialAccountId: string;
+  readonly accountName: string;
+  readonly amountMinor: string;
+  readonly currency: string;
+  readonly reimbursedOn: string;
+  readonly note: string | null;
+};
+
+/** What the company owes one partner for expenses that partner paid out of pocket. */
+export type PartnerDebt = {
+  readonly partnerPartyId: string;
+  readonly partnerName: string;
+  readonly advancedMinor: string;
+  readonly reimbursedMinor: string;
+  readonly outstandingMinor: string;
+};
+
+export type PartnerDebtSummary = {
+  readonly partners: readonly PartnerDebt[];
+  readonly totalOutstandingMinor: string;
 };
 
 export async function recordOpeningBalance(
@@ -662,13 +725,15 @@ async function insertPositionMovement(
     openingBalanceId?: string;
     partnerWithdrawalId?: string;
     accountTransferId?: string;
+    partnerReimbursementId?: string;
   },
 ): Promise<void> {
   await client.query(
     `INSERT INTO treasury.cash_position_movement (
        workspace_id, id, financial_account_id, direction, currency, amount_minor,
-       movement_date, opening_balance_id, partner_withdrawal_id, account_transfer_id
-     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+       movement_date, opening_balance_id, partner_withdrawal_id, account_transfer_id,
+       partner_reimbursement_id
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
     [
       input.workspaceId,
       input.movementId,
@@ -680,7 +745,252 @@ async function insertPositionMovement(
       input.openingBalanceId ?? null,
       input.partnerWithdrawalId ?? null,
       input.accountTransferId ?? null,
+      input.partnerReimbursementId ?? null,
     ],
+  );
+}
+
+export async function recordPartnerReimbursement(
+  pool: pg.Pool,
+  input: PartnerReimbursementRecording,
+): Promise<CommandSuccess<RecordedPartnerReimbursement>> {
+  const actorId = requireActor(input.actorId, "record a partner reimbursement");
+  const reimbursementId = requireToken(input.reimbursementId, "reimbursementId");
+  const partnerPartyId = requireToken(input.partnerPartyId, "partnerPartyId");
+  const financialAccountId = requireToken(input.financialAccountId, "financialAccountId");
+  const amount = requireMinor(input.amountMinor, "amountMinor");
+  const reimbursedOn = requireDate(input.reimbursedOn, "reimbursedOn");
+  const currency = requireCurrency(input.currency);
+  if (currency !== "ARS") {
+    throw new CommandInputError("partner reimbursements are recorded in ARS");
+  }
+  const note = optionalText(input.note, "note");
+  const payload = {
+    reimbursementId,
+    partnerPartyId,
+    financialAccountId,
+    amountMinor: amount.toString(),
+    currency,
+    reimbursedOn,
+    note,
+  };
+  return executeCommand(
+    pool,
+    command(input, actorId, {
+      scope: "treasury.partner_reimbursement",
+      action: "treasury.partner_reimbursement.record",
+      subjectType: "partner_reimbursement",
+      subjectId: reimbursementId,
+      outboxType: "treasury.partner_reimbursement.recorded",
+      payload,
+    }),
+    async (client) => {
+      await requireMembership(
+        client,
+        input.workspaceId,
+        actorId,
+        ["ADMIN", "OPERATOR"],
+        "record a partner reimbursement",
+      );
+      // Locking the partner serializes concurrent reimbursements to the same partner,
+      // so two requests cannot both pass the outstanding-balance check.
+      const partner = await client.query(
+        `SELECT 1
+         FROM parties.partner AS partner
+         JOIN parties.party AS party
+           ON party.workspace_id = partner.workspace_id AND party.id = partner.party_id
+         WHERE partner.workspace_id = $1 AND partner.party_id = $2 AND party.status = 'active'
+         FOR UPDATE OF partner`,
+        [input.workspaceId, partnerPartyId],
+      );
+      if ((partner.rowCount ?? 0) !== 1) {
+        throw new PartnerReimbursementError("El socio tiene que estar activo en esta empresa.");
+      }
+      const account = await readCashAccount(client, input.workspaceId, financialAccountId);
+      assertCashAccount(account, currency, "partner reimbursement");
+      const outstanding = await readPartnerOutstanding(client, input.workspaceId, partnerPartyId);
+      if (outstanding <= 0n) {
+        throw new PartnerReimbursementError("No hay saldo pendiente con este socio.");
+      }
+      if (amount > outstanding) {
+        throw new PartnerReimbursementError(
+          `El reembolso supera el saldo pendiente con el socio (${formatArsMinor(outstanding)}).`,
+        );
+      }
+      await client.query(
+        `INSERT INTO treasury.partner_reimbursement (
+           workspace_id, id, partner_party_id, financial_account_id, currency,
+           amount_minor, reimbursed_on, note
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [
+          input.workspaceId,
+          reimbursementId,
+          partnerPartyId,
+          financialAccountId,
+          currency,
+          amount.toString(),
+          reimbursedOn,
+          note,
+        ],
+      );
+      const cashMovementId = randomUUID();
+      await insertPositionMovement(client, {
+        workspaceId: input.workspaceId,
+        movementId: cashMovementId,
+        financialAccountId,
+        direction: "out",
+        currency,
+        amount,
+        movementDate: reimbursedOn,
+        partnerReimbursementId: reimbursementId,
+      });
+      return {
+        ...payload,
+        outstandingAfterMinor: (outstanding - amount).toString(),
+        cashMovementId,
+        cashMoved: true,
+        expenseGenerated: false,
+        payableCreated: false,
+      };
+    },
+  );
+}
+
+export async function listPartnerReimbursements(
+  pool: pg.Pool,
+  workspaceId: string,
+): Promise<ListedPartnerReimbursement[]> {
+  return withTenantDbContext(
+    pool,
+    { tenantContext: { workspaceId }, readOnly: true },
+    async (client) => {
+      const result = await client.query<{
+        reimbursement_id: string;
+        partner_party_id: string;
+        partner_name: string;
+        financial_account_id: string;
+        account_name: string;
+        amount_minor: string;
+        currency: string;
+        reimbursed_on: string;
+        note: string | null;
+      }>(
+        `SELECT reimbursement.id::text AS reimbursement_id,
+                reimbursement.partner_party_id::text AS partner_party_id,
+                party.display_name AS partner_name,
+                reimbursement.financial_account_id::text AS financial_account_id,
+                account.name AS account_name,
+                reimbursement.amount_minor::text AS amount_minor,
+                reimbursement.currency,
+                reimbursement.reimbursed_on::text AS reimbursed_on,
+                reimbursement.note
+         FROM treasury.partner_reimbursement AS reimbursement
+         JOIN parties.party AS party
+           ON party.workspace_id = reimbursement.workspace_id AND party.id = reimbursement.partner_party_id
+         JOIN treasury.financial_account AS account
+           ON account.workspace_id = reimbursement.workspace_id AND account.id = reimbursement.financial_account_id
+         WHERE reimbursement.workspace_id = $1
+         ORDER BY reimbursement.reimbursed_on DESC, reimbursement.id`,
+        [workspaceId],
+      );
+      return result.rows.map((row) => ({
+        reimbursementId: row.reimbursement_id,
+        partnerPartyId: row.partner_party_id,
+        partnerName: row.partner_name,
+        financialAccountId: row.financial_account_id,
+        accountName: row.account_name,
+        amountMinor: row.amount_minor,
+        currency: row.currency.trim(),
+        reimbursedOn: row.reimbursed_on,
+        note: row.note,
+      }));
+    },
+  );
+}
+
+/**
+ * Debt to each partner: expenses that partner paid, less reimbursements already
+ * made. Partner-paid expenses are in ARS, so the totals are ARS minor units.
+ */
+export async function readPartnerDebts(
+  pool: pg.Pool,
+  workspaceId: string,
+): Promise<PartnerDebtSummary> {
+  return withTenantDbContext(
+    pool,
+    { tenantContext: { workspaceId }, readOnly: true },
+    async (client) => {
+      const result = await client.query<{
+        partner_party_id: string;
+        partner_name: string;
+        advanced_minor: string;
+        reimbursed_minor: string;
+      }>(
+        `SELECT partner.party_id::text AS partner_party_id,
+                party.display_name AS partner_name,
+                (COALESCE((
+                  SELECT SUM(expense.total_amount_minor)
+                  FROM expenses.expense AS expense
+                  WHERE expense.workspace_id = partner.workspace_id
+                    AND expense.paid_by_partner_id = partner.party_id
+                ), 0))::bigint::text AS advanced_minor,
+                (COALESCE((
+                  SELECT SUM(reimbursement.amount_minor)
+                  FROM treasury.partner_reimbursement AS reimbursement
+                  WHERE reimbursement.workspace_id = partner.workspace_id
+                    AND reimbursement.partner_party_id = partner.party_id
+                ), 0))::bigint::text AS reimbursed_minor
+         FROM parties.partner AS partner
+         JOIN parties.party AS party
+           ON party.workspace_id = partner.workspace_id AND party.id = partner.party_id
+         WHERE partner.workspace_id = $1
+         ORDER BY party.display_name, party.id`,
+        [workspaceId],
+      );
+      let total = 0n;
+      const partners = result.rows.map((row) => {
+        const outstanding = BigInt(row.advanced_minor) - BigInt(row.reimbursed_minor);
+        total += outstanding;
+        return {
+          partnerPartyId: row.partner_party_id,
+          partnerName: row.partner_name,
+          advancedMinor: row.advanced_minor,
+          reimbursedMinor: row.reimbursed_minor,
+          outstandingMinor: outstanding.toString(),
+        };
+      });
+      return { partners, totalOutstandingMinor: total.toString() };
+    },
+  );
+}
+
+async function readPartnerOutstanding(
+  client: pg.PoolClient,
+  workspaceId: string,
+  partnerPartyId: string,
+): Promise<bigint> {
+  const result = await client.query<{ outstanding: string }>(
+    `SELECT (
+       COALESCE((
+         SELECT SUM(expense.total_amount_minor)
+         FROM expenses.expense AS expense
+         WHERE expense.workspace_id = $1 AND expense.paid_by_partner_id = $2
+       ), 0)
+       -
+       COALESCE((
+         SELECT SUM(reimbursement.amount_minor)
+         FROM treasury.partner_reimbursement AS reimbursement
+         WHERE reimbursement.workspace_id = $1 AND reimbursement.partner_party_id = $2
+       ), 0)
+     )::bigint::text AS outstanding`,
+    [workspaceId, partnerPartyId],
+  );
+  return BigInt(result.rows[0]?.outstanding ?? "0");
+}
+
+function formatArsMinor(minor: bigint): string {
+  return new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS" }).format(
+    Number(minor) / 100,
   );
 }
 

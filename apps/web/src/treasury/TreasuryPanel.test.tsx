@@ -7,6 +7,7 @@ import { TreasuryPanel } from "./TreasuryPanel.js";
 import type {
   OpeningInput,
   OpeningRow,
+  ReimbursementInput,
   TransferInput,
   TreasurySession,
   WithdrawalInput,
@@ -213,6 +214,78 @@ describe("treasury panel", () => {
     expect(screen.queryByRole("group", { name: "Saldo inicial" })).not.toBeInTheDocument();
     expect(screen.queryByRole("group", { name: "Retiro de socio" })).not.toBeInTheDocument();
     expect(screen.queryByRole("group", { name: "Transferir" })).not.toBeInTheDocument();
+  });
+
+  it("reimburses a partner the amount owed, shows the debt and the history, and hides the form from a seller", async () => {
+    const saved: ReimbursementInput[] = [];
+    const debt = {
+      partnerPartyId: PARTNER,
+      partnerName: "Socio Norte",
+      advancedMinor: "48400",
+      reimbursedMinor: "0",
+      outstandingMinor: "48400",
+    };
+    const otherDebt = {
+      partnerPartyId: "99999999-9999-4999-8999-999999999991",
+      partnerName: "Socio Sur",
+      advancedMinor: "1000",
+      reimbursedMinor: "0",
+      outstandingMinor: "1000",
+    };
+    const { unmount } = render(
+      <TreasuryPanel
+        focus="withdrawal"
+        loadOpenings={empty}
+        loadWithdrawals={empty}
+        loadTransfers={empty}
+        loadPartnerDebts={() => ok([debt, otherDebt])}
+        loadReimbursements={empty}
+        loadPartners={() => ok([partner])}
+        loadAccounts={() => ok([cash, bank])}
+        session={session("ADMIN")}
+        recordOpening={async () => "error"}
+        recordWithdrawal={async () => "error"}
+        recordTransfer={async () => "error"}
+        recordReimbursement={async (_csrf, input) => {
+          saved.push(input);
+          return { outcome: "ok" };
+        }}
+      />,
+    );
+    const debts = await screen.findByRole("table", { name: "Deuda con socios" });
+    expect(within(debts).getByText("Total adeudado a socios")).toBeInTheDocument();
+    expect(within(debts).getByText("$ 494,00")).toBeInTheDocument();
+    const form = screen.getByRole("group", { name: "Reembolso a socio" });
+    chooseOption(within(form).getByRole("combobox", { name: "Socio" }), /Socio Norte/);
+    expect(within(form).getByRole("textbox", { name: "Importe" })).toHaveValue("484,00");
+    chooseOption(within(form).getByRole("combobox", { name: "Cuenta" }), "Caja");
+    fireEvent.submit(form);
+    await waitFor(() => expect(saved).toHaveLength(1));
+    expect(saved[0]).toMatchObject({
+      partnerPartyId: PARTNER,
+      financialAccountId: CASH,
+      amountMinor: "48400",
+      currency: "ARS",
+    });
+    unmount();
+
+    cleanup();
+    render(
+      <TreasuryPanel
+        focus="withdrawal"
+        loadOpenings={empty}
+        loadWithdrawals={empty}
+        loadTransfers={empty}
+        loadPartnerDebts={() => ok([debt])}
+        loadReimbursements={empty}
+        loadPartners={() => ok([partner])}
+        loadAccounts={() => ok([cash])}
+        session={session("SELLER")}
+      />,
+    );
+    await screen.findByRole("table", { name: "Deuda con socios" });
+    expect(screen.queryByRole("group", { name: "Reembolso a socio" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Registrar reembolso" })).toBeNull();
   });
 
   it("shows portfolio checks as their own box and does not add them to a cash total", async () => {
