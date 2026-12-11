@@ -155,6 +155,13 @@
       "when": 1796917409794,
       "tag": "0021_cashbook_partners_seller_link",
       "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1796950634876,
+      "tag": "0022_pg18_sales_void",
+      "breakpoints": true
     }
   ]
 }

@@ -386,7 +386,7 @@ function ResolutionButtons({
             )
           }
         >
-          Confirmar borrador
+          Confirmar
         </Button>
         <Button variant="secondary" disabled={pending} onClick={onEdit}>
           Editar
@@ -398,7 +398,7 @@ function ResolutionButtons({
             run(rejectCommand, rejectProposal, "Borrador rechazado. No se generó una venta.")
           }
         >
-          Rechazar borrador
+          Eliminar
         </Button>
       </div>
       {message === undefined ? null : <p className="text-sm text-[#4E4859]">{message}</p>}
@@ -438,6 +438,9 @@ function outcomeMessage(outcome: Exclude<SalesOutcome, "ok">): string {
   }
   if (outcome === "conflict") {
     return "Esa clave ya se usó con otros datos.";
+  }
+  if (outcome === "locked") {
+    return "La venta ya tiene cobros o cheques y no se puede modificar.";
   }
   if (outcome === "forbidden") {
     return "No tenés permiso para cargar esto.";

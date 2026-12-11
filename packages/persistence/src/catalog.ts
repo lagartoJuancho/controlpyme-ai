@@ -47,8 +47,11 @@ import {
 } from "./received-check.js";
 import {
   confirmSale as confirmSaleCommand,
+  correctConfirmedSale as correctConfirmedSaleCommand,
   listConfirmedSales as listConfirmedSalesQuery,
+  voidConfirmedSale as voidConfirmedSaleCommand,
   type ConfirmedSale,
+  type SaleChange,
   type SaleConfirmation,
 } from "./confirmed-sale.js";
 import {
@@ -178,10 +181,29 @@ export type CatalogRead = {
   openFinancialAccount(
     input: FinancialAccountOpening,
   ): Promise<CommandSuccess<FinancialAccountRecord>>;
-  listConfirmedSales(workspaceId: string, actorId: string): Promise<readonly ConfirmedSale[]>;
+  listConfirmedSales(
+    workspaceId: string,
+    actorId: string,
+    range?: { year: number | null; month: number | null },
+  ): Promise<readonly ConfirmedSale[]>;
   confirmSale(input: SaleConfirmation): Promise<CommandSuccess<ConfirmedSale>>;
+  correctConfirmedSale(input: SaleConfirmation): Promise<CommandSuccess<SaleChange>>;
+  voidConfirmedSale(input: {
+    readonly workspaceId: string;
+    readonly actorId?: string;
+    readonly idempotencyKey: string;
+    readonly commandId: string;
+    readonly correlationId: string;
+    readonly causationId?: string;
+    readonly saleId: string;
+    readonly reason?: string;
+  }): Promise<CommandSuccess<SaleChange>>;
   recordCollection(input: CollectionRecording): Promise<CommandSuccess<RecordedCollection>>;
-  listCollections(workspaceId: string, sellerPartyId: string | null): Promise<ListedCollection[]>;
+  listCollections(
+    workspaceId: string,
+    sellerPartyId: string | null,
+    range?: { year: number | null; month: number | null },
+  ): Promise<ListedCollection[]>;
   listExpensePayments(workspaceId: string): Promise<ListedExpensePayment[]>;
   listCommissionPayments(
     workspaceId: string,
@@ -416,12 +438,14 @@ export function openCatalogRead(connectionString: string, storage?: BlobStore): 
     resolveSeller: (workspaceId, userId) => resolveSeller(pool, workspaceId, userId),
     registerParty: (input) => registerPartyCommand(pool, input),
     openFinancialAccount: (input) => openFinancialAccountCommand(pool, input),
-    listConfirmedSales: (workspaceId, actorId) =>
-      listConfirmedSalesQuery(pool, workspaceId, actorId),
+    listConfirmedSales: (workspaceId, actorId, range) =>
+      listConfirmedSalesQuery(pool, workspaceId, actorId, range),
     confirmSale: (input) => confirmSaleCommand(pool, input),
+    correctConfirmedSale: (input) => correctConfirmedSaleCommand(pool, input),
+    voidConfirmedSale: (input) => voidConfirmedSaleCommand(pool, input),
     recordCollection: (input) => recordCollectionCommand(pool, input),
-    listCollections: (workspaceId, sellerPartyId) =>
-      listCollections(pool, workspaceId, sellerPartyId),
+    listCollections: (workspaceId, sellerPartyId, range) =>
+      listCollections(pool, workspaceId, sellerPartyId, range),
     listExpensePayments: (workspaceId) => listExpensePayments(pool, workspaceId),
     listCommissionPayments: (workspaceId, sellerPartyId) =>
       listCommissionPayments(pool, workspaceId, sellerPartyId),

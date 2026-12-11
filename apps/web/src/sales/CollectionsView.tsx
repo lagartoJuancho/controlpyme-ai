@@ -6,7 +6,7 @@ import { CHECK_STATUS_LABEL, CHECK_STATUS_TONE, WITHHOLDING_LABEL } from "../che
 import { Badge, EmptyState, Notice, SectionHeader, Table, Td, Th } from "../components/ui/index.js";
 import { formatDay } from "../dashboard/range.js";
 import { formatArsMinor } from "../money/format-ars.js";
-import { loadCollections, type ListedCollection } from "./load.js";
+import { loadCollections, type ListedCollection, type SalesPeriod } from "./load.js";
 import type { ConfirmedSaleRow } from "./types.js";
 
 const INSTRUMENT_LABEL = {
@@ -25,11 +25,13 @@ export function CollectionsView({
   customers,
   loadChecks,
   loadCollections: readCollections = loadCollections,
+  period,
 }: {
   sales: LoadResult<ConfirmedSaleRow[]> | undefined;
   customers: CatalogParty[];
   loadChecks: () => Promise<LoadResult<ReceivedCheckRow[]>>;
-  loadCollections?: () => Promise<LoadResult<ListedCollection[]>>;
+  loadCollections?: (period?: SalesPeriod) => Promise<LoadResult<ListedCollection[]>>;
+  period?: SalesPeriod;
 }) {
   const [checks, setChecks] = useState<LoadResult<ReceivedCheckRow[]> | undefined>();
   const [collections, setCollections] = useState<LoadResult<ListedCollection[]> | undefined>();
@@ -40,7 +42,7 @@ export function CollectionsView({
         setChecks(next);
       }
     });
-    void readCollections().then((next) => {
+    void readCollections(period).then((next) => {
       if (active) {
         setCollections(next);
       }
@@ -48,7 +50,7 @@ export function CollectionsView({
     return () => {
       active = false;
     };
-  }, [loadChecks, readCollections, sales]);
+  }, [loadChecks, readCollections, sales, period]);
 
   if (sales === undefined) {
     return <Notice>Cargando cobros…</Notice>;
@@ -56,7 +58,9 @@ export function CollectionsView({
   if (sales.status !== "ok") {
     return <Notice>{loadMessage(sales)}</Notice>;
   }
-  const collected = sales.data.filter((sale) => sale.collectionState !== "pending");
+  const collected = sales.data.filter(
+    (sale) => sale.collectionState === "partial" || sale.collectionState === "collected",
+  );
   const names = new Map(customers.map((party) => [party.partyId, party.displayName]));
 
   return (

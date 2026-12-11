@@ -25,6 +25,34 @@ export class SaleError extends Error {
   }
 }
 
+export class SaleLockedError extends Error {
+  constructor() {
+    super("La venta ya tiene cobros o cheques y no se puede modificar.");
+    this.name = "SaleLockedError";
+  }
+}
+
+export type SaleSnapshot = {
+  readonly customerPartyId: string;
+  readonly sellerPartyId: string;
+  readonly description: string;
+  readonly saleDate: string;
+  readonly dueDate: string;
+  readonly expectedCashDate: string;
+  readonly netAmountMinor: string;
+  readonly vatAmountMinor: string;
+  readonly totalAmountMinor: string;
+  readonly receivableOpenAmountMinor: string;
+  readonly commissionAmountMinor: string;
+  readonly status: "confirmed" | "voided";
+};
+
+export type SaleChange = {
+  readonly sale: ConfirmedSale;
+  readonly before: SaleSnapshot;
+  readonly after: SaleSnapshot;
+};
+
 type CommandIdentity = {
   readonly workspaceId: string;
   readonly actorId?: string;
@@ -61,7 +89,7 @@ export type ConfirmedSale = {
   readonly salesVatRate: typeof DOCUMENTED_SALES_VAT_RATE;
   readonly commissionRateSnapshot: string | null;
   readonly invoicingState: "not_invoiced";
-  readonly collectionState: "pending" | "partial" | "collected";
+  readonly collectionState: "pending" | "partial" | "collected" | "voided";
   readonly receivableId: string;
   readonly receivableOpenAmountMinor: string;
   readonly cashMoved: false;
@@ -87,6 +115,7 @@ type SaleRow = {
   commission_amount_minor: string;
   invoicing_state: string;
   collection_state: string;
+  status?: string;
   receivable_id: string;
   open_amount_minor: string;
   allocated_amount_minor: string;
@@ -308,12 +337,157 @@ export async function writeConfirmedSale(
   return confirmed;
 }
 
+export async function correctConfirmedSale(
+  pool: pg.Pool,
+  input: SaleConfirmation,
+): Promise<CommandSuccess<SaleChange>> {
+  const prepared = prepareSaleWrite(input, "actorId is required to correct a sale");
+  return executeCommand(
+    pool,
+    commandSpec(input, prepared, "sales.sale.correct", "sales.sale.corrected"),
+    async (client) => {
+      await requireActiveAdmin(client, input.workspaceId, prepared.actorId);
+      const current = await lockConfirmedSale(client, input.workspaceId, prepared.saleId);
+      await rejectIfLinked(client, input.workspaceId, prepared.saleId);
+      const next = await pricedSale(client, input.workspaceId, prepared, current);
+      await client.query(
+        `UPDATE sales.sale
+         SET customer_party_id = $3, seller_party_id = $4, description = $5,
+             sale_date = $6, due_date = $7, expected_cash_date = $8,
+             net_amount_minor = $9, vat_amount_minor = $10, total_amount_minor = $11,
+             commission_rate_snapshot = $12::numeric
+         WHERE workspace_id = $1 AND id = $2 AND status = 'confirmed'`,
+        [
+          input.workspaceId,
+          prepared.saleId,
+          prepared.customerPartyId,
+          prepared.sellerPartyId,
+          prepared.description,
+          prepared.saleDate,
+          prepared.dueDate,
+          prepared.expectedCashDate,
+          next.net.toString(),
+          next.vat.toString(),
+          next.total.toString(),
+          next.commission.percent,
+        ],
+      );
+      await client.query(
+        `UPDATE sales.receivable
+         SET original_amount_minor = $3, open_amount_minor = $3
+         WHERE workspace_id = $1 AND sale_id = $2 AND collected_amount_minor = 0`,
+        [input.workspaceId, prepared.saleId, next.total.toString()],
+      );
+      await replaceCommission(client, {
+        workspaceId: input.workspaceId,
+        saleId: prepared.saleId,
+        sellerPartyId: prepared.sellerPartyId,
+        currency: prepared.currency,
+        commissionId: current.commission_id,
+        amount: next.commission.amount,
+      });
+      const sale = await readSaleRow(client, input.workspaceId, prepared.saleId);
+      return {
+        sale,
+        before: snapshotOf(current),
+        after: snapshotOf({
+          ...current,
+          customer_party_id: prepared.customerPartyId,
+          seller_party_id: prepared.sellerPartyId,
+          description: prepared.description,
+          sale_date: prepared.saleDate,
+          due_date: prepared.dueDate,
+          expected_cash_date: prepared.expectedCashDate,
+          net_amount_minor: next.net.toString(),
+          vat_amount_minor: next.vat.toString(),
+          total_amount_minor: next.total.toString(),
+          open_amount_minor: next.total.toString(),
+          commission_amount_minor: next.commission.amount.toString(),
+          status: "confirmed",
+        }),
+      };
+    },
+  );
+}
+
+export async function voidConfirmedSale(
+  pool: pg.Pool,
+  input: CommandIdentity & { readonly saleId: string; readonly reason?: string },
+): Promise<CommandSuccess<SaleChange>> {
+  if (input.actorId === undefined) {
+    throw new CommandInputError("actorId is required to void a sale");
+  }
+  const actorId = requireToken(input.actorId, "actorId");
+  const saleId = requireToken(input.saleId, "saleId");
+  const reason = input.reason?.trim() ?? "";
+  if (reason.length > MAX_DESCRIPTION) {
+    throw new CommandInputError("reason must be at most 500 characters");
+  }
+  return executeCommand(
+    pool,
+    {
+      workspaceId: input.workspaceId,
+      actorId,
+      idempotencyKey: input.idempotencyKey,
+      commandId: input.commandId,
+      correlationId: input.correlationId,
+      ...(input.causationId === undefined ? {} : { causationId: input.causationId }),
+      scope: "sales.sale",
+      action: "sales.sale.void",
+      subjectType: "sale",
+      subjectId: saleId,
+      outboxType: "sales.sale.voided",
+      payload: { saleId, ...(reason === "" ? {} : { reason }) },
+    },
+    async (client) => {
+      await requireActiveAdmin(client, input.workspaceId, actorId);
+      const current = await lockConfirmedSale(client, input.workspaceId, saleId);
+      await rejectIfLinked(client, input.workspaceId, saleId);
+      await client.query(
+        `UPDATE sales.sale SET status = 'voided' WHERE workspace_id = $1 AND id = $2`,
+        [input.workspaceId, saleId],
+      );
+      await client.query(
+        `UPDATE sales.receivable
+         SET open_amount_minor = 0
+         WHERE workspace_id = $1 AND sale_id = $2 AND collected_amount_minor = 0`,
+        [input.workspaceId, saleId],
+      );
+      if (current.commission_id !== null) {
+        await client.query(
+          `DELETE FROM commissions.sale_commission AS commission
+           WHERE commission.workspace_id = $1 AND commission.id = $2
+             AND NOT EXISTS (
+               SELECT 1 FROM commissions.commission_payment AS payment
+               WHERE payment.workspace_id = commission.workspace_id
+                 AND payment.sale_commission_id = commission.id
+             )`,
+          [input.workspaceId, current.commission_id],
+        );
+      }
+      const sale = await readSaleRow(client, input.workspaceId, saleId);
+      return {
+        sale,
+        before: snapshotOf(current),
+        after: snapshotOf({
+          ...current,
+          status: "voided",
+          open_amount_minor: "0",
+          commission_amount_minor: "0",
+        }),
+      };
+    },
+  );
+}
+
 export async function listConfirmedSales(
   pool: pg.Pool,
   workspaceId: string,
   actorId?: string,
+  range: { year: number | null; month: number | null } = { year: null, month: null },
 ): Promise<readonly ConfirmedSale[]> {
   requireToken(workspaceId, "workspaceId");
+  const period = requirePeriod(range);
   return withTenantDbContext(
     pool,
     {
@@ -327,8 +501,10 @@ export async function listConfirmedSales(
       const result = await client.query<SaleRow>(
         `${SALE_SELECT}
          WHERE sale.workspace_id = $1
+           AND ($2::int IS NULL OR EXTRACT(YEAR FROM sale.sale_date) = $2)
+           AND ($3::int IS NULL OR EXTRACT(MONTH FROM sale.sale_date) = $3)
          ORDER BY sale.sale_date, sale.id`,
-        [workspaceId],
+        [workspaceId, period.year, period.month],
       );
       return result.rows.map(toConfirmedSale);
     },
@@ -385,6 +561,7 @@ const SALE_SELECT = `SELECT
          COALESCE(commission.accrued_amount_minor, 0)::text AS commission_amount_minor,
          sale.invoicing_state,
          sale.collection_state,
+         sale.status,
          receivable.id::text AS receivable_id,
          receivable.open_amount_minor::text AS open_amount_minor,
          (
@@ -453,6 +630,7 @@ function confirmedSale(input: {
 function toConfirmedSale(row: SaleRow): ConfirmedSale {
   const originalOpen = BigInt(row.open_amount_minor);
   const allocated = BigInt(row.allocated_amount_minor);
+  const status = row.status ?? "confirmed";
   if (
     !isDocumentedVatRate(row.sales_vat_rate) ||
     !isStoredCommissionPercent(row.commission_rate_snapshot) ||
@@ -465,7 +643,14 @@ function toConfirmedSale(row: SaleRow): ConfirmedSale {
     throw new SaleError("stored sale does not match the confirmed-sale rules");
   }
   const open = originalOpen - allocated;
-  const collectionState = open === originalOpen ? "pending" : open === 0n ? "collected" : "partial";
+  const collectionState =
+    status === "voided"
+      ? "voided"
+      : open === originalOpen
+        ? "pending"
+        : open === 0n
+          ? "collected"
+          : "partial";
   return {
     saleId: row.sale_id,
     customerPartyId: row.customer_party_id,
@@ -483,10 +668,334 @@ function toConfirmedSale(row: SaleRow): ConfirmedSale {
     invoicingState: "not_invoiced",
     collectionState,
     receivableId: row.receivable_id,
-    receivableOpenAmountMinor: open.toString(),
+    receivableOpenAmountMinor: status === "voided" ? "0" : open.toString(),
     cashMoved: false,
     commissionGenerated: row.commission_generated,
     commissionAmountMinor: row.commission_amount_minor,
+  };
+}
+
+type PreparedSale = {
+  actorId: string;
+  description: string;
+  saleDate: string;
+  dueDate: string;
+  expectedCashDate: string;
+  saleId: string;
+  customerPartyId: string;
+  sellerPartyId: string;
+  net: bigint;
+  currency: string;
+};
+
+type LockedSale = {
+  customer_party_id: string;
+  seller_party_id: string;
+  description: string;
+  sale_date: string;
+  due_date: string;
+  expected_cash_date: string;
+  currency: string;
+  net_amount_minor: string;
+  vat_amount_minor: string;
+  total_amount_minor: string;
+  open_amount_minor: string;
+  commission_rate_snapshot: string;
+  commission_amount_minor: string;
+  commission_id: string | null;
+  status: "confirmed" | "voided";
+};
+
+function prepareSaleWrite(input: SaleConfirmation, actorMessage: string): PreparedSale {
+  if (input.actorId === undefined) {
+    throw new CommandInputError(actorMessage);
+  }
+  let currency: string;
+  try {
+    currency = assertIso4217CurrencyCode(input.currency);
+  } catch (error) {
+    throw new CommandInputError(error instanceof Error ? error.message : "invalid currency");
+  }
+  return {
+    actorId: requireToken(input.actorId, "actorId"),
+    description: requireDescription(input.description),
+    saleDate: requireDate(input.saleDate, "saleDate"),
+    dueDate: requireDate(input.dueDate, "dueDate"),
+    expectedCashDate: requireDate(input.expectedCashDate, "expectedCashDate"),
+    saleId: requireToken(input.saleId, "saleId"),
+    customerPartyId: requireToken(input.customerPartyId, "customerPartyId"),
+    sellerPartyId: requireToken(input.sellerPartyId, "sellerPartyId"),
+    net: requireMinor(input.netAmountMinor),
+    currency,
+  };
+}
+
+function commandSpec(
+  input: SaleConfirmation,
+  prepared: PreparedSale,
+  action: string,
+  outboxType: string,
+) {
+  return {
+    workspaceId: input.workspaceId,
+    actorId: prepared.actorId,
+    idempotencyKey: input.idempotencyKey,
+    commandId: input.commandId,
+    correlationId: input.correlationId,
+    ...(input.causationId === undefined ? {} : { causationId: input.causationId }),
+    scope: "sales.sale",
+    action,
+    subjectType: "sale",
+    subjectId: prepared.saleId,
+    outboxType,
+    payload: {
+      saleId: prepared.saleId,
+      customerPartyId: prepared.customerPartyId,
+      sellerPartyId: prepared.sellerPartyId,
+      description: prepared.description,
+      saleDate: prepared.saleDate,
+      dueDate: prepared.dueDate,
+      expectedCashDate: prepared.expectedCashDate,
+      currency: prepared.currency,
+      netAmountMinor: prepared.net.toString(),
+    },
+  };
+}
+
+function requirePeriod(range: { year: number | null; month: number | null }): {
+  year: number | null;
+  month: number | null;
+} {
+  if (range.month !== null && range.year === null) {
+    throw new CommandInputError("month requires a year");
+  }
+  if (
+    range.year !== null &&
+    (!Number.isInteger(range.year) || range.year < 1 || range.year > 9999)
+  ) {
+    throw new CommandInputError("year must be a calendar year");
+  }
+  if (
+    range.month !== null &&
+    (!Number.isInteger(range.month) || range.month < 1 || range.month > 12)
+  ) {
+    throw new CommandInputError("month must be from 1 to 12");
+  }
+  return range;
+}
+
+async function requireActiveAdmin(
+  client: pg.PoolClient,
+  workspaceId: string,
+  actorId: string,
+): Promise<void> {
+  const membership = await client.query(
+    `SELECT 1 FROM access.membership
+     WHERE workspace_id = $1 AND user_id = $2 AND role = 'ADMIN' AND status = 'ACTIVE'`,
+    [workspaceId, actorId],
+  );
+  if ((membership.rowCount ?? 0) !== 1) {
+    throw new SaleError("only an active admin can change a confirmed sale");
+  }
+}
+
+async function lockConfirmedSale(
+  client: pg.PoolClient,
+  workspaceId: string,
+  saleId: string,
+): Promise<LockedSale> {
+  const result = await client.query<LockedSale>(
+    `SELECT sale.customer_party_id::text, sale.seller_party_id::text, sale.description,
+            sale.sale_date::text, sale.due_date::text, sale.expected_cash_date::text, sale.currency,
+            sale.net_amount_minor::text, sale.vat_amount_minor::text, sale.total_amount_minor::text,
+            receivable.open_amount_minor::text, sale.commission_rate_snapshot::text,
+            commission.id::text AS commission_id,
+            COALESCE(commission.accrued_amount_minor, 0)::text AS commission_amount_minor,
+            sale.status
+     FROM sales.sale AS sale
+     JOIN sales.receivable AS receivable
+       ON receivable.workspace_id = sale.workspace_id AND receivable.sale_id = sale.id
+     LEFT JOIN commissions.sale_commission AS commission
+       ON commission.workspace_id = sale.workspace_id AND commission.sale_id = sale.id
+     WHERE sale.workspace_id = $1 AND sale.id = $2
+     FOR UPDATE OF sale`,
+    [workspaceId, saleId],
+  );
+  const row = result.rows[0];
+  if (row === undefined) {
+    throw new SaleError("sale was not found");
+  }
+  if (row.status !== "confirmed") {
+    throw new SaleError("only a confirmed sale can change");
+  }
+  return row;
+}
+
+async function rejectIfLinked(
+  client: pg.PoolClient,
+  workspaceId: string,
+  saleId: string,
+): Promise<void> {
+  const linked = await client.query(
+    `SELECT 1
+     WHERE EXISTS (
+       SELECT 1 FROM reconciliation.collection_sale_allocation AS allocation
+       WHERE allocation.workspace_id = $1 AND allocation.sale_id = $2
+     ) OR EXISTS (
+       SELECT 1 FROM treasury.received_check AS received
+       JOIN reconciliation.collection_sale_allocation AS allocation
+         ON allocation.workspace_id = received.workspace_id
+        AND allocation.collection_id = received.collection_id
+       WHERE received.workspace_id = $1 AND allocation.sale_id = $2
+     ) OR EXISTS (
+       SELECT 1 FROM commissions.commission_payment AS payment
+       JOIN commissions.sale_commission AS commission
+         ON commission.workspace_id = payment.workspace_id
+        AND commission.id = payment.sale_commission_id
+       WHERE payment.workspace_id = $1 AND commission.sale_id = $2
+     )`,
+    [workspaceId, saleId],
+  );
+  if ((linked.rowCount ?? 0) > 0) {
+    throw new SaleLockedError();
+  }
+}
+
+async function pricedSale(
+  client: pg.PoolClient,
+  workspaceId: string,
+  prepared: PreparedSale,
+  current: LockedSale,
+): Promise<{
+  net: bigint;
+  vat: bigint;
+  total: bigint;
+  commission: { amount: bigint; percent: string };
+}> {
+  const company = await client.query<{ sales_vat_rate: string }>(
+    `SELECT sales_vat_rate::text AS sales_vat_rate
+     FROM organization.company
+     WHERE workspace_id = $1`,
+    [workspaceId],
+  );
+  const rate = company.rows[0]?.sales_vat_rate;
+  if ((company.rowCount ?? 0) !== 1 || rate === undefined || !isDocumentedVatRate(rate)) {
+    throw new SaleError("the company profile with sales VAT 0.21 is required");
+  }
+  const customer = await client.query(
+    `SELECT 1
+     FROM parties.customer AS customer
+     JOIN parties.party AS party
+       ON party.workspace_id = customer.workspace_id AND party.id = customer.party_id
+     WHERE customer.workspace_id = $1
+       AND customer.party_id = $2
+       AND party.status = 'active'`,
+    [workspaceId, prepared.customerPartyId],
+  );
+  if ((customer.rowCount ?? 0) !== 1) {
+    throw new SaleError("customer must be an active customer in this workspace");
+  }
+  const seller = await client.query<{ commission_rate: string }>(
+    `SELECT seller.commission_rate::text AS commission_rate
+     FROM parties.seller AS seller
+     JOIN parties.party AS party
+       ON party.workspace_id = seller.workspace_id AND party.id = seller.party_id
+     WHERE seller.workspace_id = $1
+       AND seller.party_id = $2
+       AND party.status = 'active'`,
+    [workspaceId, prepared.sellerPartyId],
+  );
+  const sellerRate = seller.rows[0]?.commission_rate;
+  if ((seller.rowCount ?? 0) !== 1 || sellerRate === undefined) {
+    throw new SaleError("seller must be an active seller in this workspace");
+  }
+  const vat = (prepared.net * 21n + 50n) / 100n;
+  const total = prepared.net + vat;
+  if (total > MAX_MINOR) {
+    throw new SaleError("sale total exceeds a money amount");
+  }
+  const percent =
+    prepared.sellerPartyId === current.seller_party_id
+      ? current.commission_rate_snapshot
+      : sellerRate;
+  const commission = accrueSaleCommission({ net: prepared.net, commissionPercent: percent });
+  return { net: prepared.net, vat, total, commission };
+}
+
+async function replaceCommission(
+  client: pg.PoolClient,
+  input: {
+    workspaceId: string;
+    saleId: string;
+    sellerPartyId: string;
+    currency: string;
+    commissionId: string | null;
+    amount: bigint;
+  },
+): Promise<void> {
+  if (input.amount === 0n) {
+    if (input.commissionId !== null) {
+      await client.query(
+        "DELETE FROM commissions.sale_commission WHERE workspace_id = $1 AND id = $2",
+        [input.workspaceId, input.commissionId],
+      );
+    }
+    return;
+  }
+  if (input.commissionId !== null) {
+    await client.query(
+      `UPDATE commissions.sale_commission
+       SET seller_party_id = $3, accrued_amount_minor = $4
+       WHERE workspace_id = $1 AND id = $2`,
+      [input.workspaceId, input.commissionId, input.sellerPartyId, input.amount.toString()],
+    );
+    return;
+  }
+  await client.query(
+    `INSERT INTO commissions.sale_commission (
+       workspace_id, id, sale_id, seller_party_id, currency, accrued_amount_minor
+     ) VALUES ($1, $2, $3, $4, $5, $6)`,
+    [
+      input.workspaceId,
+      randomUUID(),
+      input.saleId,
+      input.sellerPartyId,
+      input.currency,
+      input.amount.toString(),
+    ],
+  );
+}
+
+async function readSaleRow(
+  client: pg.PoolClient,
+  workspaceId: string,
+  saleId: string,
+): Promise<ConfirmedSale> {
+  const result = await client.query<SaleRow>(
+    `${SALE_SELECT} WHERE sale.workspace_id = $1 AND sale.id = $2`,
+    [workspaceId, saleId],
+  );
+  const row = result.rows[0];
+  if (row === undefined) {
+    throw new SaleError("sale was not found");
+  }
+  return toConfirmedSale(row);
+}
+
+function snapshotOf(row: LockedSale): SaleSnapshot {
+  return {
+    customerPartyId: row.customer_party_id,
+    sellerPartyId: row.seller_party_id,
+    description: row.description,
+    saleDate: row.sale_date,
+    dueDate: row.due_date,
+    expectedCashDate: row.expected_cash_date,
+    netAmountMinor: row.net_amount_minor,
+    vatAmountMinor: row.vat_amount_minor,
+    totalAmountMinor: row.total_amount_minor,
+    receivableOpenAmountMinor: row.open_amount_minor,
+    commissionAmountMinor: row.commission_amount_minor,
+    status: row.status,
   };
 }
 

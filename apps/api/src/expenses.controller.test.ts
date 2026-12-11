@@ -382,6 +382,12 @@ function catalog(overrides: Partial<CatalogRead> = {}): CatalogRead {
     confirmSale: async () => {
       throw new Error("not used");
     },
+    correctConfirmedSale: async () => {
+      throw new Error("not used");
+    },
+    voidConfirmedSale: async () => {
+      throw new Error("not used");
+    },
     recordCollection: async () => {
       throw new Error("not used");
     },

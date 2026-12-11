@@ -49,6 +49,7 @@ export const sale = salesSchema
       commissionRateSnapshot: numeric("commission_rate_snapshot", { mode: "string" }),
       invoicingState: text("invoicing_state").notNull(),
       collectionState: text("collection_state").notNull(),
+      status: text("status").notNull().default("confirmed"),
       createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
         .notNull()
         .defaultNow(),
@@ -84,6 +85,7 @@ export const sale = salesSchema
       ),
       check("sale_not_invoiced", sql`${table.invoicingState} = 'not_invoiced'`),
       check("sale_collection_pending", sql`${table.collectionState} = 'pending'`),
+      check("sale_status", sql`${table.status} IN ('confirmed', 'voided')`),
       tenantWorkspacePolicy("sale_workspace"),
     ],
   )
@@ -117,7 +119,10 @@ export const receivable = salesSchema
       check("receivable_original_positive", sql`${table.originalAmountMinor} > 0`),
       check(
         "receivable_uncollected",
-        sql`${table.collectedAmountMinor} = 0 AND ${table.openAmountMinor} = ${table.originalAmountMinor}`,
+        sql`${table.collectedAmountMinor} = 0 AND (
+          ${table.openAmountMinor} = ${table.originalAmountMinor}
+          OR ${table.openAmountMinor} = 0
+        )`,
       ),
       tenantWorkspacePolicy("receivable_workspace"),
     ],

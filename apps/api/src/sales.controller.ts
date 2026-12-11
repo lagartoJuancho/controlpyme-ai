@@ -19,7 +19,9 @@ import {
   HttpException,
   Inject,
   InternalServerErrorException,
+  Patch,
   Post,
+  Query,
   Req,
   UnprocessableEntityException,
   UseGuards,
@@ -30,6 +32,7 @@ import {
   CommandInputError,
   IdempotencyConflictError,
   SaleError,
+  SaleLockedError,
   SaleProposalError,
   type CatalogRead,
 } from "@controlpyme/persistence";
@@ -45,6 +48,10 @@ import {
   confirmedSalesSchema,
   confirmSaleBodySchema,
   confirmSaleResponseSchema,
+  correctSaleBodySchema,
+  saleChangeResponseSchema,
+  salesPeriodQuerySchema,
+  voidSaleBodySchema,
   listedCollectionsSchema,
   recordCollectionBodySchema,
   recordCollectionResponseSchema,
@@ -82,9 +89,10 @@ export class SalesController {
   @UseGuards(...READ_GUARDS)
   @RequireCapability("session.use")
   @RequireRole(...READ_ROLES)
-  async sales(@Actor() actor: ActorContext) {
+  async sales(@Actor() actor: ActorContext, @Query() query: unknown) {
+    const range = periodRange(query);
     return this.read(async () => {
-      const rows = await this.catalog.listConfirmedSales(actor.workspaceId, actor.userId);
+      const rows = await this.catalog.listConfirmedSales(actor.workspaceId, actor.userId, range);
       if (actor.role !== "SELLER") {
         return rows;
       }
@@ -100,13 +108,14 @@ export class SalesController {
   @UseGuards(...READ_GUARDS)
   @RequireCapability("session.use")
   @RequireRole(...READ_ROLES)
-  async collections(@Actor() actor: ActorContext) {
+  async collections(@Actor() actor: ActorContext, @Query() query: unknown) {
+    const range = periodRange(query);
     const sellerId = actor.role === "SELLER" ? sellerPartyId(actor) : null;
     if (actor.role === "SELLER" && sellerId === undefined) {
       throw new ForbiddenException(CATALOG_FORBIDDEN);
     }
     return this.read(
-      () => this.catalog.listCollections(actor.workspaceId, sellerId ?? null),
+      () => this.catalog.listCollections(actor.workspaceId, sellerId ?? null, range),
       listedCollectionsSchema,
     );
   }
@@ -141,6 +150,88 @@ export class SalesController {
       });
       return { replayed: saved.replayed, commandId: saved.commandId, sale: saved.result };
     }, confirmSaleResponseSchema);
+  }
+
+  @Patch(":saleId")
+  @HttpCode(200)
+  @UseGuards(...WRITE_GUARDS)
+  @RequireCapability("session.use")
+  @RequireRole("ADMIN")
+  async correct(
+    @Actor() actor: ActorContext,
+    @Param("saleId") saleId: string,
+    @Req() request: FastifyRequest,
+  ) {
+    if (!zUuid(saleId)) {
+      throw new BadRequestException(INVALID);
+    }
+    const body = correctSaleBodySchema.safeParse(request.body);
+    if (!body.success) {
+      throw new BadRequestException(INVALID);
+    }
+    const input = body.data;
+    return this.command(async () => {
+      const saved = await this.catalog.correctConfirmedSale({
+        workspaceId: actor.workspaceId,
+        actorId: actor.userId,
+        idempotencyKey: idempotencyKey(request),
+        commandId: randomUUID(),
+        correlationId: randomUUID(),
+        saleId,
+        customerPartyId: input.customerPartyId,
+        sellerPartyId: input.sellerPartyId,
+        description: input.description,
+        saleDate: input.saleDate,
+        dueDate: input.dueDate,
+        expectedCashDate: input.expectedCashDate,
+        currency: input.currency,
+        netAmountMinor: input.netAmountMinor,
+      });
+      return {
+        replayed: saved.replayed,
+        commandId: saved.commandId,
+        sale: saved.result.sale,
+        before: saved.result.before,
+        after: saved.result.after,
+      };
+    }, saleChangeResponseSchema);
+  }
+
+  @Post(":saleId/void")
+  @HttpCode(200)
+  @UseGuards(...WRITE_GUARDS)
+  @RequireCapability("session.use")
+  @RequireRole("ADMIN")
+  async voidSale(
+    @Actor() actor: ActorContext,
+    @Param("saleId") saleId: string,
+    @Req() request: FastifyRequest,
+  ) {
+    if (!zUuid(saleId)) {
+      throw new BadRequestException(INVALID);
+    }
+    const body = voidSaleBodySchema.safeParse(request.body ?? {});
+    if (!body.success) {
+      throw new BadRequestException(INVALID);
+    }
+    return this.command(async () => {
+      const saved = await this.catalog.voidConfirmedSale({
+        workspaceId: actor.workspaceId,
+        actorId: actor.userId,
+        idempotencyKey: idempotencyKey(request),
+        commandId: randomUUID(),
+        correlationId: randomUUID(),
+        saleId,
+        ...(body.data.reason === undefined ? {} : { reason: body.data.reason }),
+      });
+      return {
+        replayed: saved.replayed,
+        commandId: saved.commandId,
+        sale: saved.result.sale,
+        before: saved.result.before,
+        after: saved.result.after,
+      };
+    }, saleChangeResponseSchema);
   }
 
   @Post("collections")
@@ -369,6 +460,9 @@ export class SalesController {
       if (error instanceof CommandInputError || error instanceof ZodError) {
         throw new BadRequestException(INVALID);
       }
+      if (error instanceof SaleLockedError) {
+        throw new ConflictException({ error: error.message });
+      }
       if (error instanceof IdempotencyConflictError) {
         throw new ConflictException(CONFLICT);
       }
@@ -385,6 +479,17 @@ export class SalesController {
       throw new InternalServerErrorException(FAILED);
     }
   }
+}
+
+function periodRange(query: unknown): { year: number | null; month: number | null } {
+  const parsed = salesPeriodQuerySchema.safeParse(query);
+  if (!parsed.success) {
+    throw new BadRequestException(INVALID);
+  }
+  return {
+    year: parsed.data.year === undefined ? null : Number(parsed.data.year),
+    month: parsed.data.month === undefined ? null : Number(parsed.data.month),
+  };
 }
 
 function sellerPartyId(actor: ActorContext): string | undefined {
