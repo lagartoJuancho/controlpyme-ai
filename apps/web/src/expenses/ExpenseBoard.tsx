@@ -1,16 +1,25 @@
+import { FileText, Plus, Receipt, Wallet } from "lucide-react";
 import { useEffect, useState } from "react";
 import {
   Badge,
   Breakdown,
   Button,
   CurrencyField,
+  DateInput,
   Drawer,
   EmptyState,
+  FormFooter,
+  FormGrid,
+  FormSection,
+  MoneyInput,
   Notice,
   PageHeader,
+  SegmentedControl,
+  Select,
   Table,
   Tabs,
   Td,
+  TextInput,
   Th,
   Truncate,
 } from "../components/ui/index.js";
@@ -177,9 +186,11 @@ export function ExpenseBoard({
           actions={
             canWrite ? (
               <>
-                <Button onClick={() => setDrawer("gasto")}>Nuevo gasto</Button>
-                <Button variant="secondary" onClick={() => setDrawer("pago")}>
+                <Button variant="secondary" icon={Wallet} onClick={() => setDrawer("pago")}>
                   Registrar pago
+                </Button>
+                <Button icon={Plus} onClick={() => setDrawer("gasto")}>
+                  Nuevo gasto
                 </Button>
               </>
             ) : undefined
@@ -194,17 +205,27 @@ export function ExpenseBoard({
             { id: "pagos", label: "Pagos" },
           ]}
         />
-        <div className="mt-4">
+        <div className="mt-5">
           {tab === "gastos" ? (
             <ExpenseTable expenses={expenses} suppliers={supplierRows} />
           ) : (
             <PaidTable expenses={expenses} suppliers={supplierRows} />
           )}
         </div>
-        <Drawer open={drawer === "gasto"} title="Nuevo gasto" onClose={() => setDrawer(null)}>
+        <Drawer
+          open={drawer === "gasto"}
+          title="Nuevo gasto"
+          description="La factura A deja el IVA como crédito fiscal. La C toma el total como gasto."
+          onClose={() => setDrawer(null)}
+        >
           {expenseForm(savedInDrawer)}
         </Drawer>
-        <Drawer open={drawer === "pago"} title="Registrar pago" onClose={() => setDrawer(null)}>
+        <Drawer
+          open={drawer === "pago"}
+          title="Registrar pago"
+          description="El pago sale de un banco o del efectivo. El canje no es un pago."
+          onClose={() => setDrawer(null)}
+        >
           {payForm(savedInDrawer)}
         </Drawer>
       </div>
@@ -320,123 +341,122 @@ function ExpenseForm({
     >
       <fieldset>
         <legend>Cargar gasto</legend>
-        <label>
-          Proveedor
-          <select
+        <FormSection title="Operación">
+          <Select
+            label="Proveedor"
+            placeholder="Elegí un proveedor"
             value={supplierPartyId}
-            onChange={(event) => setSupplierPartyId(event.target.value)}
-          >
-            <option value="">Elegí un proveedor</option>
-            {suppliers.map((party) => (
-              <option key={party.partyId} value={party.partyId}>
-                {party.displayName}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Descripción
-          <input value={description} onChange={(event) => setDescription(event.target.value)} />
-        </label>
-        <label>
-          Categoría
-          <select value={category} onChange={(event) => setCategory(event.target.value)}>
-            <option value="">Sin categoría</option>
-            {categories.map((item) => (
-              <option key={item} value={item}>
-                {item}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Fecha
-          <input
-            type="date"
-            value={expenseDate}
-            onChange={(event) => setExpenseDate(event.target.value)}
+            searchable={suppliers.length > 5}
+            searchPlaceholder="Buscar proveedor…"
+            emptyMessage="No hay proveedores activos."
+            options={suppliers.map((party) => ({ value: party.partyId, label: party.displayName }))}
+            onChange={setSupplierPartyId}
           />
-        </label>
-        <label>
-          Vencimiento
-          <input type="date" value={dueDate} onChange={(event) => setDueDate(event.target.value)} />
-        </label>
-        <label>
-          Fecha prevista de pago
-          <input
-            type="date"
+          <TextInput
+            label="Descripción"
+            value={description}
+            placeholder="Qué se compró o contrató"
+            onChange={(event) => setDescription(event.target.value)}
+          />
+          <Select
+            label="Categoría"
+            value={category}
+            options={[
+              { value: "", label: "Sin categoría" },
+              ...categories.map((item) => ({ value: item, label: item })),
+            ]}
+            onChange={setCategory}
+          />
+        </FormSection>
+        <FormSection title="Fechas">
+          <FormGrid>
+            <DateInput
+              label="Fecha"
+              value={expenseDate}
+              onChange={(event) => setExpenseDate(event.target.value)}
+            />
+            <DateInput
+              label="Vencimiento"
+              value={dueDate}
+              onChange={(event) => setDueDate(event.target.value)}
+            />
+          </FormGrid>
+          <DateInput
+            label="Fecha prevista de pago"
             value={expectedPaymentDate}
+            hint="El vencimiento es el de la factura. La fecha prevista es cuándo pensás pagarla."
             onChange={(event) => setExpectedPaymentDate(event.target.value)}
           />
-        </label>
-        <p className="hint">
-          El vencimiento es el de la factura. La fecha prevista es cuándo pensás pagarla.
-        </p>
-        <CurrencyField value={currency} onChange={setCurrency} />
-        <label>
-          Factura
-          <select
-            value={invoiceKind}
-            onChange={(event) => setInvoiceKind(event.target.value === "C" ? "C" : "A")}
-          >
-            <option value="A">A</option>
-            <option value="C">C</option>
-          </select>
-        </label>
-        {invoiceKind === "A" ? (
-          <>
-            <label>
-              Neto
-              <input
-                value={net}
-                inputMode="decimal"
-                onChange={(event) => setNet(event.target.value)}
-              />
-            </label>
-            <label>
-              IVA
-              <input
-                value={vat}
-                inputMode="decimal"
-                onChange={(event) => setVat(event.target.value)}
-              />
-            </label>
-            <p className="hint">
-              El IVA que cargás queda como crédito fiscal. El gasto es el neto y la deuda es neto
-              más IVA. No se calcula una alícuota.
-            </p>
-          </>
-        ) : (
-          <>
-            <label>
-              Total
-              <input
-                value={total}
-                inputMode="decimal"
-                onChange={(event) => setTotal(event.target.value)}
-              />
-            </label>
-            <p className="hint">En la factura C el total es el gasto. No hay IVA computable.</p>
-          </>
-        )}
-        <div className="form-footer">
-          {invoiceKind === "A" && netPreview !== undefined && vatPreview !== undefined ? (
-            <Breakdown
-              rows={[
-                { label: "Neto", value: formatArsMinor(netPreview) },
-                { label: "+ IVA", value: formatArsMinor(vatPreview) },
-                {
-                  label: "= Total a pagar",
-                  value: formatArsMinor((BigInt(netPreview) + BigInt(vatPreview)).toString()),
-                },
+        </FormSection>
+        <FormSection title="Comprobante e importe">
+          <FormGrid>
+            <SegmentedControl
+              label="Factura"
+              value={invoiceKind}
+              fullWidth
+              onChange={(next) => setInvoiceKind(next === "C" ? "C" : "A")}
+              options={[
+                { value: "A", label: "A", icon: FileText },
+                { value: "C", label: "C", icon: Receipt },
               ]}
             />
-          ) : null}
-          <Button type="submit" disabled={pending}>
+            <CurrencyField value={currency} onChange={setCurrency} />
+          </FormGrid>
+          {invoiceKind === "A" ? (
+            <>
+              <FormGrid>
+                <MoneyInput
+                  label="Neto"
+                  currency={currency}
+                  value={net}
+                  placeholder="0,00"
+                  onChange={(event) => setNet(event.target.value)}
+                />
+                <MoneyInput
+                  label="IVA"
+                  currency={currency}
+                  value={vat}
+                  placeholder="0,00"
+                  onChange={(event) => setVat(event.target.value)}
+                />
+              </FormGrid>
+              <p className="hint">
+                El IVA que cargás queda como crédito fiscal. El gasto es el neto y la deuda es neto
+                más IVA. No se calcula una alícuota.
+              </p>
+            </>
+          ) : (
+            <MoneyInput
+              label="Total"
+              currency={currency}
+              value={total}
+              placeholder="0,00"
+              hint="En la factura C el total es el gasto. No hay IVA computable."
+              onChange={(event) => setTotal(event.target.value)}
+            />
+          )}
+        </FormSection>
+        <FormFooter
+          message={message}
+          summary={
+            invoiceKind === "A" && netPreview !== undefined && vatPreview !== undefined ? (
+              <Breakdown
+                rows={[
+                  { label: "Neto", value: formatArsMinor(netPreview) },
+                  { label: "+ IVA", value: formatArsMinor(vatPreview) },
+                  {
+                    label: "= Total a pagar",
+                    value: formatArsMinor((BigInt(netPreview) + BigInt(vatPreview)).toString()),
+                  },
+                ]}
+              />
+            ) : null
+          }
+        >
+          <Button type="submit" pending={pending}>
             Cargar gasto
           </Button>
-          {message === undefined ? null : <p className="form-message">{message}</p>}
-        </div>
+        </FormFooter>
       </fieldset>
     </form>
   );
@@ -529,77 +549,80 @@ function PayForm({
     >
       <fieldset>
         <legend>Pagar</legend>
-        <label>
-          Gasto
-          <select
+        <FormSection title="Qué se paga">
+          {expenses.length === 0 ? <Notice>No hay gastos con saldo para pagar.</Notice> : null}
+          <Select
+            label="Gasto"
+            placeholder="Elegí un gasto"
             value={expenseId}
-            onChange={(event) => {
-              const next = event.target.value;
+            searchable={expenses.length > 5}
+            searchPlaceholder="Buscar gasto o proveedor…"
+            options={expenses.map((item) => ({
+              value: item.expenseId,
+              label: item.description,
+              description: `${supplierName(suppliers, item.supplierPartyId)} · Saldo ${formatArsMinor(item.payableOpenAmountMinor)}`,
+            }))}
+            onChange={(next) => {
               setExpenseId(next);
               const open = expenses.find((item) => item.expenseId === next);
               setAmount(open === undefined ? "" : amountText(open.payableOpenAmountMinor));
             }}
-          >
-            <option value="">Elegí un gasto</option>
-            {expenses.map((item) => (
-              <option key={item.expenseId} value={item.expenseId}>
-                {item.description} · {supplierName(suppliers, item.supplierPartyId)} ·{" "}
-                {formatArsMinor(item.payableOpenAmountMinor)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Cuenta
-          <select value={accountId} onChange={(event) => setAccountId(event.target.value)}>
-            <option value="">Elegí una cuenta</option>
-            {accounts.map((account) => (
-              <option key={account.accountId} value={account.accountId}>
-                {account.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Importe
-          <input
-            value={amount}
-            inputMode="decimal"
-            onChange={(event) => setAmount(event.target.value)}
           />
-        </label>
-        <label>
-          Aplicar al gasto
-          <input
-            value={applied}
-            inputMode="decimal"
-            placeholder="Todo el importe"
-            onChange={(event) => setApplied(event.target.value)}
+          <Select
+            label="Cuenta"
+            placeholder="Elegí una cuenta"
+            value={accountId}
+            emptyMessage="No hay cuentas de banco o efectivo activas."
+            options={accounts.map((account) => ({
+              value: account.accountId,
+              label: account.name,
+              description: account.kind === "bank" ? "Banco" : "Efectivo",
+              icon: Wallet,
+            }))}
+            onChange={setAccountId}
           />
-        </label>
-        <label>
-          Fecha
-          <input
-            type="date"
-            value={paymentDate}
-            onChange={(event) => setPaymentDate(event.target.value)}
+        </FormSection>
+        <FormSection title="Importe">
+          <FormGrid>
+            <MoneyInput
+              label="Importe"
+              currency={currency}
+              value={amount}
+              placeholder="0,00"
+              onChange={(event) => setAmount(event.target.value)}
+            />
+            <MoneyInput
+              label="Aplicar al gasto"
+              currency={currency}
+              value={applied}
+              placeholder="Todo el importe"
+              onChange={(event) => setApplied(event.target.value)}
+            />
+          </FormGrid>
+          <FormGrid>
+            <DateInput
+              label="Fecha"
+              value={paymentDate}
+              onChange={(event) => setPaymentDate(event.target.value)}
+            />
+            <CurrencyField value={currency} onChange={setCurrency} />
+          </FormGrid>
+          <TextInput
+            label="Nota"
+            value={note}
+            placeholder="Opcional"
+            onChange={(event) => setNote(event.target.value)}
           />
-        </label>
-        <CurrencyField value={currency} onChange={setCurrency} />
-        <label>
-          Nota
-          <input value={note} onChange={(event) => setNote(event.target.value)} />
-        </label>
+        </FormSection>
         <p className="hint">
           El pago sale entero de la cuenta. Lo que no aplicás al gasto queda como saldo a favor del
           proveedor.
         </p>
-        <div className="form-footer">
-          <Button type="submit" disabled={pending}>
+        <FormFooter message={message}>
+          <Button type="submit" pending={pending}>
             Pagar
           </Button>
-          {message === undefined ? null : <p className="form-message">{message}</p>}
-        </div>
+        </FormFooter>
       </fieldset>
     </form>
   );
@@ -619,7 +642,13 @@ function ExpenseTable({
     return <Notice>{loadMessage(expenses)}</Notice>;
   }
   if (expenses.data.length === 0) {
-    return <EmptyState title="Todavía no hay gastos." />;
+    return (
+      <EmptyState
+        icon={Receipt}
+        title="Todavía no hay gastos."
+        detail="Cargá la primera factura de un proveedor con “Nuevo gasto”."
+      />
+    );
   }
   return (
     <Table label="Gastos" compact>
@@ -652,11 +681,22 @@ function ExpenseTable({
                 className="max-w-24 min-[1440px]:max-w-48 2xl:max-w-72"
               />
             </Td>
-            <Td>{expense.invoiceKind}</Td>
+            <Td>
+              <span className="inline-flex size-6 items-center justify-center rounded-md border border-line bg-surface-sunken text-caption font-semibold text-ink-2">
+                {expense.invoiceKind}
+              </span>
+            </Td>
             <Td numeric>{formatArsMinor(expense.economicAmountMinor)}</Td>
             <Td numeric>{formatArsMinor(expense.vatAmountMinor)}</Td>
-            <Td numeric>{formatArsMinor(expense.totalAmountMinor)}</Td>
-            <Td numeric>{formatArsMinor(expense.payableOpenAmountMinor)}</Td>
+            <Td numeric className="font-semibold">
+              {formatArsMinor(expense.totalAmountMinor)}
+            </Td>
+            <Td
+              numeric
+              className={openMinor(expense.payableOpenAmountMinor) ? "text-pending" : "text-ink-3"}
+            >
+              {formatArsMinor(expense.payableOpenAmountMinor)}
+            </Td>
             <Td>
               <Badge tone={STATE_TONE[expense.paymentState]}>
                 {STATE_LABEL[expense.paymentState]}
@@ -685,10 +725,10 @@ function PaidTable({
   }
   const paid = expenses.data.filter((expense) => expense.paymentState !== "pending");
   if (paid.length === 0) {
-    return <EmptyState title="Todavía no hay gastos con pagos." />;
+    return <EmptyState icon={Wallet} title="Todavía no hay gastos con pagos." />;
   }
   return (
-    <div className="grid gap-2">
+    <div className="grid gap-5">
       <Table label="Pagado por gasto" compact>
         <thead>
           <tr>

@@ -1,81 +1,330 @@
 @import "tailwindcss";
 
+/*
+ * ControlPyme · Design tokens.
+ * Source of truth: design-system/CONTROLPYME-DESIGN-SYSTEM.md
+ * Every color, radius, shadow and type step used by the app lives here.
+ * Components use the generated utilities (bg-paper, text-ink-3, shadow-md…), never raw hex.
+ */
 @theme {
-  --font-sans: "Figtree", ui-sans-serif, system-ui, sans-serif;
-  --color-primary: #6a4dff;
-  --color-primary-hover: #5b44da;
-  --color-primary-pressed: #4b39b1;
-  --color-primary-soft: #ebeaff;
-  --color-primary-tint: #f6f6ff;
-  --color-page: #f8f5ef;
-  --color-card: #ffffff;
-  --color-sidebar: #efebe4;
-  --color-line: #e5e0d8;
-  --color-line-strong: #d6d0c8;
-  --color-ink: #1b1726;
-  --color-muted: #6b6578;
-  --color-link: #5b44da;
+  /* Typography */
+  --font-sans: "Figtree", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+
+  --text-micro: 0.6875rem;
+  --text-micro--line-height: 1rem;
+  --text-micro--letter-spacing: 0.08em;
+  --text-micro--font-weight: 600;
+  --text-caption: 0.75rem;
+  --text-caption--line-height: 1.125rem;
+  --text-body-sm: 0.8125rem;
+  --text-body-sm--line-height: 1.25rem;
+  --text-body: 0.875rem;
+  --text-body--line-height: 1.375rem;
+  --text-title-sm: 1rem;
+  --text-title-sm--line-height: 1.5rem;
+  --text-title-sm--letter-spacing: -0.01em;
+  --text-title: 1.125rem;
+  --text-title--line-height: 1.625rem;
+  --text-title--letter-spacing: -0.015em;
+  --text-display: 1.75rem;
+  --text-display--line-height: 2.125rem;
+  --text-display--letter-spacing: -0.025em;
+  --text-figure: 1.5rem;
+  --text-figure--line-height: 1.875rem;
+  --text-figure--letter-spacing: -0.025em;
+  --text-figure-lg: 2.25rem;
+  --text-figure-lg--line-height: 2.5rem;
+  --text-figure-lg--letter-spacing: -0.035em;
+
+  /* Paper and surfaces */
+  --color-paper: #f8f5ef;
+  --color-paper-deep: #efebe4;
+  --color-surface: #ffffff;
+  --color-surface-sunken: #fbf9f5;
+  --color-surface-hover: #f7f4ee;
+
+  /* Warm lines */
+  --color-line-soft: #efe9df;
+  --color-line: #e6dfd3;
+  --color-line-strong: #ddd5c7;
+  --color-line-hover: #c9bfae;
+
+  /* Ink: charcoal, never flat black */
+  --color-ink: #161412;
+  --color-ink-2: #3d3833;
+  --color-ink-3: #6e665d;
+  --color-ink-4: #9a9187;
+  --color-ink-inverse: #f8f5ef;
+
+  /* Woosh violet: CTA, focus, active indicator, selection. Use with intent. */
+  --color-accent: #6a4dff;
+  --color-accent-hover: #5b3ff0;
+  --color-accent-pressed: #4a31d1;
+  --color-accent-ink: #4a31d1;
+  --color-accent-soft: #eeeaff;
+  --color-accent-tint: #f6f4ff;
+  --color-accent-line: #d4cbff;
+
+  /* Financial semantics */
+  --color-positive: #0f7a55;
+  --color-positive-soft: #e3f3eb;
+  --color-positive-line: #bfe3d1;
+  --color-pending: #a15c07;
+  --color-pending-soft: #fcf1de;
+  --color-pending-line: #f1d9ae;
+  --color-negative: #b4412b;
+  --color-negative-hover: #9f3823;
+  --color-negative-pressed: #8a301e;
+  --color-negative-soft: #fbe9e4;
+  --color-negative-line: #f0c9be;
+  --color-neutral: #5e574f;
+  --color-neutral-soft: #f1ede6;
+  --color-neutral-line: #e2dbcf;
+
+  /* Radii */
+  --radius-xs: 0.25rem;
+  --radius-sm: 0.375rem;
+  --radius-md: 0.5rem;
+  --radius-lg: 0.625rem;
+  --radius-xl: 0.875rem;
+  --radius-2xl: 1.125rem;
+
+  /* Warm, soft shadows (brown-tinted, never grey-blue) */
+  --shadow-xs: 0 1px 0 0 rgb(61 44 24 / 0.04);
+  --shadow-sm: 0 1px 2px 0 rgb(61 44 24 / 0.06), 0 1px 1px 0 rgb(61 44 24 / 0.03);
+  --shadow-md: 0 6px 16px -6px rgb(61 44 24 / 0.12), 0 2px 4px -2px rgb(61 44 24 / 0.06);
+  --shadow-lg: 0 24px 48px -16px rgb(41 29 16 / 0.22), 0 8px 16px -8px rgb(41 29 16 / 0.1);
+  --shadow-focus: 0 0 0 3px rgb(106 77 255 / 0.22);
+
+  /* Motion */
+  --ease-out-soft: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-in-soft: cubic-bezier(0.4, 0, 1, 1);
+
+  --animate-fade-in: cpy-fade-in 160ms var(--ease-out-soft);
+  --animate-drawer-in: cpy-drawer-in 240ms var(--ease-out-soft);
+  --animate-pop-in: cpy-pop-in 140ms var(--ease-out-soft);
+  --animate-dialog-in: cpy-dialog-in 200ms var(--ease-out-soft);
+  --animate-toast-in: cpy-toast-in 220ms var(--ease-out-soft);
+
+  @keyframes cpy-fade-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+  @keyframes cpy-drawer-in {
+    from {
+      opacity: 0.6;
+      transform: translateX(24px);
+    }
+    to {
+      opacity: 1;
+      transform: translateX(0);
+    }
+  }
+  @keyframes cpy-pop-in {
+    from {
+      opacity: 0;
+      transform: translateY(-4px) scale(0.98);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+  @keyframes cpy-dialog-in {
+    from {
+      opacity: 0;
+      transform: translateY(8px) scale(0.98);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+  @keyframes cpy-toast-in {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
 }
 
 @layer base {
   html {
     font-family: var(--font-sans);
-    background: #f8f5ef;
-    color: #1b1726;
+    background: var(--color-paper);
+    color: var(--color-ink);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
   }
 
+  body {
+    font-size: var(--text-body);
+    line-height: var(--text-body--line-height);
+  }
+
+  ::selection {
+    background: var(--color-accent-soft);
+    color: var(--color-ink);
+  }
+
+  /* Amounts and dates always line up. */
   .amount,
-  table {
+  table,
+  time,
+  input[inputmode="decimal"],
+  input[type="date"] {
     font-variant-numeric: tabular-nums;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+
+  input[type="date"]::-webkit-calendar-picker-indicator {
+    opacity: 0.55;
+    cursor: pointer;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 1ms !important;
+      transition-duration: 1ms !important;
+    }
   }
 }
 
 @layer components {
-  .form fieldset {
-    display: grid;
-    gap: 0.875rem;
-    min-width: 0;
-    margin: 0;
-    padding: 1rem;
-    border: 1px solid #e5e0d8;
-    border-radius: 1rem;
-    background: #fff;
-  }
-
-  .form legend {
-    padding: 0 0.35rem;
-    font-weight: 600;
-  }
-
-  .form label {
-    display: grid;
-    gap: 0.3rem;
-    font-size: 0.875rem;
-    font-weight: 500;
-  }
-
-  .form input:not([type="checkbox"]),
-  .form select {
+  /* ── Text controls ─────────────────────────────────────────────── */
+  .cpy-control {
+    display: block;
     width: 100%;
     min-width: 0;
-    padding: 0.5rem 0.75rem;
-    border: 1px solid #d6d0c8;
-    border-radius: 0.5rem;
-    background: #fff;
-    font-size: 0.875rem;
+    height: 2.5rem;
+    padding: 0 0.75rem;
+    border: 1px solid var(--color-line-strong);
+    border-radius: var(--radius-lg);
+    background: var(--color-surface);
+    color: var(--color-ink);
+    font-size: var(--text-body);
     font-weight: 400;
+    box-shadow: var(--shadow-xs);
+    transition:
+      border-color 120ms var(--ease-out-soft),
+      box-shadow 120ms var(--ease-out-soft);
   }
 
-  .form label.check {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
+  .cpy-control::placeholder {
+    color: var(--color-ink-4);
   }
 
-  /* Inside a drawer the panel title already names the form. */
+  .cpy-control:hover:not(:disabled) {
+    border-color: var(--color-line-hover);
+  }
+
+  .cpy-control:focus-visible,
+  .cpy-control:focus {
+    outline: none;
+    border-color: var(--color-accent);
+    box-shadow: var(--shadow-focus);
+  }
+
+  .cpy-control:disabled {
+    background: var(--color-surface-sunken);
+    color: var(--color-ink-4);
+    cursor: not-allowed;
+  }
+
+  .cpy-control[aria-invalid="true"] {
+    border-color: var(--color-negative);
+  }
+
+  .cpy-control-sm {
+    height: 2.25rem;
+  }
+
+  /* ── Checkbox (native, restyled) ──────────────────────────────── */
+  .cpy-checkbox {
+    appearance: none;
+    flex: none;
+    width: 1.125rem;
+    height: 1.125rem;
+    border: 1.5px solid var(--color-line-hover);
+    border-radius: var(--radius-sm);
+    background: var(--color-surface) center / 0.75rem no-repeat;
+    cursor: pointer;
+    transition:
+      background-color 120ms var(--ease-out-soft),
+      border-color 120ms var(--ease-out-soft);
+  }
+
+  .cpy-checkbox:checked {
+    border-color: var(--color-accent);
+    background-color: var(--color-accent);
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='white' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E");
+  }
+
+  .cpy-checkbox:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  .cpy-checkbox:focus-visible {
+    outline: none;
+    box-shadow: var(--shadow-focus);
+  }
+
+  /* ── Forms ────────────────────────────────────────────────────── */
+  .form > fieldset {
+    display: grid;
+    gap: 1.25rem;
+    min-width: 0;
+    margin: 0;
+    padding: 1.25rem;
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-2xl);
+    background: var(--color-surface);
+    box-shadow: var(--shadow-xs);
+  }
+
+  .form > fieldset > legend {
+    float: left;
+    width: 100%;
+    margin-bottom: 0.25rem;
+    padding: 0;
+    font-size: var(--text-title-sm);
+    line-height: var(--text-title-sm--line-height);
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    color: var(--color-ink);
+  }
+
+  .form > fieldset > legend + * {
+    clear: both;
+  }
+
+  .form fieldset:disabled {
+    opacity: 0.7;
+  }
+
+  /* Inside a drawer the panel header already names the form. */
   [role="dialog"] .form > fieldset {
     padding: 0;
     border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
   }
 
   [role="dialog"] .form > fieldset > legend {
@@ -87,32 +336,132 @@
     white-space: nowrap;
   }
 
+  /* A labelled group of fields inside a form. */
+  .form-section {
+    display: grid;
+    gap: 0.875rem;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .form-section > legend {
+    float: left;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    width: 100%;
+    margin-bottom: 0.125rem;
+    padding: 0;
+    font-size: var(--text-micro);
+    line-height: var(--text-micro--line-height);
+    letter-spacing: var(--text-micro--letter-spacing);
+    font-weight: 600;
+    text-transform: uppercase;
+    color: var(--color-ink-3);
+  }
+
+  .form-section > legend::after {
+    content: "";
+    flex: 1;
+    height: 1px;
+    background: var(--color-line-soft);
+  }
+
+  .form-section > legend + * {
+    clear: both;
+  }
+
+  .form-section + .form-section {
+    padding-top: 0.25rem;
+  }
+
+  .form-grid {
+    display: grid;
+    gap: 0.875rem;
+    grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr));
+  }
+
+  .field {
+    display: grid;
+    gap: 0.375rem;
+    min-width: 0;
+    align-content: start;
+  }
+
+  .field-label {
+    font-size: var(--text-body-sm);
+    line-height: var(--text-body-sm--line-height);
+    font-weight: 600;
+    color: var(--color-ink-2);
+  }
+
+  .field-hint,
+  .hint {
+    font-size: var(--text-body-sm);
+    line-height: var(--text-body-sm--line-height);
+    color: var(--color-ink-3);
+  }
+
   .form-footer {
     display: grid;
+    gap: 0.75rem;
+    padding-top: 0.25rem;
+  }
+
+  .form-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
     gap: 0.5rem;
   }
 
-  /* Summary and submit button stay visible while a long drawer form scrolls. */
+  /* The summary and the buttons stay in view while a long drawer form scrolls. */
   [role="dialog"] .form-footer {
     position: sticky;
-    bottom: -1.25rem;
-    margin: 0 -1.25rem -1.25rem;
-    padding: 0.875rem 1.25rem 1.25rem;
-    border-top: 1px solid #e5e0d8;
-    background: #fff;
-  }
-
-  .hint {
-    font-size: 0.8125rem;
-    color: #6b6578;
+    bottom: -1.5rem;
+    z-index: 1;
+    margin: 0.5rem -1.5rem -1.5rem;
+    padding: 1rem 1.5rem 1.25rem;
+    border-top: 1px solid var(--color-line);
+    background: color-mix(in srgb, var(--color-surface) 94%, transparent);
+    backdrop-filter: blur(6px);
   }
 
   .form-message {
-    padding: 0.625rem 0.875rem;
-    border: 1px solid #e5e0d8;
-    border-radius: 0.5rem;
-    background: #f8f5ef;
-    font-size: 0.875rem;
-    color: #4e4859;
+    display: flex;
+    align-items: flex-start;
+    gap: 0.5rem;
+    padding: 0.625rem 0.75rem;
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-lg);
+    background: var(--color-surface-sunken);
+    font-size: var(--text-body-sm);
+    line-height: var(--text-body-sm--line-height);
+    color: var(--color-ink-2);
+  }
+
+  .form-message[data-tone="danger"] {
+    border-color: var(--color-negative-line);
+    background: var(--color-negative-soft);
+    color: var(--color-negative);
+  }
+
+  .form-message[data-tone="success"] {
+    border-color: var(--color-positive-line);
+    background: var(--color-positive-soft);
+    color: var(--color-positive);
+  }
+
+  .link {
+    font-weight: 600;
+    color: var(--color-accent-ink);
+    text-underline-offset: 3px;
+  }
+
+  .link:hover {
+    text-decoration: underline;
   }
 }

@@ -1,3 +1,4 @@
+import { HandCoins } from "lucide-react";
 import { useEffect, useState } from "react";
 import { loadMessage } from "../catalog/messages.js";
 import type { CatalogParty, LoadResult } from "../catalog/types.js";
@@ -73,11 +74,14 @@ export function CollectionsView({
   const names = new Map(customers.map((party) => [party.partyId, party.displayName]));
 
   return (
-    <div className="grid gap-6">
+    <div className="grid gap-8">
       <section aria-label="Cobrado por venta">
-        <SectionHeader title="Cobrado por venta" />
+        <SectionHeader
+          title="Cobrado por venta"
+          description="Cuánto de cada venta ya está cancelado. Incluye retenciones y canje."
+        />
         {collected.length === 0 ? (
-          <EmptyState title="Todavía no hay cobros." />
+          <EmptyState icon={HandCoins} title="Todavía no hay cobros." />
         ) : (
           <Table label="Cobrado por venta" compact>
             <thead>
@@ -107,25 +111,34 @@ export function CollectionsView({
                     />
                   </Td>
                   <Td numeric>{formatArsMinor(sale.totalAmountMinor)}</Td>
-                  <Td numeric>
+                  <Td numeric className="font-semibold text-positive">
                     {formatArsMinor(
                       (
                         BigInt(sale.totalAmountMinor) - BigInt(sale.receivableOpenAmountMinor)
                       ).toString(),
                     )}
                   </Td>
-                  <Td numeric>{formatArsMinor(sale.receivableOpenAmountMinor)}</Td>
+                  <Td
+                    numeric
+                    className={
+                      sale.receivableOpenAmountMinor === "0" ? "text-ink-3" : "text-pending"
+                    }
+                  >
+                    {formatArsMinor(sale.receivableOpenAmountMinor)}
+                  </Td>
                 </tr>
               ))}
             </tbody>
           </Table>
         )}
-        <p className="hint mt-2">Cancelado incluye retenciones y canje.</p>
       </section>
       <CollectionTable rows={collections} />
       {checks?.status === "ok" && checks.data.length > 0 ? (
         <section aria-label="Cobros con cheque">
-          <SectionHeader title="Cobros con cheque" />
+          <SectionHeader
+            title="Cobros con cheque"
+            description="Entran en la caja recién cuando se acreditan."
+          />
           <Table label="Cobros con cheque" compact>
             <thead>
               <tr>
@@ -184,9 +197,12 @@ function CollectionTable({ rows }: { rows: LoadResult<ListedCollection[]> | unde
   }
   return (
     <section aria-label="Cobros registrados">
-      <SectionHeader title="Cobros registrados" />
+      <SectionHeader
+        title="Cobros registrados"
+        description="Cada cobro con su medio y su cuenta."
+      />
       {rows.data.length === 0 ? (
-        <EmptyState title="Todavía no hay cobros registrados." />
+        <EmptyState icon={HandCoins} title="Todavía no hay cobros registrados." />
       ) : (
         <Table label="Cobros registrados" compact>
           <thead>
@@ -224,7 +240,9 @@ function CollectionTable({ rows }: { rows: LoadResult<ListedCollection[]> | unde
                     className="max-w-20 min-[1440px]:max-w-32"
                   />
                 </Td>
-                <Td numeric>{formatArsMinor(row.amountMinor)}</Td>
+                <Td numeric className="font-semibold">
+                  {formatArsMinor(row.amountMinor)}
+                </Td>
                 <Td numeric>{formatArsMinor(row.withholdingAmountMinor)}</Td>
                 <Td numeric>{formatArsMinor(row.appliedAmountMinor)}</Td>
               </tr>

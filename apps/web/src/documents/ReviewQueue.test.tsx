@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { CatalogAccount, CatalogParty, CatalogSeller } from "../catalog/types.js";
+import { chooseOption, optionNames } from "../testing/ui.js";
 import { ReviewQueue } from "./ReviewQueue.js";
 import type { LinkInput, MovementInput, PendingReview } from "./types.js";
 
@@ -141,24 +142,22 @@ describe("ReviewQueue", () => {
       />,
     );
     expect(await screen.findByText("Propuesta de IA")).toBeInTheDocument();
-    expect(screen.getByRole("option", { name: "Venta confirmada" })).toBeInTheDocument();
-    expect(screen.getByRole("option", { name: "Venta en borrador" })).toBeInTheDocument();
     const form = screen.getByRole("group", { name: "Crear desde el comprobante" });
-    fireEvent.change(within(form).getByRole("combobox", { name: "Operación" }), {
-      target: { value: "sale_proposal" },
-    });
+    const operation = within(form).getByRole("combobox", { name: "Operación" });
+    expect(optionNames(operation)).toEqual([
+      "Venta en borrador",
+      "Venta confirmada",
+      "Gasto",
+      "Cobro",
+      "Pago",
+    ]);
+    chooseOption(operation, "Venta en borrador");
     expect(
       screen.getByText(/El comprobante sigue en la cola hasta vincularlo/),
     ).toBeInTheDocument();
-    fireEvent.change(within(form).getByRole("combobox", { name: "Operación" }), {
-      target: { value: "sale" },
-    });
-    fireEvent.change(within(form).getByRole("combobox", { name: "Cliente" }), {
-      target: { value: CUSTOMER },
-    });
-    fireEvent.change(within(form).getByRole("combobox", { name: "Vendedor" }), {
-      target: { value: SELLER },
-    });
+    chooseOption(operation, "Venta confirmada");
+    chooseOption(within(form).getByRole("combobox", { name: "Cliente" }), "Cliente Norte");
+    chooseOption(within(form).getByRole("combobox", { name: "Vendedor" }), "Ada");
     fireEvent.change(within(form).getByRole("textbox", { name: "Descripción" }), {
       target: { value: "Mesada" },
     });
@@ -213,19 +212,13 @@ describe("ReviewQueue", () => {
       `/documents/${DOCUMENT}/file`,
     );
     const movement = screen.getByRole("group", { name: "Crear desde el comprobante" });
-    expect(
-      within(movement).queryByRole("option", { name: "Venta confirmada" }),
-    ).not.toBeInTheDocument();
-    expect(
-      within(movement).queryByRole("option", { name: "Venta en borrador" }),
-    ).not.toBeInTheDocument();
-    expect(within(movement).queryByRole("option", { name: "Cobro" })).not.toBeInTheDocument();
-    expect(within(movement).getByRole("option", { name: "Gasto" })).toBeInTheDocument();
-    expect(within(movement).getByRole("option", { name: "Pago" })).toBeInTheDocument();
+    expect(optionNames(within(movement).getByRole("combobox", { name: "Operación" }))).toEqual([
+      "Gasto",
+      "Pago",
+    ]);
     const linkForm = screen.getByRole("group", { name: "Vincular" });
-    fireEvent.change(within(linkForm).getByRole("combobox", { name: "Operación existente" }), {
-      target: { value: "expense" },
-    });
+    chooseOption(within(linkForm).getByRole("combobox", { name: "Operación existente" }), "Cobro");
+    chooseOption(within(linkForm).getByRole("combobox", { name: "Operación existente" }), "Gasto");
     fireEvent.change(within(linkForm).getByRole("textbox", { name: "Identificador" }), {
       target: { value: SUPPLIER },
     });
@@ -233,6 +226,13 @@ describe("ReviewQueue", () => {
     await waitFor(() => expect(links).toHaveLength(1));
     expect(links[0]).toMatchObject({ subjectType: "expense", subjectId: SUPPLIER });
     fireEvent.click(screen.getByRole("button", { name: "Descartar" }));
+    expect(discards).toHaveLength(0);
+    fireEvent.click(
+      within(screen.getByRole("alertdialog", { name: "¿Descartar este comprobante?" })).getByRole(
+        "button",
+        { name: "Descartar comprobante" },
+      ),
+    );
     await waitFor(() => expect(discards).toHaveLength(1));
     expect(screen.getAllByText("Listo.").length).toBeGreaterThan(0);
   });

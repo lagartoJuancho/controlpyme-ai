@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { Landmark, Percent, Scale, ScrollText, Store, Truck, UserCog, Users } from "lucide-react";
 import { useState } from "react";
 import { CashPosition } from "../catalog/CashPosition.js";
 import { PartnerList } from "../catalog/PartnerList.js";
@@ -11,17 +12,23 @@ import { ModulePlaceholder } from "../components/ModulePlaceholder.js";
 import { UsersPanel } from "../access/UsersPanel.js";
 
 const SECTIONS = [
-  { id: "cuentas", label: "Cuentas y cajas" },
-  { id: "saldos", label: "Saldos iniciales" },
-  { id: "clientes", label: "Clientes" },
-  { id: "proveedores", label: "Proveedores" },
-  { id: "vendedores", label: "Vendedores y comisiones" },
-  { id: "socios", label: "Socios" },
-  { id: "auditoria", label: "Auditoría" },
-  { id: "usuarios", label: "Usuarios" },
+  { id: "cuentas", label: "Cuentas y cajas", icon: Landmark },
+  { id: "saldos", label: "Saldos iniciales", icon: Scale },
+  { id: "clientes", label: "Clientes", icon: Store },
+  { id: "proveedores", label: "Proveedores", icon: Truck },
+  { id: "vendedores", label: "Vendedores y comisiones", icon: Percent },
+  { id: "socios", label: "Socios", icon: Users },
+  { id: "auditoria", label: "Auditoría", icon: ScrollText },
+  { id: "usuarios", label: "Usuarios", icon: UserCog },
 ] as const;
 
 type SectionId = (typeof SECTIONS)[number]["id"];
+
+const GROUPS: readonly { title: string; ids: readonly SectionId[] }[] = [
+  { title: "Dinero", ids: ["cuentas", "saldos"] },
+  { title: "Catálogos", ids: ["clientes", "proveedores", "vendedores", "socios"] },
+  { title: "Equipo y control", ids: ["usuarios", "auditoria"] },
+];
 
 export const Route = createFileRoute("/configuracion")({
   component: ConfiguracionPage,
@@ -39,20 +46,47 @@ function ConfiguracionPage() {
         title="Configuración"
         description="El armado de la empresa, separado de la operación del día."
       />
-      <div className="grid gap-6 lg:grid-cols-[14rem_minmax(0,1fr)]">
-        <nav aria-label="Configuración" className="flex flex-wrap content-start gap-1 lg:flex-col">
-          {SECTIONS.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              aria-current={section === item.id ? "page" : undefined}
-              className={`rounded-lg px-3 py-2 text-left text-sm font-medium ${
-                section === item.id ? "bg-white text-[#4B39B1] shadow-sm" : "text-[#6B6578]"
-              }`}
-              onClick={() => setSection(item.id)}
-            >
-              {item.label}
-            </button>
+      <div className="grid items-start gap-8 lg:grid-cols-[15rem_minmax(0,1fr)]">
+        <nav
+          aria-label="Configuración"
+          className="flex flex-wrap content-start gap-1 lg:sticky lg:top-24 lg:flex-col lg:rounded-2xl lg:border lg:border-line lg:bg-surface lg:p-1.5 lg:shadow-xs"
+        >
+          {GROUPS.map((group) => (
+            <div key={group.title} className="contents lg:block">
+              <p className="hidden px-3 pt-2.5 pb-1.5 text-micro text-ink-3 uppercase lg:block">
+                {group.title}
+              </p>
+              {SECTIONS.filter((item) => group.ids.includes(item.id)).map((item) => {
+                const active = section === item.id;
+                const Icon = item.icon;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    aria-current={active ? "page" : undefined}
+                    className={`relative flex h-9 w-full items-center gap-2.5 rounded-lg px-3 text-left text-body font-medium transition-colors focus-visible:shadow-focus focus-visible:outline-none ${
+                      active
+                        ? "bg-accent-tint text-ink"
+                        : "text-ink-2 hover:bg-surface-hover hover:text-ink"
+                    }`}
+                    onClick={() => setSection(item.id)}
+                  >
+                    {active ? (
+                      <span
+                        aria-hidden="true"
+                        className="absolute inset-y-2 left-0 w-[3px] rounded-r-full bg-accent"
+                      />
+                    ) : null}
+                    <Icon
+                      size={16}
+                      aria-hidden="true"
+                      className={active ? "text-accent" : "text-ink-3"}
+                    />
+                    {item.label}
+                  </button>
+                );
+              })}
+            </div>
           ))}
         </nav>
         <div className="min-w-0">
@@ -69,7 +103,7 @@ function ConfiguracionPage() {
           {section === "clientes" ? <PartyLists embedded section="customers" /> : null}
           {section === "proveedores" ? <PartyLists embedded section="suppliers" /> : null}
           {section === "vendedores" ? (
-            <div className="grid gap-6">
+            <div className="grid gap-8">
               <PartyLists embedded section="sellers" />
               <CommissionsPanel mode="rates" />
             </div>

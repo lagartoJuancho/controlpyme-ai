@@ -37,7 +37,7 @@ function TesoreriaPage() {
           { id: "cheques", label: "Cheques" },
         ]}
       />
-      <div className="mt-4">
+      <div className="mt-5">
         {tab === "cuentas" ? (
           <div className="grid gap-3">
             <CashPosition
@@ -47,9 +47,9 @@ function TesoreriaPage() {
               lead="Solo la vista de saldos. Las cuentas nuevas se cargan en Configuración."
             />
             {admin ? (
-              <p className="text-sm text-[#6B6578]">
-                <a className="font-semibold text-[#5B44DA]" href="/configuracion?seccion=cuentas">
-                  Administrar cuentas y cajas
+              <p className="text-body-sm">
+                <a className="link" href="/configuracion?seccion=cuentas">
+                  Administrar cuentas y cajas →
                 </a>
               </p>
             ) : null}

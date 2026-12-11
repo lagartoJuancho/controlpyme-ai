@@ -1,9 +1,11 @@
+import { Banknote, Landmark, Plus, Repeat2, Vault } from "lucide-react";
 import { useEffect, useState } from "react";
 import {
+  Badge,
   Button,
-  Card,
   Drawer,
   EmptyState,
+  KpiCard,
   Notice,
   SectionHeader,
   Table,
@@ -22,6 +24,12 @@ const KIND_LABEL = {
   bank: "Banco",
   cash: "Efectivo",
   canje: "Canje",
+} as const;
+
+const KIND_ICON = {
+  bank: Landmark,
+  cash: Banknote,
+  canje: Repeat2,
 } as const;
 
 interface CashPositionProps {
@@ -86,15 +94,19 @@ export function CashPosition({
 
   return (
     <div className="grid gap-4">
-      <div>
-        <SectionHeader
-          title={heading}
-          {...(createInDrawer && showCreate && write.status === "ready"
-            ? { actions: <Button onClick={() => setCreating(true)}>+ Nueva cuenta</Button> }
-            : {})}
-        />
-        <p className="hint -mt-2">{lead}</p>
-      </div>
+      <SectionHeader
+        title={heading}
+        description={lead}
+        {...(createInDrawer && showCreate && write.status === "ready"
+          ? {
+              actions: (
+                <Button icon={Plus} onClick={() => setCreating(true)}>
+                  Nueva cuenta
+                </Button>
+              ),
+            }
+          : {})}
+      />
       {view === undefined ? <Notice>Cargando caja…</Notice> : null}
       {view !== undefined ? <CashTotal cash={view.cash} /> : null}
       {createInDrawer ? null : form(reload)}
@@ -110,6 +122,7 @@ export function CashPosition({
       <Drawer
         open={createInDrawer && creating}
         title="Nueva cuenta"
+        description="Un banco, una caja de efectivo o una cuenta de canje."
         onClose={() => setCreating(false)}
       >
         {form((message) => {
@@ -127,13 +140,14 @@ function CashTotal({ cash }: { cash: CashView["cash"] }) {
     return <Notice>{loadMessage(cash)}</Notice>;
   }
   return (
-    <Card>
-      <p className="text-sm text-[#6B6578]">Caja consolidada</p>
-      <p className="amount mt-1 text-2xl font-semibold whitespace-nowrap">
-        {formatArsMinor(cash.data.balanceMinor)}
-      </p>
-      <p className="hint mt-1">No incluye cheques en cartera.</p>
-    </Card>
+    <KpiCard
+      label="Caja consolidada"
+      icon={Vault}
+      tone="positive"
+      value={formatArsMinor(cash.data.balanceMinor)}
+      detail="No incluye cheques en cartera."
+      className="max-w-md"
+    />
   );
 }
 
@@ -148,7 +162,13 @@ function AccountTable({
     return <Notice>{loadMessage(accounts)}</Notice>;
   }
   if (accounts.data.length === 0) {
-    return <EmptyState title="Todavía no hay cuentas." />;
+    return (
+      <EmptyState
+        icon={Landmark}
+        title="Todavía no hay cuentas."
+        detail="Cargá tus bancos y cajas de efectivo para ver los saldos."
+      />
+    );
   }
   const byAccount = new Map<string, CatalogBalance>();
   if (balances.status === "ok") {
@@ -198,13 +218,30 @@ function AccountRow({
     : balance === undefined
       ? "Sin saldo"
       : formatArsMinor(balance.balanceMinor);
+  const Icon = KIND_ICON[account.kind];
   return (
     <tr>
-      <Td>{account.name}</Td>
-      <Td>{KIND_LABEL[account.kind]}</Td>
-      <Td>{account.currency}</Td>
-      <Td>{account.includedInCash ? "Sí" : "No"}</Td>
-      <Td numeric>{amount}</Td>
+      <Td>
+        <span className="inline-flex items-center gap-2.5 font-medium">
+          <span
+            aria-hidden="true"
+            className="inline-flex size-7 items-center justify-center rounded-md border border-line bg-surface-sunken text-ink-3"
+          >
+            <Icon size={14} />
+          </span>
+          {account.name}
+        </span>
+      </Td>
+      <Td className="text-ink-2">{KIND_LABEL[account.kind]}</Td>
+      <Td className="text-ink-3">{account.currency}</Td>
+      <Td>
+        <Badge tone={account.includedInCash ? "success" : "neutral"} dot={false}>
+          {account.includedInCash ? "Sí" : "No"}
+        </Badge>
+      </Td>
+      <Td numeric className="font-semibold">
+        {amount}
+      </Td>
     </tr>
   );
 }

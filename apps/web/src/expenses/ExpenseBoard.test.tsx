@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { CatalogAccount, CatalogParty, LoadResult } from "../catalog/types.js";
+import { chooseOption, optionNames } from "../testing/ui.js";
 import { ExpenseBoard } from "./ExpenseBoard.js";
 import type { ExpenseInput, ExpenseRow, ExpenseSession, PaymentInput } from "./types.js";
 
@@ -77,9 +78,7 @@ describe("expense board", () => {
       />,
     );
     const form = await screen.findByRole("group", { name: "Cargar gasto" });
-    fireEvent.change(within(form).getByRole("combobox", { name: "Proveedor" }), {
-      target: { value: SUPPLIER },
-    });
+    chooseOption(within(form).getByRole("combobox", { name: "Proveedor" }), "Proveedor Sur");
     fireEvent.change(within(form).getByRole("textbox", { name: "Descripción" }), {
       target: { value: "Repuesto" },
     });
@@ -126,14 +125,15 @@ describe("expense board", () => {
       />,
     );
     const form = await screen.findByRole("group", { name: "Cargar gasto" });
-    fireEvent.change(within(form).getByRole("combobox", { name: "Factura" }), {
-      target: { value: "C" },
-    });
+    const invoice = within(form).getByRole("radiogroup", { name: "Factura" });
+    fireEvent.click(within(invoice).getByRole("radio", { name: "C" }));
+    expect(within(invoice).getByRole("radio", { name: "C" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
     expect(within(form).queryByRole("textbox", { name: "Neto" })).not.toBeInTheDocument();
     expect(within(form).queryByRole("textbox", { name: "IVA" })).not.toBeInTheDocument();
-    fireEvent.change(within(form).getByRole("combobox", { name: "Proveedor" }), {
-      target: { value: SUPPLIER },
-    });
+    chooseOption(within(form).getByRole("combobox", { name: "Proveedor" }), "Proveedor Sur");
     fireEvent.change(within(form).getByRole("textbox", { name: "Descripción" }), {
       target: { value: "Flete" },
     });
@@ -149,15 +149,10 @@ describe("expense board", () => {
     expect(expenses[0]?.netAmountMinor).toBeUndefined();
 
     const pay = screen.getByRole("group", { name: "Pagar" });
-    expect(
-      within(pay).queryByRole("option", { name: "Canje proveedores" }),
-    ).not.toBeInTheDocument();
-    fireEvent.change(within(pay).getByRole("combobox", { name: "Gasto" }), {
-      target: { value: EXPENSE },
-    });
-    fireEvent.change(within(pay).getByRole("combobox", { name: "Cuenta" }), {
-      target: { value: CASH },
-    });
+    expect(optionNames(within(pay).getByRole("combobox", { name: "Cuenta" }))).toEqual(["Caja"]);
+    chooseOption(within(pay).getByRole("combobox", { name: "Gasto" }), "Repuesto");
+    expect(within(pay).getByRole("textbox", { name: "Importe" })).toHaveValue("1.210,00");
+    chooseOption(within(pay).getByRole("combobox", { name: "Cuenta" }), "Caja");
     fireEvent.change(within(pay).getByRole("textbox", { name: "Importe" }), {
       target: { value: "1.210,00" },
     });

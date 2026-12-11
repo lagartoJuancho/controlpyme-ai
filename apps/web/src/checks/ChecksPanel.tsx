@@ -1,16 +1,24 @@
+import { BadgeCheck, Landmark, ScrollText, Undo2, XCircle } from "lucide-react";
 import { useEffect, useState } from "react";
 import { loadMessage } from "../catalog/messages.js";
 import type { CatalogAccount, LoadResult } from "../catalog/types.js";
 import {
   Badge,
   Button,
+  ChoicePills,
+  DateInput,
   Drawer,
   EmptyState,
+  FilterBar,
+  FormFooter,
+  IconButton,
   Notice,
+  RowActions,
+  Select,
   Table,
-  Tabs,
   Td,
   Th,
+  Truncate,
 } from "../components/ui/index.js";
 import { useToast } from "../components/ui/toast.js";
 import { argentinaToday, formatDay } from "../dashboard/range.js";
@@ -35,23 +43,34 @@ import type {
 } from "./types.js";
 
 const FILTERS = [
-  { id: "all", label: "Todos" },
-  { id: "in_portfolio", label: "En cartera" },
-  { id: "deposited", label: "Depositados" },
-  { id: "cleared", label: "Acreditados" },
-  { id: "bounced", label: "Rechazados" },
+  { value: "all", label: "Todos" },
+  { value: "in_portfolio", label: "En cartera" },
+  { value: "deposited", label: "Depositados" },
+  { value: "cleared", label: "Acreditados" },
+  { value: "bounced", label: "Rechazados" },
 ];
 
 type ActionKind = "deposit" | "clear" | "bounce";
 
 const ACTION = {
-  deposit: { title: "Depositar cheque", confirm: "Confirmar depósito", done: "Cheque depositado." },
+  deposit: {
+    title: "Depositar cheque",
+    description: "El cheque pasa a depositado. Todavía no entra en la caja.",
+    confirm: "Confirmar depósito",
+    done: "Cheque depositado.",
+  },
   clear: {
     title: "Acreditar cheque",
+    description: "El banco ya lo acreditó: el importe entra en la caja de esa cuenta.",
     confirm: "Confirmar acreditación",
     done: "Cheque acreditado. Ya entró en la caja.",
   },
-  bounce: { title: "Rechazar cheque", confirm: "Confirmar rechazo", done: "Cheque rechazado." },
+  bounce: {
+    title: "Rechazar cheque",
+    description: "El cheque queda registrado como rechazado. No entra en la caja.",
+    confirm: "Confirmar rechazo",
+    done: "Cheque rechazado.",
+  },
 } as const;
 
 interface ChecksPanelProps {
@@ -114,23 +133,27 @@ export function ChecksPanel({
 
   return (
     <section className="grid gap-4" aria-label="Cheques">
-      <p className="hint">
-        Cheques recibidos en cartera. Entran en la caja recién cuando se acreditan.
-      </p>
-      <Tabs
-        label="Estado del cheque"
-        value={status === "" ? "all" : status}
-        onChange={(id) => setStatus(id === "all" ? "" : (id as CheckStatus))}
-        tabs={FILTERS}
-      />
+      <FilterBar trailing={<p className="hint">Entran en la caja recién cuando se acreditan.</p>}>
+        <ChoicePills
+          aria-label="Estado del cheque"
+          size="sm"
+          value={status === "" ? "all" : status}
+          onChange={(id) => setStatus(id === "all" ? "" : (id as CheckStatus))}
+          options={FILTERS}
+        />
+      </FilterBar>
       {rows === undefined ? (
         <Notice>Cargando cheques…</Notice>
       ) : rows.status !== "ok" ? (
         <Notice>{loadMessage(rows)}</Notice>
       ) : rows.data.length === 0 ? (
-        <EmptyState title="No hay cheques." />
+        <EmptyState
+          icon={ScrollText}
+          title="No hay cheques."
+          detail="Los cheques aparecen cuando se registra un cobro con medio Cheque."
+        />
       ) : (
-        <Table label="Cheques">
+        <Table label="Cheques" compact>
           <thead>
             <tr>
               <Th>Cheque</Th>
@@ -141,18 +164,22 @@ export function ChecksPanel({
               <Th numeric>Importe</Th>
               <Th numeric>Retención</Th>
               <Th numeric>Cancela CxC</Th>
-              {canWrite ? <Th>Acción</Th> : null}
+              {canWrite ? <Th className="w-28 !text-right">Acciones</Th> : null}
             </tr>
           </thead>
           <tbody>
             {rows.data.map((row) => (
               <tr key={row.checkId}>
-                <Td>
-                  {row.checkNumber} · {row.issuerBank}
+                <Td className="whitespace-nowrap">
+                  <span className="font-medium">{row.checkNumber}</span>
+                  <span className="text-ink-3"> · {row.issuerBank}</span>
                 </Td>
                 <Td className="whitespace-nowrap">{formatDay(row.dueDate)}</Td>
-                <Td className="min-w-40">
-                  {row.saleLabel} · {row.customerName}
+                <Td>
+                  <Truncate
+                    text={`${row.saleLabel} · ${row.customerName}`}
+                    className="max-w-40 min-[1440px]:max-w-64"
+                  />
                 </Td>
                 <Td>{row.sellerName}</Td>
                 <Td className="whitespace-nowrap">
@@ -160,7 +187,9 @@ export function ChecksPanel({
                     {CHECK_STATUS_LABEL[row.status]}
                   </Badge>
                 </Td>
-                <Td numeric>{formatArsMinor(row.amountMinor)}</Td>
+                <Td numeric className="font-semibold">
+                  {formatArsMinor(row.amountMinor)}
+                </Td>
                 <Td numeric>
                   {formatArsMinor(row.withholdingAmountMinor)}
                   {row.withholdingKind === null ? "" : ` ${WITHHOLDING_LABEL[row.withholdingKind]}`}
@@ -168,29 +197,32 @@ export function ChecksPanel({
                 <Td numeric>{formatArsMinor(row.receivableAppliedAmountMinor)}</Td>
                 {canWrite ? (
                   <Td>
-                    <div className="flex gap-2">
+                    <RowActions>
                       {row.status === "in_portfolio" ? (
-                        <Button
-                          variant="secondary"
+                        <IconButton
+                          label="Depositar"
+                          icon={Landmark}
+                          tone="primary"
                           onClick={() => setSelected({ kind: "deposit", row })}
-                        >
-                          Depositar
-                        </Button>
+                        />
                       ) : null}
                       {row.status === "deposited" ? (
-                        <Button onClick={() => setSelected({ kind: "clear", row })}>
-                          Acreditar
-                        </Button>
+                        <IconButton
+                          label="Acreditar"
+                          icon={BadgeCheck}
+                          tone="primary"
+                          onClick={() => setSelected({ kind: "clear", row })}
+                        />
                       ) : null}
                       {row.status === "in_portfolio" || row.status === "deposited" ? (
-                        <Button
-                          variant="danger"
+                        <IconButton
+                          label="Rechazar"
+                          icon={XCircle}
+                          tone="danger"
                           onClick={() => setSelected({ kind: "bounce", row })}
-                        >
-                          Rechazar
-                        </Button>
+                        />
                       ) : null}
-                    </div>
+                    </RowActions>
                   </Td>
                 ) : null}
               </tr>
@@ -201,6 +233,7 @@ export function ChecksPanel({
       <Drawer
         open={selected !== null}
         title={selected === null ? "" : ACTION[selected.kind].title}
+        description={selected === null ? undefined : ACTION[selected.kind].description}
         onClose={() => setSelected(null)}
       >
         {selected === null ? null : (
@@ -283,37 +316,51 @@ function CheckActionForm({
     >
       <fieldset>
         <legend>{ACTION[kind].title}</legend>
-        <p className="text-sm">
-          Cheque {row.checkNumber} · {row.issuerBank} ·{" "}
-          <span className="whitespace-nowrap">{formatArsMinor(row.amountMinor)}</span>
-        </p>
+        <div className="flex items-center justify-between gap-4 rounded-xl border border-line-soft bg-surface-sunken px-4 py-3">
+          <div className="flex min-w-0 items-center gap-3">
+            <span
+              aria-hidden="true"
+              className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-line bg-surface text-ink-3"
+            >
+              <ScrollText size={16} />
+            </span>
+            <div className="min-w-0">
+              <p className="text-body font-semibold text-ink">Cheque {row.checkNumber}</p>
+              <p className="truncate text-body-sm text-ink-3">
+                {row.issuerBank} · vence {formatDay(row.dueDate)}
+              </p>
+            </div>
+          </div>
+          <p className="amount text-title font-semibold whitespace-nowrap text-ink">
+            {formatArsMinor(row.amountMinor)}
+          </p>
+        </div>
         {kind === "clear" ? (
-          <label>
-            Cuenta para acreditar
-            <select value={accountId} onChange={(event) => setAccountId(event.target.value)}>
-              <option value="">Elegí un banco</option>
-              {banks.map((account) => (
-                <option key={account.accountId} value={account.accountId}>
-                  {account.name}
-                </option>
-              ))}
-            </select>
-          </label>
+          <Select
+            label="Cuenta para acreditar"
+            placeholder="Elegí un banco"
+            value={accountId}
+            emptyMessage="No hay cuentas bancarias en pesos activas."
+            options={banks.map((account) => ({
+              value: account.accountId,
+              label: account.name,
+              icon: Landmark,
+            }))}
+            onChange={setAccountId}
+          />
         ) : null}
-        <label>
-          Fecha
-          <input type="date" value={date} onChange={(event) => setDate(event.target.value)} />
-        </label>
-        <div className="form-footer">
+        <DateInput label="Fecha" value={date} onChange={(event) => setDate(event.target.value)} />
+        <FormFooter message={message}>
           <Button
             type="submit"
             variant={kind === "bounce" ? "danger" : "primary"}
-            disabled={pending || (kind === "clear" && accountId === "")}
+            icon={kind === "bounce" ? Undo2 : undefined}
+            pending={pending}
+            disabled={kind === "clear" && accountId === ""}
           >
             {ACTION[kind].confirm}
           </Button>
-          {message === undefined ? null : <p className="form-message">{message}</p>}
-        </div>
+        </FormFooter>
       </fieldset>
     </form>
   );

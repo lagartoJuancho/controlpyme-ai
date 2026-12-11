@@ -1,5 +1,18 @@
+import { ArrowLeftRight, DollarSign, HandCoins, Landmark, Plus, Wallet } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Button, CurrencyField, Drawer } from "../components/ui/index.js";
+import {
+  Button,
+  Callout,
+  CurrencyField,
+  DateInput,
+  Drawer,
+  FormFooter,
+  FormGrid,
+  FormSection,
+  MoneyInput,
+  Select,
+  TextInput,
+} from "../components/ui/index.js";
 import { useToast } from "../components/ui/toast.js";
 import type { CatalogAccount, CatalogParty, LoadResult } from "../catalog/types.js";
 import { usdMinorFromArsAtRate } from "../money/blue-dollar.js";
@@ -156,17 +169,23 @@ export function TreasuryPanel({
     ) : null;
 
   return (
-    <section className="grid gap-4" aria-label="Movimientos de caja">
+    <section className="grid gap-5" aria-label="Movimientos de caja">
       {layout === "drawers" && canWrite && focus !== "movements" ? (
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap justify-end gap-2">
           {shows("opening") ? (
-            <Button onClick={() => setDrawer("opening")}>Saldo inicial</Button>
+            <Button icon={Plus} onClick={() => setDrawer("opening")}>
+              Saldo inicial
+            </Button>
           ) : null}
           {shows("withdrawal") ? (
-            <Button onClick={() => setDrawer("withdrawal")}>Registrar retiro</Button>
+            <Button icon={HandCoins} onClick={() => setDrawer("withdrawal")}>
+              Registrar retiro
+            </Button>
           ) : null}
           {shows("transfer") ? (
-            <Button onClick={() => setDrawer("transfer")}>Transferir</Button>
+            <Button icon={ArrowLeftRight} onClick={() => setDrawer("transfer")}>
+              Transferir
+            </Button>
           ) : null}
         </div>
       ) : null}
@@ -176,6 +195,7 @@ export function TreasuryPanel({
       <Drawer
         open={layout === "drawers" && drawer === "opening"}
         title="Saldo inicial"
+        description="Lo que había en la cuenta a la fecha de corte. No es un ingreso del período."
         onClose={() => setDrawer(null)}
       >
         {openingForm(savedInDrawer)}
@@ -183,6 +203,7 @@ export function TreasuryPanel({
       <Drawer
         open={layout === "drawers" && drawer === "withdrawal"}
         title="Registrar retiro"
+        description="El retiro de un socio sale de la caja y no es un gasto."
         onClose={() => setDrawer(null)}
       >
         {withdrawalForm(savedInDrawer)}
@@ -190,6 +211,7 @@ export function TreasuryPanel({
       <Drawer
         open={layout === "drawers" && drawer === "transfer"}
         title="Transferir"
+        description="Mueve dinero entre dos cuentas propias. No cambia la caja total."
         onClose={() => setDrawer(null)}
       >
         {transferForm(savedInDrawer)}
@@ -280,33 +302,32 @@ function OpeningForm({
           accounts={accounts}
           onChange={setAccountId}
         />
-        <label>
-          Importe
-          <input
+        <FormGrid>
+          <MoneyInput
+            label="Importe"
+            currency={currency}
             value={amount}
-            inputMode="decimal"
+            placeholder="0,00"
             onChange={(event) => setAmount(event.target.value)}
           />
-        </label>
-        <label>
-          Fecha de corte
-          <input
-            type="date"
+          <DateInput
+            label="Fecha de corte"
             value={balanceDate}
             onChange={(event) => setBalanceDate(event.target.value)}
           />
-        </label>
+        </FormGrid>
         <CurrencyField value={currency} onChange={setCurrency} />
-        <label>
-          Procedencia
-          <input value={provenance} onChange={(event) => setProvenance(event.target.value)} />
-        </label>
-        <div className="form-footer">
-          <Button type="submit" disabled={pending}>
+        <TextInput
+          label="Procedencia"
+          value={provenance}
+          placeholder="Ej.: arqueo de caja, extracto bancario"
+          onChange={(event) => setProvenance(event.target.value)}
+        />
+        <FormFooter message={message}>
+          <Button type="submit" pending={pending}>
             Cargar saldo
           </Button>
-          {message === undefined ? null : <p className="form-message">{message}</p>}
-        </div>
+        </FormFooter>
       </fieldset>
     </form>
   );
@@ -392,61 +413,67 @@ function WithdrawalForm({
     >
       <fieldset>
         <legend>Retiro de socio</legend>
-        <label>
-          Socio
-          <select value={partnerId} onChange={(event) => setPartnerId(event.target.value)}>
-            <option value="">Elegí un socio</option>
-            {partners.map((party) => (
-              <option key={party.partyId} value={party.partyId}>
-                {party.displayName}
-              </option>
-            ))}
-          </select>
-        </label>
-        <AccountSelect
-          label="Cuenta"
-          value={accountId}
-          accounts={accounts}
-          onChange={setAccountId}
-        />
-        <label>
-          Importe
-          <input
-            value={amount}
-            inputMode="decimal"
-            onChange={(event) => setAmount(event.target.value)}
+        <FormSection title="Quién y de dónde">
+          <Select
+            label="Socio"
+            placeholder="Elegí un socio"
+            value={partnerId}
+            searchable={partners.length > 5}
+            emptyMessage="No hay socios activos. Se cargan en Configuración."
+            options={partners.map((party) => ({ value: party.partyId, label: party.displayName }))}
+            onChange={setPartnerId}
           />
-        </label>
-        <label>
-          Fecha
-          <input
-            type="date"
-            value={withdrawalDate}
-            onChange={(event) => setWithdrawalDate(event.target.value)}
+          <AccountSelect
+            label="Cuenta"
+            value={accountId}
+            accounts={accounts}
+            onChange={setAccountId}
           />
-        </label>
-        <CurrencyField value={currency} onChange={setCurrency} />
-        <label>
-          Referencia
-          <input value={reference} onChange={(event) => setReference(event.target.value)} />
-        </label>
-        <label>
-          Cotización dólar blue
-          <input
-            value={blueRate}
-            inputMode="decimal"
-            onChange={(event) => setBlueRate(event.target.value)}
-          />
-        </label>
-        <div className="form-footer">
-          <p className="rounded-xl bg-[#F6F6FF] px-3 py-2.5 text-sm font-medium">
-            {usdPreview(amount, blueRate)}
-          </p>
-          <Button type="submit" disabled={pending}>
+        </FormSection>
+        <FormSection title="Importe">
+          <FormGrid>
+            <MoneyInput
+              label="Importe"
+              currency={currency}
+              value={amount}
+              placeholder="0,00"
+              onChange={(event) => setAmount(event.target.value)}
+            />
+            <DateInput
+              label="Fecha"
+              value={withdrawalDate}
+              onChange={(event) => setWithdrawalDate(event.target.value)}
+            />
+          </FormGrid>
+          <CurrencyField value={currency} onChange={setCurrency} />
+          <FormGrid>
+            <TextInput
+              label="Referencia"
+              value={reference}
+              placeholder="Opcional"
+              onChange={(event) => setReference(event.target.value)}
+            />
+            <TextInput
+              label="Cotización dólar blue"
+              value={blueRate}
+              inputMode="decimal"
+              placeholder="Ej.: 1.450"
+              onChange={(event) => setBlueRate(event.target.value)}
+            />
+          </FormGrid>
+        </FormSection>
+        <FormFooter
+          message={message}
+          summary={
+            <Callout icon={DollarSign}>
+              <p className="font-medium">{usdPreview(amount, blueRate)}</p>
+            </Callout>
+          }
+        >
+          <Button type="submit" pending={pending}>
             Registrar retiro
           </Button>
-          {message === undefined ? null : <p className="form-message">{message}</p>}
-        </div>
+        </FormFooter>
       </fieldset>
     </form>
   );
@@ -527,45 +554,48 @@ function TransferForm({
     >
       <fieldset>
         <legend>Transferir</legend>
-        <AccountSelect
-          label="Desde"
-          value={sourceAccountId}
-          accounts={accounts}
-          onChange={setSourceAccountId}
-        />
-        <AccountSelect
-          label="Hacia"
-          value={destinationAccountId}
-          accounts={accounts}
-          onChange={setDestinationAccountId}
-        />
-        <label>
-          Importe
-          <input
-            value={amount}
-            inputMode="decimal"
-            onChange={(event) => setAmount(event.target.value)}
+        <FormSection title="Cuentas">
+          <AccountSelect
+            label="Desde"
+            value={sourceAccountId}
+            accounts={accounts}
+            onChange={setSourceAccountId}
           />
-        </label>
-        <label>
-          Fecha
-          <input
-            type="date"
-            value={transferDate}
-            onChange={(event) => setTransferDate(event.target.value)}
+          <AccountSelect
+            label="Hacia"
+            value={destinationAccountId}
+            accounts={accounts}
+            onChange={setDestinationAccountId}
           />
-        </label>
-        <CurrencyField value={currency} onChange={setCurrency} />
-        <label>
-          Referencia
-          <input value={reference} onChange={(event) => setReference(event.target.value)} />
-        </label>
-        <div className="form-footer">
-          <Button type="submit" disabled={pending}>
+        </FormSection>
+        <FormSection title="Importe">
+          <FormGrid>
+            <MoneyInput
+              label="Importe"
+              currency={currency}
+              value={amount}
+              placeholder="0,00"
+              onChange={(event) => setAmount(event.target.value)}
+            />
+            <DateInput
+              label="Fecha"
+              value={transferDate}
+              onChange={(event) => setTransferDate(event.target.value)}
+            />
+          </FormGrid>
+          <CurrencyField value={currency} onChange={setCurrency} />
+          <TextInput
+            label="Referencia"
+            value={reference}
+            placeholder="Opcional"
+            onChange={(event) => setReference(event.target.value)}
+          />
+        </FormSection>
+        <FormFooter message={message}>
+          <Button type="submit" pending={pending}>
             Transferir
           </Button>
-          {message === undefined ? null : <p className="form-message">{message}</p>}
-        </div>
+        </FormFooter>
       </fieldset>
     </form>
   );
@@ -583,17 +613,19 @@ function AccountSelect({
   onChange: (value: string) => void;
 }) {
   return (
-    <label>
-      {label}
-      <select value={value} onChange={(event) => onChange(event.target.value)}>
-        <option value="">Elegí una cuenta</option>
-        {accounts.map((account) => (
-          <option key={account.accountId} value={account.accountId}>
-            {account.name}
-          </option>
-        ))}
-      </select>
-    </label>
+    <Select
+      label={label}
+      placeholder="Elegí una cuenta"
+      value={value}
+      emptyMessage="No hay cuentas de banco o efectivo activas."
+      options={accounts.map((account) => ({
+        value: account.accountId,
+        label: account.name,
+        description: account.kind === "bank" ? "Banco" : "Efectivo",
+        icon: account.kind === "bank" ? Landmark : Wallet,
+      }))}
+      onChange={onChange}
+    />
   );
 }
 

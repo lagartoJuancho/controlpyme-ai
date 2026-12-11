@@ -2,6 +2,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { CatalogAccount } from "../catalog/types.js";
+import { chooseOption } from "../testing/ui.js";
 import { ChecksPanel } from "./ChecksPanel.js";
 import type { ClearInput, ReceivedCheckRow } from "./types.js";
 
@@ -69,9 +70,9 @@ describe("ChecksPanel", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Acreditar" }));
     const confirm = screen.getByRole("button", { name: "Confirmar acreditación" });
     expect(confirm).toBeDisabled();
-    fireEvent.change(screen.getByRole("combobox", { name: "Cuenta para acreditar" }), {
-      target: { value: BANK },
-    });
+    expect(screen.getByRole("dialog", { name: "Acreditar cheque" })).toBeInTheDocument();
+    chooseOption(screen.getByRole("combobox", { name: "Cuenta para acreditar" }), "Banco Nación");
+    expect(confirm).toBeEnabled();
     fireEvent.click(confirm);
     await waitFor(() => expect(cleared).toHaveLength(1));
     expect(cleared[0]).toMatchObject({ checkId: CHECK, financialAccountId: BANK });

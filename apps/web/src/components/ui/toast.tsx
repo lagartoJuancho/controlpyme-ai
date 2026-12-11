@@ -1,3 +1,4 @@
+import { CheckCircle2 } from "lucide-react";
 import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from "react";
 
 type Notify = (message: string) => void;
@@ -9,6 +10,7 @@ export function useToast(): Notify {
   return useContext(ToastContext);
 }
 
+/** Confirms that something was saved. Bottom right, 5 seconds, never blocks the screen. */
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<{ id: number; message: string }[]>([]);
   const next = useRef(0);
@@ -23,15 +25,16 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {children}
       <div
         aria-live="polite"
-        className="pointer-events-none fixed right-4 bottom-4 z-50 flex w-[min(24rem,calc(100vw-2rem))] flex-col gap-2"
+        className="pointer-events-none fixed right-5 bottom-5 z-[70] flex w-[min(24rem,calc(100vw-2.5rem))] flex-col gap-2"
       >
         {toasts.map((toast) => (
           <p
             key={toast.id}
             role="status"
-            className="rounded-xl border border-[#BFE5CF] bg-[#E3F4EA] px-4 py-3 text-sm font-medium text-[#17603C] shadow-lg"
+            className="flex animate-toast-in items-start gap-3 rounded-xl border border-line bg-surface px-4 py-3 text-body font-medium text-ink shadow-lg"
           >
-            {toast.message}
+            <CheckCircle2 size={18} aria-hidden="true" className="mt-px shrink-0 text-positive" />
+            <span>{toast.message}</span>
           </p>
         ))}
       </div>

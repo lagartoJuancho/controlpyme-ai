@@ -181,15 +181,13 @@ export function Ledger({ accounts }: { accounts: CatalogAccount[] }) {
         <FilterSelect
           label="Cuenta"
           value={accountId}
-          onChange={(event) => setAccountId(event.target.value)}
-        >
-          <option value="">Caja consolidada</option>
-          {accounts.map((account) => (
-            <option key={account.accountId} value={account.accountId}>
-              {account.name}
-            </option>
-          ))}
-        </FilterSelect>
+          className="w-56"
+          onChange={setAccountId}
+          options={[
+            { value: "", label: "Caja consolidada" },
+            ...accounts.map((account) => ({ value: account.accountId, label: account.name })),
+          ]}
+        />
         <FilterInput
           label="Desde"
           type="date"
@@ -227,7 +225,7 @@ export function Ledger({ accounts }: { accounts: CatalogAccount[] }) {
               <tr key={row.movementId}>
                 <Td className="whitespace-nowrap">{formatDay(row.movementDate)}</Td>
                 <Td>
-                  <Badge tone={row.direction === "out" ? "neutral" : "success"}>
+                  <Badge tone={row.direction === "out" ? "danger" : "success"}>
                     {KIND_LABEL[row.kind]}
                   </Badge>
                 </Td>
@@ -244,9 +242,15 @@ export function Ledger({ accounts }: { accounts: CatalogAccount[] }) {
                 <Td>
                   <Truncate text={row.accountName} className="max-w-24 min-[1440px]:max-w-40" />
                 </Td>
-                <Td numeric>{row.direction === "in" ? formatArsMinor(row.amountMinor) : ""}</Td>
-                <Td numeric>{row.direction === "out" ? formatArsMinor(row.amountMinor) : ""}</Td>
-                <Td numeric>{formatArsMinor(row.balanceMinor)}</Td>
+                <Td numeric className="text-positive">
+                  {row.direction === "in" ? formatArsMinor(row.amountMinor) : ""}
+                </Td>
+                <Td numeric className="text-negative">
+                  {row.direction === "out" ? formatArsMinor(row.amountMinor) : ""}
+                </Td>
+                <Td numeric className="font-semibold">
+                  {formatArsMinor(row.balanceMinor)}
+                </Td>
               </tr>
             ))}
           </tbody>
@@ -304,8 +308,10 @@ function TotalRow({
   const total = amounts.reduce((sum, amount) => sum + BigInt(amount), 0n);
   return (
     <tfoot>
-      <tr className="font-semibold">
-        <Td colSpan={span}>{label}</Td>
+      <tr className="font-semibold [&>td]:border-t [&>td]:border-b-0 [&>td]:border-line [&>td]:bg-surface-sunken">
+        <Td colSpan={span} className="text-micro tracking-[0.06em] text-ink-3 uppercase">
+          {label}
+        </Td>
         <Td numeric>{formatArsMinor(total.toString())}</Td>
         {trailing ? <Td /> : null}
       </tr>

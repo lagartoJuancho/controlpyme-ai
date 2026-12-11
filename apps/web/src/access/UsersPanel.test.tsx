@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { chooseOption } from "../testing/ui.js";
 import { UsersPanel } from "./UsersPanel.js";
 
 describe("UsersPanel", () => {
@@ -46,14 +47,21 @@ describe("UsersPanel", () => {
     });
     render(<UsersPanel />);
     expect(await screen.findByText("sofia@example.com")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "+ Invitar usuario" }));
+    fireEvent.click(screen.getByRole("button", { name: "Invitar usuario" }));
     fireEvent.change(screen.getByLabelText("Email"), { target: { value: "gaston@example.com" } });
-    fireEvent.change(screen.getByLabelText("Rol de la invitación"), { target: { value: "ADMIN" } });
+    chooseOption(screen.getByRole("combobox", { name: "Rol" }), "Administrador");
     fireEvent.click(screen.getByRole("button", { name: "Enviar invitación" }));
     await waitFor(() => {
       expect(calls.some((call) => call.body?.includes("gaston@example.com"))).toBe(true);
     });
+    const invitation = calls.find((call) => call.body?.includes("gaston@example.com"));
+    expect(JSON.parse(invitation?.body ?? "{}")).toEqual({
+      email: "gaston@example.com",
+      role: "ADMIN",
+    });
     fireEvent.click(screen.getByRole("button", { name: "Revocar" }));
+    expect(calls.some((call) => call.url.endsWith("/revoke"))).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Revocar invitación" }));
     await waitFor(() => {
       expect(calls.some((call) => call.url.endsWith("/revoke"))).toBe(true);
     });

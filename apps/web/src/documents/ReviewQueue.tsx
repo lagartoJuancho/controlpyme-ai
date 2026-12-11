@@ -1,6 +1,21 @@
+import { CheckCheck, Download, FileText, Link2, Sparkles, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { CatalogAccount, CatalogParty, CatalogSeller, LoadResult } from "../catalog/types.js";
-import { Badge, Button, Card, EmptyState, Notice, PageHeader } from "../components/ui/index.js";
+import {
+  Badge,
+  Button,
+  ConfirmDialog,
+  DateInput,
+  EmptyState,
+  FormFooter,
+  FormGrid,
+  FormMessage,
+  MoneyInput,
+  Notice,
+  PageHeader,
+  Select,
+  TextInput,
+} from "../components/ui/index.js";
 import { useToast } from "../components/ui/toast.js";
 import { parseArsToMinor } from "../money/parse-ars.js";
 import { FilePreview } from "./FilePreview.js";
@@ -31,6 +46,14 @@ const CLASSIFICATION_LABEL = {
   transfer_receipt: "Transferencia",
   ticket: "Ticket",
 } as const;
+
+const SUBJECT_OPTIONS = [
+  { value: "sale", label: "Venta" },
+  { value: "expense", label: "Gasto" },
+  { value: "collection", label: "Cobro" },
+  { value: "payment", label: "Pago de gasto" },
+  { value: "commission_payment", label: "Pago de comisión" },
+];
 
 interface ReviewQueueProps {
   loadReviews?: () => Promise<LoadResult<PendingReview[]>>;
@@ -188,7 +211,13 @@ function ReviewList({
     return <Notice>No pudimos leer la cola.</Notice>;
   }
   if (reviews.data.length === 0) {
-    return <EmptyState title="No hay comprobantes pendientes." />;
+    return (
+      <EmptyState
+        icon={CheckCheck}
+        title="No hay comprobantes pendientes."
+        detail="Todo lo que subiste ya está vinculado o descartado."
+      />
+    );
   }
   if (split) {
     return (
@@ -253,21 +282,45 @@ function ReviewSplit({
   const [selectedId, setSelectedId] = useState(reviews[0]?.reviewItemId);
   const selected = reviews.find((review) => review.reviewItemId === selectedId) ?? reviews[0];
   return (
-    <div className="grid items-start gap-4 lg:grid-cols-[14rem_minmax(0,1fr)]">
-      <ul className="rounded-2xl border border-[#E5E0D8] bg-white p-2">
-        {reviews.map((review) => (
-          <li key={review.reviewItemId}>
-            <button
-              type="button"
-              className="w-full rounded-lg px-2 py-2 text-left text-sm break-all hover:bg-[#F6F6FF] aria-[current=true]:bg-[#EBEAFF] aria-[current=true]:font-semibold"
-              aria-current={selected?.reviewItemId === review.reviewItemId ? "true" : undefined}
-              onClick={() => setSelectedId(review.reviewItemId)}
-            >
-              {review.originalFilename}
-            </button>
-          </li>
-        ))}
-      </ul>
+    <div className="grid items-start gap-4 lg:grid-cols-[15rem_minmax(0,1fr)]">
+      <nav
+        aria-label="Comprobantes por revisar"
+        className="rounded-2xl border border-line bg-surface p-1.5 shadow-xs lg:sticky lg:top-20"
+      >
+        <p className="px-2.5 pt-1.5 pb-2 text-micro text-ink-3 uppercase">
+          Por revisar · {reviews.length}
+        </p>
+        <ul className="grid gap-0.5">
+          {reviews.map((review) => {
+            const current = selected?.reviewItemId === review.reviewItemId;
+            return (
+              <li key={review.reviewItemId}>
+                <button
+                  type="button"
+                  className="relative flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left text-body-sm text-ink-2 transition-colors hover:bg-surface-hover focus-visible:shadow-focus focus-visible:outline-none aria-[current=true]:bg-accent-tint aria-[current=true]:font-semibold aria-[current=true]:text-ink"
+                  aria-current={current ? "true" : undefined}
+                  onClick={() => setSelectedId(review.reviewItemId)}
+                >
+                  {current ? (
+                    <span
+                      aria-hidden="true"
+                      className="absolute inset-y-2 left-0 w-0.5 rounded-full bg-accent"
+                    />
+                  ) : null}
+                  <FileText
+                    size={15}
+                    aria-hidden="true"
+                    className={
+                      current ? "mt-0.5 shrink-0 text-accent" : "mt-0.5 shrink-0 text-ink-4"
+                    }
+                  />
+                  <span className="min-w-0 break-all">{review.originalFilename}</span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </nav>
       {selected === undefined ? null : (
         <ReviewItem
           key={selected.reviewItemId}
@@ -315,6 +368,7 @@ function ReviewItem({
   const [subjectId, setSubjectId] = useState("");
   const [linkCommand, setLinkCommand] = useState(newLinkCommand);
   const [discardKey, setDiscardKey] = useState(() => crypto.randomUUID());
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [message, setMessage] = useState<string | undefined>();
   const toast = useToast();
   const done = (success: string) => () => {
@@ -323,44 +377,71 @@ function ReviewItem({
   };
 
   return (
-    <section className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
-      <Card>
-        <div className="mb-3 flex flex-wrap items-start justify-between gap-3">
+    <section className="grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_23rem]">
+      <div className="min-w-0 rounded-2xl border border-line bg-surface shadow-xs">
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-line-soft px-5 py-4">
           <div className="min-w-0">
-            <h2 className="font-semibold break-all">{review.originalFilename}</h2>
-            <p className="mt-1 flex flex-wrap gap-1.5">
-              <Badge tone="info">{CLASSIFICATION_LABEL[review.classification]}</Badge>
-              <Badge>{review.source === "ai_proposal" ? "Propuesta de IA" : "Carga manual"}</Badge>
+            <h2 className="text-title-sm font-semibold break-all text-ink">
+              {review.originalFilename}
+            </h2>
+            <p className="mt-1.5 flex flex-wrap gap-1.5">
+              <Badge tone="info" dot={false}>
+                {CLASSIFICATION_LABEL[review.classification]}
+              </Badge>
+              <Badge dot={false}>
+                {review.source === "ai_proposal" ? (
+                  <>
+                    <Sparkles size={11} aria-hidden="true" />
+                    Propuesta de IA
+                  </>
+                ) : (
+                  "Carga manual"
+                )}
+              </Badge>
               {review.duplicateOfDocumentId === null ? null : (
                 <Badge tone="warning">Posible duplicado</Badge>
               )}
             </p>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2">
             <a
-              className="text-sm font-semibold text-[#5B44DA]"
+              className="inline-flex h-8 items-center gap-1.5 rounded-md border border-line-strong bg-surface px-3 text-body-sm font-semibold text-ink shadow-xs transition-colors hover:bg-surface-hover"
               href={`/documents/${review.documentId}/file`}
             >
+              <Download size={15} aria-hidden="true" />
               Descargar
             </a>
             <Button
-              variant="danger"
-              onClick={() => {
-                void discard(review.reviewItemId, discardKey).then((outcome) =>
-                  finish(outcome, setMessage, done("Comprobante descartado."), () =>
-                    setDiscardKey(crypto.randomUUID()),
-                  ),
-                );
-              }}
+              variant="danger-ghost"
+              size="sm"
+              icon={Trash2}
+              onClick={() => setConfirmDiscard(true)}
             >
               Descartar
             </Button>
           </div>
         </div>
-        <FilePreview documentId={review.documentId} filename={review.originalFilename} />
-      </Card>
+        <div className="p-4">
+          <FilePreview documentId={review.documentId} filename={review.originalFilename} />
+        </div>
+      </div>
+      <ConfirmDialog
+        open={confirmDiscard}
+        title="¿Descartar este comprobante?"
+        description={`“${review.originalFilename}” sale de la cola sin vincularse a ninguna operación.`}
+        confirmLabel="Descartar comprobante"
+        onCancel={() => setConfirmDiscard(false)}
+        onConfirm={() => {
+          setConfirmDiscard(false);
+          void discard(review.reviewItemId, discardKey).then((outcome) =>
+            finish(outcome, setMessage, done("Comprobante descartado."), () =>
+              setDiscardKey(crypto.randomUUID()),
+            ),
+          );
+        }}
+      />
       <div className="grid gap-4">
-        {message === undefined ? null : <p className="form-message">{message}</p>}
+        {message === undefined ? null : <FormMessage>{message}</FormMessage>}
         <form
           className="form"
           onSubmit={(event) => {
@@ -383,29 +464,29 @@ function ReviewItem({
         >
           <fieldset>
             <legend>Vincular</legend>
-            <label>
-              Operación existente
-              <select
-                value={subjectType}
-                onChange={(event) => {
-                  setSubjectType(event.target.value as DocumentSubjectType);
-                  setSubjectId("");
-                }}
-              >
-                <option value="sale">Venta</option>
-                <option value="expense">Gasto</option>
-                <option value="collection">Cobro</option>
-                <option value="payment">Pago de gasto</option>
-                <option value="commission_payment">Pago de comisión</option>
-              </select>
-            </label>
+            <p className="hint -mt-2">
+              La operación ya existe: el comprobante queda como respaldo.
+            </p>
+            <Select
+              label="Operación existente"
+              value={subjectType}
+              options={SUBJECT_OPTIONS}
+              onChange={(next) => {
+                setSubjectType(next as DocumentSubjectType);
+                setSubjectId("");
+              }}
+            />
             <SubjectPicker
               type={subjectType}
               value={subjectId}
               onChange={setSubjectId}
               loadOptions={loadSubjectOptions}
             />
-            <Button type="submit">Vincular</Button>
+            <FormFooter>
+              <Button type="submit" icon={Link2}>
+                Vincular
+              </Button>
+            </FormFooter>
           </fieldset>
         </form>
         <MovementForm
@@ -516,126 +597,111 @@ function MovementForm({
     >
       <fieldset>
         <legend>Crear desde el comprobante</legend>
-        <label>
-          Operación
-          <select value={kind} onChange={(event) => setKind(event.target.value as MovementKind)}>
-            {admin ? <option value="sale_proposal">Venta en borrador</option> : null}
-            {admin ? <option value="sale">Venta confirmada</option> : null}
-            <option value="expense">Gasto</option>
-            {admin ? <option value="collection">Cobro</option> : null}
-            <option value="payment">Pago</option>
-          </select>
-        </label>
+        <p className="hint -mt-2">La operación todavía no existe: se crea y queda vinculada.</p>
+        <Select
+          label="Operación"
+          value={kind}
+          options={[
+            ...(admin ? [{ value: "sale_proposal", label: "Venta en borrador" }] : []),
+            ...(admin ? [{ value: "sale", label: "Venta confirmada" }] : []),
+            { value: "expense", label: "Gasto" },
+            ...(admin ? [{ value: "collection", label: "Cobro" }] : []),
+            { value: "payment", label: "Pago" },
+          ]}
+          onChange={(next) => setKind(next as MovementKind)}
+        />
         {sale || kind === "collection" ? (
-          <label>
-            Cliente
-            <select
-              value={customerPartyId}
-              onChange={(event) => setCustomerPartyId(event.target.value)}
-            >
-              <option value="">Elegí un cliente</option>
-              {customers.map((party) => (
-                <option key={party.partyId} value={party.partyId}>
-                  {party.displayName}
-                </option>
-              ))}
-            </select>
-          </label>
+          <Select
+            label="Cliente"
+            placeholder="Elegí un cliente"
+            value={customerPartyId}
+            searchable={customers.length > 5}
+            searchPlaceholder="Buscar cliente…"
+            emptyMessage="No hay clientes activos."
+            options={customers.map((party) => ({ value: party.partyId, label: party.displayName }))}
+            onChange={setCustomerPartyId}
+          />
         ) : null}
         {sale ? (
-          <label>
-            Vendedor
-            <select
-              value={sellerPartyId}
-              onChange={(event) => setSellerPartyId(event.target.value)}
-            >
-              <option value="">Elegí un vendedor</option>
-              {sellers.map((party) => (
-                <option key={party.partyId} value={party.partyId}>
-                  {party.displayName}
-                </option>
-              ))}
-            </select>
-          </label>
+          <Select
+            label="Vendedor"
+            placeholder="Elegí un vendedor"
+            value={sellerPartyId}
+            searchable={sellers.length > 5}
+            emptyMessage="No hay vendedores activos."
+            options={sellers.map((party) => ({ value: party.partyId, label: party.displayName }))}
+            onChange={setSellerPartyId}
+          />
         ) : null}
         {expense || kind === "payment" ? (
-          <label>
-            Proveedor
-            <select
-              value={supplierPartyId}
-              onChange={(event) => setSupplierPartyId(event.target.value)}
-            >
-              <option value="">Elegí un proveedor</option>
-              {suppliers.map((party) => (
-                <option key={party.partyId} value={party.partyId}>
-                  {party.displayName}
-                </option>
-              ))}
-            </select>
-          </label>
+          <Select
+            label="Proveedor"
+            placeholder="Elegí un proveedor"
+            value={supplierPartyId}
+            searchable={suppliers.length > 5}
+            searchPlaceholder="Buscar proveedor…"
+            emptyMessage="No hay proveedores activos."
+            options={suppliers.map((party) => ({ value: party.partyId, label: party.displayName }))}
+            onChange={setSupplierPartyId}
+          />
         ) : null}
         {money ? (
-          <label>
-            Cuenta
-            <select
-              value={financialAccountId}
-              onChange={(event) => setFinancialAccountId(event.target.value)}
-            >
-              <option value="">Elegí una cuenta</option>
-              {accounts.map((account) => (
-                <option key={account.accountId} value={account.accountId}>
-                  {account.name}
-                </option>
-              ))}
-            </select>
-          </label>
+          <Select
+            label="Cuenta"
+            placeholder="Elegí una cuenta"
+            value={financialAccountId}
+            emptyMessage="No hay cuentas de banco o efectivo activas."
+            options={accounts.map((account) => ({
+              value: account.accountId,
+              label: account.name,
+              description: account.kind === "bank" ? "Banco" : "Efectivo",
+            }))}
+            onChange={setFinancialAccountId}
+          />
         ) : null}
         {sale || expense ? (
-          <label>
-            Descripción
-            <input value={description} onChange={(event) => setDescription(event.target.value)} />
-          </label>
+          <TextInput
+            label="Descripción"
+            value={description}
+            onChange={(event) => setDescription(event.target.value)}
+          />
         ) : null}
-        <label>
-          Fecha
-          <input
-            type="date"
+        <FormGrid>
+          <DateInput
+            label="Fecha"
             value={operationDate}
             onChange={(event) => setOperationDate(event.target.value)}
           />
-        </label>
+          <MoneyInput
+            label="Importe"
+            value={amount}
+            placeholder="0,00"
+            onChange={(event) => setAmount(event.target.value)}
+          />
+        </FormGrid>
         {sale || expense ? (
-          <>
-            <label>
-              Vencimiento
-              <input
-                type="date"
-                value={dueDate}
-                onChange={(event) => setDueDate(event.target.value)}
-              />
-            </label>
-            <label>
-              Fecha esperada
-              <input
-                type="date"
-                value={expectedDate}
-                onChange={(event) => setExpectedDate(event.target.value)}
-              />
-            </label>
-          </>
+          <FormGrid>
+            <DateInput
+              label="Vencimiento"
+              value={dueDate}
+              onChange={(event) => setDueDate(event.target.value)}
+            />
+            <DateInput
+              label="Fecha esperada"
+              value={expectedDate}
+              onChange={(event) => setExpectedDate(event.target.value)}
+            />
+          </FormGrid>
         ) : null}
-        <label>
-          Importe
-          <input value={amount} onChange={(event) => setAmount(event.target.value)} />
-        </label>
-        <Button type="submit">Crear y vincular</Button>
         {kind === "sale_proposal" ? (
           <p className="hint">
             El borrador no es una venta. El comprobante sigue en la cola hasta vincularlo a la venta
             confirmada.
           </p>
         ) : null}
-        {message === undefined ? null : <p className="form-message">{message}</p>}
+        <FormFooter message={message}>
+          <Button type="submit">Crear y vincular</Button>
+        </FormFooter>
       </fieldset>
     </form>
   );

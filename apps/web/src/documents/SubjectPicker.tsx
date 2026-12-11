@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Select, TextInput } from "../components/ui/index.js";
 import type { SubjectOption } from "./subjects.js";
 import type { DocumentSubjectType } from "./types.js";
 
@@ -37,32 +38,53 @@ export function SubjectPicker({
   return (
     <>
       {options.length > 0 ? (
-        <label>
-          Elegir operación
-          <select
-            value={manual ? MANUAL : value}
-            onChange={(event) => {
-              const next = event.target.value;
-              setManual(next === MANUAL);
-              onChange(next === MANUAL ? "" : next);
-            }}
-          >
-            <option value="">Elegí una operación</option>
-            {options.map((option) => (
-              <option key={option.id} value={option.id}>
-                {option.label}
-              </option>
-            ))}
-            <option value={MANUAL}>No está en la lista</option>
-          </select>
-        </label>
+        <Select
+          label="Elegir operación"
+          placeholder="Elegí una operación"
+          value={manual ? MANUAL : value}
+          searchable={options.length > 5}
+          searchPlaceholder="Buscar por fecha, nombre o importe…"
+          options={[
+            ...options.map((option) => splitOption(option)),
+            {
+              value: MANUAL,
+              label: "No está en la lista",
+              description: "Escribir el identificador",
+            },
+          ]}
+          onChange={(next) => {
+            setManual(next === MANUAL);
+            onChange(next === MANUAL ? "" : next);
+          }}
+        />
       ) : null}
       {options.length === 0 || manual ? (
-        <label>
-          Identificador
-          <input value={value} onChange={(event) => onChange(event.target.value)} />
-        </label>
+        <TextInput
+          label="Identificador"
+          value={value}
+          placeholder="Identificador de la operación"
+          onChange={(event) => onChange(event.target.value)}
+        />
       ) : null}
     </>
   );
+}
+
+/** "09/12/2026 · Mesada · $ 1.210,00" reads better as a title with the date and amount below. */
+function splitOption(option: SubjectOption): {
+  value: string;
+  label: string;
+  description?: string;
+} {
+  const parts = option.label.split(" · ");
+  if (parts.length < 3) {
+    return { value: option.id, label: option.label };
+  }
+  const [date, ...rest] = parts;
+  const amount = rest.pop();
+  return {
+    value: option.id,
+    label: rest.join(" · "),
+    description: `${date ?? ""} · ${amount ?? ""}`,
+  };
 }

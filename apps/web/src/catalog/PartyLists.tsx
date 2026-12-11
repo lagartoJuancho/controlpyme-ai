@@ -1,3 +1,4 @@
+import { Plus, Store, Truck, Users, type LucideIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 import {
   Badge,
@@ -18,10 +19,30 @@ import { loadMessage } from "./messages.js";
 import type { CatalogParty, CatalogSeller, LoadResult, PartyView } from "./types.js";
 
 const KINDS = [
-  { section: "customers", role: "customer", title: "Clientes", singular: "cliente" },
-  { section: "sellers", role: "seller", title: "Vendedores", singular: "vendedor" },
-  { section: "suppliers", role: "supplier", title: "Proveedores", singular: "proveedor" },
+  {
+    section: "customers",
+    role: "customer",
+    title: "Clientes",
+    singular: "cliente",
+    lead: "A quién le vendés.",
+  },
+  {
+    section: "sellers",
+    role: "seller",
+    title: "Vendedores",
+    singular: "vendedor",
+    lead: "Quién vende y cobra comisión.",
+  },
+  {
+    section: "suppliers",
+    role: "supplier",
+    title: "Proveedores",
+    singular: "proveedor",
+    lead: "A quién le comprás.",
+  },
 ] as const;
+
+const KIND_ICON = { customers: Store, sellers: Users, suppliers: Truck } as const;
 
 type Kind = (typeof KINDS)[number];
 
@@ -86,7 +107,7 @@ export function PartyLists({
     ) : null;
 
   return (
-    <div className="grid gap-4">
+    <div className="grid gap-6">
       {embedded ? null : (
         <PageHeader
           title="Configuración"
@@ -101,10 +122,13 @@ export function PartyLists({
             <section key={kind.section} aria-label={kind.title}>
               <SectionHeader
                 title={kind.title}
+                description={kind.lead}
                 {...(embedded && write.status === "ready"
                   ? {
                       actions: (
-                        <Button onClick={() => setCreating(kind)}>+ Nuevo {kind.singular}</Button>
+                        <Button icon={Plus} onClick={() => setCreating(kind)}>
+                          Nuevo {kind.singular}
+                        </Button>
                       ),
                     }
                   : {})}
@@ -115,6 +139,7 @@ export function PartyLists({
                 <PartyList
                   result={view[kind.section]}
                   empty={`Todavía no hay ${kind.title.toLowerCase()}.`}
+                  icon={KIND_ICON[kind.section]}
                 />
               )}
             </section>
@@ -122,6 +147,7 @@ export function PartyLists({
       <Drawer
         open={creating !== null}
         title={creating === null ? "" : `Nuevo ${creating.singular}`}
+        description={creating === null ? undefined : creating.lead}
         onClose={() => setCreating(null)}
       >
         {creating === null
@@ -136,12 +162,20 @@ export function PartyLists({
   );
 }
 
-function PartyList({ result, empty }: { result: LoadResult<CatalogParty[]>; empty: string }) {
+function PartyList({
+  result,
+  empty,
+  icon,
+}: {
+  result: LoadResult<CatalogParty[]>;
+  empty: string;
+  icon: LucideIcon;
+}) {
   if (result.status !== "ok") {
     return <Notice>{loadMessage(result)}</Notice>;
   }
   if (result.data.length === 0) {
-    return <EmptyState title={empty} />;
+    return <EmptyState icon={icon} title={empty} />;
   }
   return (
     <Table label="Listado">
@@ -155,8 +189,8 @@ function PartyList({ result, empty }: { result: LoadResult<CatalogParty[]>; empt
       <tbody>
         {result.data.map((party) => (
           <tr key={party.partyId}>
-            <Td>{party.displayName}</Td>
-            <Td>{party.taxId ?? "Sin identificación"}</Td>
+            <Td className="font-medium">{party.displayName}</Td>
+            <Td className="text-ink-2 tabular-nums">{party.taxId ?? "Sin identificación"}</Td>
             <Td>
               <StatusBadge status={party.status} />
             </Td>
@@ -172,7 +206,7 @@ function SellerList({ result }: { result: LoadResult<CatalogSeller[]> }) {
     return <Notice>{loadMessage(result)}</Notice>;
   }
   if (result.data.length === 0) {
-    return <EmptyState title="Todavía no hay vendedores." />;
+    return <EmptyState icon={Users} title="Todavía no hay vendedores." />;
   }
   return (
     <Table label="Vendedores">
@@ -187,12 +221,12 @@ function SellerList({ result }: { result: LoadResult<CatalogSeller[]> }) {
       <tbody>
         {result.data.map((seller) => (
           <tr key={seller.partyId}>
-            <Td>{seller.displayName}</Td>
-            <Td>{seller.taxId ?? "Sin identificación"}</Td>
+            <Td className="font-medium">{seller.displayName}</Td>
+            <Td className="text-ink-2 tabular-nums">{seller.taxId ?? "Sin identificación"}</Td>
             <Td>
               <StatusBadge status={seller.status} />
             </Td>
-            <Td>{seller.userId === null ? "Sin usuario" : "Con usuario"}</Td>
+            <Td className="text-ink-2">{seller.userId === null ? "Sin usuario" : "Con usuario"}</Td>
           </tr>
         ))}
       </tbody>

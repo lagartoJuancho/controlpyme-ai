@@ -19,7 +19,7 @@ function ComprobantesPage() {
   );
   const [uploads, setUploads] = useState(0);
   if (role === undefined) {
-    return <p className="text-sm text-[#6B6578]">Cargando…</p>;
+    return <p className="text-body-sm text-ink-3">Cargando…</p>;
   }
   // The review queue belongs to the office; a seller only sees what they uploaded.
   const reviews = role !== "SELLER" && role !== "OWNER";
@@ -44,7 +44,7 @@ function ComprobantesPage() {
           { id: "todos", label: "Todos" },
         ]}
       />
-      <div className="mt-4 grid gap-4">
+      <div className="mt-5 grid gap-5">
         {tab === "revisar" ? (
           <>
             <DocumentBoard

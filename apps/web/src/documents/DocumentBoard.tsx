@@ -1,14 +1,21 @@
+import { Download, FileStack, FileText, Image as ImageIcon, Receipt, Upload } from "lucide-react";
 import { useEffect, useState } from "react";
 import {
   Badge,
   Button,
   Drawer,
   EmptyState,
+  FileInput,
+  FormFooter,
   Notice,
   PageHeader,
+  RowActions,
+  SegmentedControl,
+  Select,
   Table,
   Td,
   Th,
+  Tooltip,
 } from "../components/ui/index.js";
 import { useToast } from "../components/ui/toast.js";
 import type { LoadResult } from "../catalog/types.js";
@@ -110,8 +117,10 @@ export function DocumentBoard({
       )}
       {ready === undefined ? <Notice>Iniciá sesión para cargar un comprobante.</Notice> : null}
       {embedded && canUpload ? (
-        <div>
-          <Button onClick={() => setUploadOpen(true)}>Subir comprobante</Button>
+        <div className="flex justify-end">
+          <Button icon={Upload} onClick={() => setUploadOpen(true)}>
+            Subir comprobante
+          </Button>
         </div>
       ) : null}
       {embedded ? null : form(reload)}
@@ -119,6 +128,7 @@ export function DocumentBoard({
       <Drawer
         open={embedded && uploadOpen}
         title="Subir comprobante"
+        description="Una factura, un ticket o un comprobante de transferencia. Si no lo vinculás, queda en la cola para revisar."
         onClose={() => setUploadOpen(false)}
       >
         {form(() => {
@@ -185,42 +195,39 @@ function UploadForm({
     >
       <fieldset disabled={pending}>
         <legend>Cargar comprobante</legend>
-        <label>
-          Archivo
-          <input
-            type="file"
-            accept="application/pdf,image/jpeg,image/png,image/webp"
-            onChange={(event) => setFile(event.target.files?.[0])}
-          />
-        </label>
-        <label>
-          Clasificación
-          <select
-            value={classification}
-            onChange={(event) => setClassification(event.target.value as DocumentClassification)}
-          >
-            <option value="invoice">Factura</option>
-            <option value="transfer_receipt">Transferencia</option>
-            <option value="ticket">Ticket</option>
-          </select>
-        </label>
-        <label>
-          Vincular a
-          <select
-            value={subjectType}
-            onChange={(event) => {
-              setSubjectType(event.target.value as "" | DocumentSubjectType);
-              setSubjectId("");
-            }}
-          >
-            <option value="">Dejar pendiente</option>
-            <option value="sale">Venta</option>
-            {seller ? null : <option value="expense">Gasto</option>}
-            <option value="collection">Cobro</option>
-            {seller ? null : <option value="payment">Pago de gasto</option>}
-            {seller ? null : <option value="commission_payment">Pago de comisión</option>}
-          </select>
-        </label>
+        <FileInput
+          label="Archivo"
+          accept="application/pdf,image/jpeg,image/png,image/webp"
+          file={file}
+          onFile={setFile}
+        />
+        <SegmentedControl
+          label="Clasificación"
+          value={classification}
+          fullWidth
+          onChange={(next) => setClassification(next as DocumentClassification)}
+          options={[
+            { value: "invoice", label: "Factura", icon: FileText },
+            { value: "transfer_receipt", label: "Transferencia", icon: FileStack },
+            { value: "ticket", label: "Ticket", icon: Receipt },
+          ]}
+        />
+        <Select
+          label="Vincular a"
+          value={subjectType}
+          options={[
+            { value: "", label: "Dejar pendiente", description: "Queda en la cola para revisar" },
+            { value: "sale", label: "Venta" },
+            ...(seller ? [] : [{ value: "expense", label: "Gasto" }]),
+            { value: "collection", label: "Cobro" },
+            ...(seller ? [] : [{ value: "payment", label: "Pago de gasto" }]),
+            ...(seller ? [] : [{ value: "commission_payment", label: "Pago de comisión" }]),
+          ]}
+          onChange={(next) => {
+            setSubjectType(next as "" | DocumentSubjectType);
+            setSubjectId("");
+          }}
+        />
         {subjectType !== "" ? (
           <SubjectPicker
             type={subjectType}
@@ -229,10 +236,11 @@ function UploadForm({
             loadOptions={loadSubjectOptions}
           />
         ) : null}
-        <div className="form-footer">
-          <Button type="submit">Subir</Button>
-          {message === undefined ? null : <p className="form-message">{message}</p>}
-        </div>
+        <FormFooter message={message}>
+          <Button type="submit" icon={Upload} pending={pending}>
+            Subir
+          </Button>
+        </FormFooter>
       </fieldset>
     </form>
   );
@@ -249,7 +257,13 @@ function DocumentTable({ documents }: { documents: LoadResult<DocumentRow[]> | u
     return <Notice>No pudimos leer los comprobantes.</Notice>;
   }
   if (documents.data.length === 0) {
-    return <EmptyState title="Todavía no hay comprobantes." />;
+    return (
+      <EmptyState
+        icon={FileStack}
+        title="Todavía no hay comprobantes."
+        detail="Subí facturas, tickets o transferencias para tener el respaldo de cada operación."
+      />
+    );
   }
   return (
     <Table label="Comprobantes">
@@ -259,30 +273,43 @@ function DocumentTable({ documents }: { documents: LoadResult<DocumentRow[]> | u
           <Th>Recibido</Th>
           <Th>Clasificación</Th>
           <Th>Vínculo</Th>
-          <Th>Acción</Th>
+          <Th className="w-20 !text-right">Acción</Th>
         </tr>
       </thead>
       <tbody>
-        {documents.data.map((document) => (
-          <tr key={document.documentId}>
-            <Td className="break-all">{document.originalFilename}</Td>
-            <Td className="whitespace-nowrap">{receivedDay(document.receivedAt)}</Td>
-            <Td>{CLASSIFICATION_LABEL[document.classification]}</Td>
-            <Td>
-              <Badge tone={document.linkStatus === "linked" ? "success" : "warning"}>
-                {document.linkStatus === "linked" ? "Vinculado" : "Pendiente"}
-              </Badge>
-            </Td>
-            <Td>
-              <a
-                className="font-semibold text-[#5B44DA]"
-                href={`/documents/${document.documentId}/file`}
-              >
-                Descargar
-              </a>
-            </Td>
-          </tr>
-        ))}
+        {documents.data.map((document) => {
+          const Icon = document.detectedMediaType.startsWith("image/") ? ImageIcon : FileText;
+          return (
+            <tr key={document.documentId}>
+              <Td className="break-all">
+                <span className="inline-flex items-start gap-2.5 font-medium">
+                  <Icon size={16} aria-hidden="true" className="mt-0.5 shrink-0 text-ink-4" />
+                  {document.originalFilename}
+                </span>
+              </Td>
+              <Td className="whitespace-nowrap tabular-nums">{receivedDay(document.receivedAt)}</Td>
+              <Td className="text-ink-2">{CLASSIFICATION_LABEL[document.classification]}</Td>
+              <Td>
+                <Badge tone={document.linkStatus === "linked" ? "success" : "warning"}>
+                  {document.linkStatus === "linked" ? "Vinculado" : "Pendiente"}
+                </Badge>
+              </Td>
+              <Td>
+                <RowActions>
+                  <Tooltip label="Descargar">
+                    <a
+                      aria-label="Descargar"
+                      className="inline-flex size-8 items-center justify-center rounded-lg text-ink-3 transition-colors hover:bg-paper-deep hover:text-ink focus-visible:shadow-focus focus-visible:outline-none"
+                      href={`/documents/${document.documentId}/file`}
+                    >
+                      <Download size={16} aria-hidden="true" />
+                    </a>
+                  </Tooltip>
+                </RowActions>
+              </Td>
+            </tr>
+          );
+        })}
       </tbody>
     </Table>
   );

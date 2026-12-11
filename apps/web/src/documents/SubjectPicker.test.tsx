@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
+import { chooseOption } from "../testing/ui.js";
 import { SubjectPicker } from "./SubjectPicker.js";
 import { suggestedSubject } from "./subjects.js";
 
@@ -23,10 +24,14 @@ describe("SubjectPicker", () => {
     );
     const select = await screen.findByRole("combobox", { name: "Elegir operación" });
     expect(screen.queryByRole("textbox", { name: "Identificador" })).not.toBeInTheDocument();
-    fireEvent.change(select, { target: { value: "sale-1" } });
+    chooseOption(select, "09/12/2026 · Mesada");
     expect(chosen).toEqual(["sale-1"]);
-    fireEvent.change(select, { target: { value: "manual" } });
+    chooseOption(select, "No está en la lista");
     expect(screen.getByRole("textbox", { name: "Identificador" })).toBeInTheDocument();
+    fireEvent.change(screen.getByRole("textbox", { name: "Identificador" }), {
+      target: { value: "otra" },
+    });
+    expect(chosen.at(-1)).toBe("otra");
   });
 
   it("suggests an expense for invoices and money in or out for transfers", () => {
