@@ -48,10 +48,14 @@ describe("Shell", () => {
     expect(screen.getByRole("link", { name: "Tesorería" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Socios" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Comisiones" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Configuración" })).toBeInTheDocument();
+    expect(screen.getByText("Configuración")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Configuración" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Cuentas" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Telegram" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Usuarios" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Auditoría" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Impuestos" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Forecast" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Auditoría" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Nuevo" })).toBeInTheDocument();
   });
 
@@ -67,6 +71,8 @@ describe("Shell", () => {
     expect(screen.queryByRole("link", { name: "Tesorería" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Socios" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Configuración" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Cuentas" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Telegram" })).not.toBeInTheDocument();
   });
 
   it.each(["/gastos", "/tesoreria", "/socios", "/configuracion"])(
@@ -93,7 +99,9 @@ describe("Shell", () => {
         : new Response("no", { status: 500 }),
     );
     renderAt("/", "ADMIN");
-    expect((await screen.findAllByText("Trazzo")).length).toBeGreaterThan(0);
+    expect(await screen.findByText("Trazzo")).toBeInTheDocument();
+    expect(screen.getAllByText("Trazzo")).toHaveLength(1);
+    expect(screen.getByRole("heading", { name: "Inicio" })).toBeInTheDocument();
   });
 
   it("lets an accountant read the company and hides configuration and Nuevo", async () => {
@@ -104,6 +112,8 @@ describe("Shell", () => {
     });
     expect(screen.getByRole("link", { name: "Auditoría" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Configuración" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Cuentas" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Telegram" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Nuevo" })).not.toBeInTheDocument();
   });
 
@@ -115,6 +125,7 @@ describe("Shell", () => {
     });
     expect(screen.queryByRole("button", { name: "Nuevo" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Configuración" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Cuentas" })).not.toBeInTheDocument();
   });
 
   it("marks the active route with aria-current", async () => {
@@ -125,6 +136,28 @@ describe("Shell", () => {
     });
     expect(screen.getByRole("link", { name: "Ventas" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("link", { name: "Gastos" })).not.toHaveAttribute("aria-current");
+  });
+
+  it("marks only the open configuración section", async () => {
+    viSession("ADMIN");
+    renderAt("/configuracion?seccion=telegram", "ADMIN");
+    await waitFor(() => {
+      expect(screen.getByRole("link", { name: "Telegram" })).toHaveAttribute(
+        "aria-current",
+        "page",
+      );
+    });
+    expect(screen.getByRole("link", { name: "Cuentas" })).not.toHaveAttribute("aria-current");
+    expect(screen.getByRole("link", { name: "Telegram" })).toHaveAttribute(
+      "href",
+      "/configuracion?seccion=telegram",
+    );
+    expect(screen.getByRole("link", { name: "Cuentas" })).toHaveAttribute(
+      "href",
+      "/configuracion?seccion=cuentas",
+    );
+    expect(screen.getByRole("heading", { level: 1, name: "Telegram" })).toBeInTheDocument();
+    expect(screen.queryByRole("tablist")).not.toBeInTheDocument();
   });
 
   it("has accessible navigation and main landmarks", async () => {

@@ -12,7 +12,6 @@ import {
   FormMessage,
   MoneyInput,
   Notice,
-  PageHeader,
   Select,
   TextInput,
 } from "../components/ui/index.js";
@@ -84,7 +83,6 @@ export function ReviewQueue({
   discard = discardReview,
   create = createMovement,
   reprocess = reprocessDocument,
-  embedded = false,
   split = false,
 }: ReviewQueueProps) {
   const [reviews, setReviews] = useState<LoadResult<PendingReview[]> | undefined>();
@@ -153,12 +151,6 @@ export function ReviewQueue({
 
   return (
     <div>
-      {embedded ? null : (
-        <PageHeader
-          title="Revisión"
-          description="Comprobantes pendientes de vincular, descartar o convertir en una operación."
-        />
-      )}
       {ready === undefined ? <Notice>Iniciá sesión para ver la cola.</Notice> : null}
       {ready !== undefined && !canReview ? (
         <Notice>La cola es para un admin o un operador.</Notice>

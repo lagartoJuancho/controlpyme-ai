@@ -27,9 +27,7 @@ export function Logo({
         >
           {wordmark}
         </span>
-      ) : (
-        <span className="sr-only">{wordmark}</span>
-      )}
+      ) : null}
     </span>
   );
 }

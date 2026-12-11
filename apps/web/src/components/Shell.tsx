@@ -1,6 +1,7 @@
 import { Link, useMatchRoute, useRouterState } from "@tanstack/react-router";
 import {
   ArrowLeftRight,
+  BadgePercent,
   Bell,
   FileText,
   FileUp,
@@ -12,9 +13,13 @@ import {
   Percent,
   Plus,
   Receipt,
+  Scale,
   ScrollText,
-  Settings,
+  Send,
   ShoppingBag,
+  Store,
+  Truck,
+  UserCog,
   Users,
   Wallet,
   X,
@@ -23,17 +28,20 @@ import {
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   canAccess,
+  configSectionFromSearch,
   createActionsFor,
   isRestrictedPath,
   navigationFor,
   roleLabel,
+  sectionHelp,
+  sectionTitle,
   type AppRole,
   type NavItem,
 } from "../navigation/model.js";
 import { isAppRole } from "../navigation/model.js";
 import { Logo } from "./Logo.js";
 import { RoleContext } from "./role.js";
-import { Button, EmptyState, IconButton } from "./ui/index.js";
+import { Button, EmptyState, IconButton, InfoTooltip } from "./ui/index.js";
 import { ToastProvider } from "./ui/toast.js";
 
 interface ShellSession {
@@ -103,7 +111,13 @@ const ICONS: Record<string, LucideIcon> = {
   Tesorería: Landmark,
   Socios: Users,
   Comisiones: Percent,
-  Configuración: Settings,
+  Cuentas: Landmark,
+  Saldos: Scale,
+  Clientes: Store,
+  Proveedores: Truck,
+  Vendedores: BadgePercent,
+  Usuarios: UserCog,
+  Telegram: Send,
   Auditoría: ScrollText,
 };
 
@@ -124,6 +138,7 @@ export function Shell({
 }: ShellProps) {
   const matchRoute = useMatchRoute();
   const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const search = useRouterState({ select: (state) => state.location.searchStr });
   const [actor, setActor] = useState<ShellSession | { status: "hidden" } | undefined>();
   const [pending, setPending] = useState<number | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -164,6 +179,9 @@ export function Shell({
   const actions = createActionsFor(role);
   const workspaceName =
     (actor?.status === "ready" ? actor.workspaceName : undefined) ?? FALLBACK_WORKSPACE;
+  const brand = workspaceName ?? "ControlPyme";
+  const title = sectionTitle(pathname, search);
+  const help = sectionHelp(pathname, role);
   const waiting = actor === undefined && isRestrictedPath(pathname);
   const denied = role !== null && !canAccess(role, pathname);
 
@@ -182,8 +200,9 @@ export function Shell({
           menuOpen ? "translate-x-0 shadow-lg" : "-translate-x-full"
         }`}
       >
-        <div className="flex h-16 items-center px-5">
-          <Logo />
+        <div className="flex h-16 min-w-0 items-center gap-2.5 px-4">
+          <Logo withWordmark={false} />
+          <p className="min-w-0 truncate text-body font-semibold text-ink">{brand}</p>
         </div>
         <nav
           aria-label="Navegación principal"
@@ -193,26 +212,30 @@ export function Shell({
             title="Principal"
             items={nav.principal}
             pending={pending}
+            pathname={pathname}
+            search={search}
             matchRoute={matchRoute}
           />
           <NavGroup
             title="Operación"
             items={nav.operation}
             pending={null}
+            pathname={pathname}
+            search={search}
             matchRoute={matchRoute}
           />
           {nav.settings.length > 0 ? (
-            <div className="mt-auto">
-              <NavGroup
-                title="Configuración"
-                items={nav.settings}
-                pending={null}
-                matchRoute={matchRoute}
-              />
-            </div>
+            <NavGroup
+              title="Configuración"
+              items={nav.settings}
+              pending={null}
+              pathname={pathname}
+              search={search}
+              matchRoute={matchRoute}
+            />
           ) : null}
         </nav>
-        <WorkspaceCard name={workspaceName ?? "ControlPyme"} role={role} />
+        <SessionFoot role={role} />
       </aside>
       <div className="md:pl-64">
         <header className="sticky top-0 z-10 flex h-16 items-center gap-3 border-b border-line bg-paper/85 px-4 backdrop-blur-md md:px-8">
@@ -223,9 +246,10 @@ export function Shell({
               onClick={() => setMenuOpen((open) => !open)}
             />
           </div>
-          <p className="min-w-0 truncate text-body font-semibold text-ink">
-            {workspaceName ?? "Mi empresa"}
-          </p>
+          <div className="flex min-w-0 items-center gap-1">
+            <h1 className="min-w-0 truncate text-body font-semibold text-ink">{title}</h1>
+            {help === null ? null : <InfoTooltip text={help} />}
+          </div>
           <div className="ml-auto flex items-center gap-1.5">
             {role === null ? null : (
               <span className="mr-1 hidden rounded-full border border-line bg-surface px-2.5 py-1 text-caption font-semibold text-ink-2 sm:inline">
@@ -255,7 +279,7 @@ export function Shell({
             )}
           </div>
         </header>
-        <main className="mx-auto max-w-[96rem] px-4 py-7 md:px-8 md:py-8" role="main">
+        <main className="mx-auto max-w-[96rem] px-4 py-5 md:px-8 md:py-6" role="main">
           <RoleContext.Provider value={actor === undefined ? undefined : role}>
             <ToastProvider>
               {waiting ? (
@@ -348,31 +372,26 @@ function CreateMenu({ actions }: { actions: ReturnType<typeof createActionsFor> 
   );
 }
 
-function WorkspaceCard({ name, role }: { name: string; role: AppRole | null }) {
-  const initials = name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((word) => word[0]?.toUpperCase() ?? "")
-    .join("");
+function SessionFoot({ role }: { role: AppRole | null }) {
   return (
-    <div className="border-t border-line p-3">
-      <div className="flex items-center gap-3 rounded-xl border border-line bg-surface px-3 py-2.5 shadow-xs">
-        <span
-          aria-hidden="true"
-          className="inline-flex size-9 shrink-0 items-center justify-center rounded-lg bg-ink text-caption font-bold tracking-wide text-ink-inverse"
-        >
-          {initials || "CP"}
-        </span>
-        <div className="min-w-0">
-          <p className="truncate text-body-sm font-semibold text-ink">{name}</p>
-          <p className="truncate text-caption text-ink-3">
-            {role === null ? "Sin sesión" : roleLabel(role)}
-          </p>
-        </div>
-      </div>
+    <div className="border-t border-line px-4 py-3">
+      <p className="truncate text-caption text-ink-3">
+        {role === null ? "Sin sesión" : roleLabel(role)}
+      </p>
     </div>
   );
+}
+
+function itemActive(
+  item: NavItem,
+  pathname: string,
+  search: string,
+  matchRoute: ReturnType<typeof useMatchRoute>,
+): boolean {
+  if (item.section !== undefined) {
+    return pathname === "/configuracion" && configSectionFromSearch(search) === item.section;
+  }
+  return Boolean(matchRoute({ to: item.to, fuzzy: false }));
 }
 
 function NoAccess() {
@@ -395,11 +414,15 @@ function NavGroup({
   title,
   items,
   pending,
+  pathname,
+  search,
   matchRoute,
 }: {
   title: string;
   items: readonly NavItem[];
   pending: number | null;
+  pathname: string;
+  search: string;
   matchRoute: ReturnType<typeof useMatchRoute>;
 }) {
   return (
@@ -407,13 +430,15 @@ function NavGroup({
       <p className="px-3 pb-2 text-micro text-ink-3 uppercase">{title}</p>
       <ul className="flex flex-col gap-0.5">
         {items.map((item) => {
-          const active = matchRoute({ to: item.to, fuzzy: false });
+          const active = itemActive(item, pathname, search, matchRoute);
           const Icon = ICONS[item.label] ?? Home;
           return (
-            <li key={item.to}>
+            <li key={item.section ?? item.to}>
               <Link
                 to={item.to}
+                search={item.section === undefined ? undefined : { seccion: item.section }}
                 aria-current={active ? "page" : undefined}
+                aria-label={item.section === "socios" ? "Socios de la empresa" : undefined}
                 className={`group relative flex h-9 items-center gap-2.5 rounded-lg px-3 text-body font-medium transition-colors duration-150 focus-visible:shadow-focus focus-visible:outline-none ${
                   active
                     ? "bg-surface text-ink shadow-sm ring-1 ring-line"

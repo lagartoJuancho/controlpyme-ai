@@ -23,7 +23,8 @@ export {
   TextInput,
 } from "./Field.js";
 export { FilterBar, FilterInput, FilterSelect } from "./FilterBar.js";
-export { PageHeader, SectionHeader } from "./PageHeader.js";
+export { PageActions, PageHeader, SectionHeader } from "./PageHeader.js";
+export { InfoTooltip } from "./InfoTooltip.js";
 export {
   ChoicePills,
   SegmentedControl,

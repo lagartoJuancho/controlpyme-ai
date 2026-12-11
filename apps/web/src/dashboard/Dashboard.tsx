@@ -18,6 +18,7 @@ import {
   Badge,
   CountPill,
   FilterInput,
+  InfoTooltip,
   KpiCard,
   Notice,
   SectionCard,
@@ -62,14 +63,12 @@ export function Dashboard({ load = loadDashboard, today = argentinaToday() }: Da
 
   return (
     <div>
-      <header className="mb-7 flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
-        <div className="min-w-0">
-          <p className="mb-1.5 text-micro text-ink-3 uppercase">{longDate(today)}</p>
-          <h1 className="text-display font-semibold text-ink">Buenos días</h1>
-          <p className="mt-1.5 max-w-2xl text-body text-ink-3">
-            Situación de la empresa del {formatDay(from)} al {formatDay(to)}. Las ventas confirmadas
-            siguen sin facturar.
-          </p>
+      <header className="mb-5 flex flex-wrap items-end justify-between gap-3">
+        <div className="flex items-center gap-1">
+          <p className="text-caption text-ink-3">{longDate(today)}</p>
+          <InfoTooltip
+            text={`Situación de la empresa del ${formatDay(from)} al ${formatDay(to)}. Las ventas confirmadas siguen sin facturar.`}
+          />
         </div>
         <div className="flex flex-wrap items-end gap-3">
           <SegmentedControl

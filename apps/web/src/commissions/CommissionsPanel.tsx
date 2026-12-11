@@ -13,7 +13,7 @@ import {
   KpiCard,
   MoneyInput,
   Notice,
-  PageHeader,
+  PageActions,
   RowActions,
   SectionHeader,
   Select,
@@ -135,13 +135,7 @@ export function CommissionsPanel({
 
   return (
     <div className="grid gap-5">
-      {mode === "rates" ? null : (
-        <PageHeader
-          title="Comisiones"
-          description="Comisiones de vendedores sobre el neto de la venta confirmada, sin IVA. El porcentaje queda guardado en la venta."
-          {...(payButton === undefined ? {} : { actions: payButton })}
-        />
-      )}
+      {mode === "rates" || payButton === undefined ? null : <PageActions>{payButton}</PageActions>}
       {mode === "operations" && totals !== undefined && commissions?.status === "ok" ? (
         <div className="grid gap-3 sm:grid-cols-3">
           <KpiCard

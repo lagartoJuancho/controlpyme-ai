@@ -52,7 +52,9 @@ describe("Dashboard", () => {
 
     expect(screen.getByRole("radio", { name: "Este mes" })).toHaveAttribute("aria-checked", "true");
     fireEvent.click(screen.getByRole("radio", { name: "Hoy" }));
-    expect(await screen.findByText(/del 09\/12\/2026 al 09\/12\/2026/)).toBeInTheDocument();
+    expect(
+      await screen.findByRole("button", { name: /del 09\/12\/2026 al 09\/12\/2026/ }),
+    ).toBeInTheDocument();
     expect(
       within(screen.getByRole("region", { name: "Cheques por cobrar" })).getByText("$ 0,00"),
     ).toBeInTheDocument();
@@ -60,7 +62,9 @@ describe("Dashboard", () => {
     expect(screen.getByRole("radio", { name: "Hoy" })).toHaveAttribute("aria-checked", "true");
 
     fireEvent.change(screen.getByLabelText("Desde"), { target: { value: "2026-12-05" } });
-    expect(await screen.findByText(/del 05\/12\/2026 al 09\/12\/2026/)).toBeInTheDocument();
+    expect(
+      await screen.findByRole("button", { name: /del 05\/12\/2026 al 09\/12\/2026/ }),
+    ).toBeInTheDocument();
     expect(ranges.at(-1)).toBe("2026-12-05:2026-12-09");
     expect(screen.getByRole("radio", { name: "Hoy" })).toHaveAttribute("aria-checked", "false");
     expect(screen.getByRole("radio", { name: "Este mes" })).toHaveAttribute(

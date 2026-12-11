@@ -6,7 +6,6 @@ import {
   Drawer,
   EmptyState,
   Notice,
-  PageHeader,
   SectionHeader,
   Table,
   Td,
@@ -108,12 +107,6 @@ export function PartyLists({
 
   return (
     <div className="grid gap-6">
-      {embedded ? null : (
-        <PageHeader
-          title="Configuración"
-          description="Clientes, vendedores y proveedores de la empresa."
-        />
-      )}
       {view === undefined ? <Notice>Cargando catálogos…</Notice> : null}
       {embedded ? null : kinds.map((kind) => form(kind, reload))}
       {view === undefined

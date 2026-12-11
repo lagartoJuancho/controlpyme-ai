@@ -128,14 +128,14 @@ fecha y de monto; en el resto se aplica con `tabular-nums`.
 | `text-title-sm`  | 16 / 24       | −0.01em  | 600         | Título de SectionCard / sección                   |
 | `text-title`     | 18 / 26       | −0.015em | 600         | Título de Drawer, importes destacados en listas   |
 | `text-figure`    | 24 / 30       | −0.025em | 600         | Valor de KpiCard                                  |
-| `text-display`   | 28 / 34       | −0.025em | 600         | Título de pantalla (`PageHeader`)                 |
+| `text-display`   | 28 / 34       | −0.025em | 600         | Reservado: el h1 está en la top bar               |
 | `text-figure-lg` | 36 / 40       | −0.035em | 600–700     | Cifra héroe (Caja total)                          |
 
 Reglas:
 
 - Micro-etiquetas siempre en mayúsculas por CSS (`uppercase`), nunca escritas en mayúsculas
   en el texto (los lectores de pantalla y los tests leen el texto real).
-- Un título por pantalla (`h1` del `PageHeader`); los bloques usan `h2`.
+- Un título por pantalla: el `h1` de la top bar. Los bloques usan `h2`.
 - Montos: `whitespace-nowrap` para que `$` no quede separado de la cifra.
 
 ### 2.3 Espaciado
@@ -222,6 +222,22 @@ Acción solo-ícono con `label` obligatorio (es el `aria-label` y el tooltip). `
 Es decorativo: el control ya debe tener ese texto como nombre accesible. `StatusIcon` es un
 ícono no interactivo que explica un estado (por ejemplo, el candado de una venta con cobros).
 
+`InfoTooltip` es el `(i)` de ayuda junto a un título. Botón con `aria-label` igual al texto,
+ícono `Info`, popover en portal al hover y al foco (también con Escape). El texto puede
+envolver; no usa `whitespace-nowrap`. Sirve para la frase que antes iba debajo del título.
+
+### Shell
+
+- **Marca del sidebar:** ícono de ControlPyme y, al lado, el nombre de la empresa de la sesión.
+  Si todavía no cargó, el fallback es `ControlPyme`. El pie del sidebar muestra el rol (o
+  "Sin sesión") y no repite el nombre de la empresa.
+- **Top bar:** `h1` con el título de la sección (`Inicio`, `Ventas`, y en Configuración el
+  nombre activo, por ejemplo `Telegram` o `Cuentas y cajas`). La ayuda de esa pantalla, si
+  existe, es un `InfoTooltip` al lado del título. No hay un segundo `PageHeader` debajo.
+- **Configuración:** las secciones (Cuentas, Saldos, Clientes, Proveedores, Vendedores, Socios,
+  Usuarios, Telegram, Auditoría) son ítems del grupo `CONFIGURACIÓN` y conservan `?seccion=`.
+  El contenido ocupa el área principal, sin una barra de pestañas secundaria.
+
 ### Badge / CountPill
 
 `Badge tone`: `success` · `warning` · `danger` · `info` · `neutral`, con punto (`dot`) por
@@ -241,9 +257,10 @@ Anulada (danger), Borrador (neutral).
 
 ### PageHeader · SectionHeader
 
-`PageHeader`: `eyebrow` opcional, `h1`, una línea de contexto y acciones a la derecha.
-`SectionHeader`: `h2` de bloque con descripción y acciones. La acción de crear va como
-`Button` con ícono `Plus` en el header, nunca flotando.
+El título de la pantalla es el `h1` de la top bar, no un `PageHeader` repetido. Las acciones
+de la página van en `PageActions`, alineadas a la derecha, sin una segunda cabecera.
+`SectionHeader`: `h2` de bloque. Si `description` es un string, se muestra como `InfoTooltip`
+junto al título. La acción de crear va como `Button` con ícono `Plus`, nunca flotando.
 
 ### Tabs
 
@@ -371,8 +388,9 @@ Fila de filtros encima de la lista, todos de 36 px de alto, aplican al cambiar (
 ### 4.1 Pantalla de lista
 
 ```
-PageHeader (título · contexto · [secundario] [primario + Plus])
-Tabs (si hay vistas)
+Top bar (h1 de la sección · InfoTooltip si hay ayuda · rol · Nuevo)
+PageActions ([secundario] [primario + Plus])
+Tabs (si hay vistas de la misma pantalla, no para cambiar de sección)
 FilterBar (FilterSelect / FilterInput / ChoicePills)
 Table | EmptyState | Notice
 hint (regla de negocio en una línea, si hace falta)
@@ -485,7 +503,7 @@ socios. Solo datos que la API ya devuelve.
 | `Button.tsx`                            | Button, IconButton, RowActions, StatusIcon                                                                                       |
 | `Badge.tsx`                             | Badge, CountPill                                                                                                                 |
 | `Card.tsx`                              | Card, SectionCard, KpiCard                                                                                                       |
-| `PageHeader.tsx`                        | PageHeader, SectionHeader                                                                                                        |
+| `PageHeader.tsx`                        | PageHeader, PageActions, SectionHeader                                                                                           |
 | `Tabs.tsx`                              | Tabs                                                                                                                             |
 | `Select.tsx`                            | Select (combobox con portal, teclado y búsqueda)                                                                                 |
 | `SegmentedControl.tsx`                  | SegmentedControl, ChoicePills                                                                                                    |
@@ -496,6 +514,7 @@ socios. Solo datos que la API ya devuelve.
 | `Table.tsx`                             | Table, Th, Td, Truncate, CellStack                                                                                               |
 | `Feedback.tsx`                          | Notice, EmptyState, FormMessage, Callout                                                                                         |
 | `Tooltip.tsx`                           | Tooltip                                                                                                                          |
+| `InfoTooltip.tsx`                       | InfoTooltip                                                                                                                      |
 | `toast.tsx`                             | ToastProvider, useToast                                                                                                          |
 | `internal.ts`                           | cx, normalize, capas de Escape, scroll lock, foco                                                                                |
 | `apps/web/src/testing/ui.ts`            | Helpers de test: `chooseOption`, `optionNames`                                                                                   |

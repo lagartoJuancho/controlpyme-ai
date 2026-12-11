@@ -50,17 +50,8 @@ export function TelegramPanel({
       .catch(() => undefined);
   }, []);
 
-  if (status === "loading") {
-    return <p className="text-body-sm text-ink-3">Cargando Telegram…</p>;
-  }
-  if (status === "forbidden") {
-    return <Notice tone="warning">Con este rol no podés vincular Telegram.</Notice>;
-  }
-  if (status === "error") {
-    return <Notice tone="danger">No pudimos leer el estado de Telegram.</Notice>;
-  }
-
-  const username = status.botUsername ?? code?.botUsername ?? null;
+  const ready = typeof status === "object" ? status : null;
+  const username = ready === null ? null : (ready.botUsername ?? code?.botUsername ?? null);
   const command = code === null ? "" : `/start ${code.code}`;
   return (
     <section className="rounded-2xl border border-line bg-surface p-5 shadow-xs">
@@ -68,84 +59,101 @@ export function TelegramPanel({
         title="Telegram"
         description="Mandá fotos o PDF de comprobantes por chat privado. Nada se confirma solo."
       />
-      {status.configured ? null : (
+      {status === "loading" ? (
+        <p className="mt-4 text-body-sm text-ink-3">Cargando Telegram…</p>
+      ) : null}
+      {status === "forbidden" ? (
         <div className="mt-4">
-          <Notice>El bot de Telegram no está configurado en este servidor.</Notice>
+          <Notice tone="warning">Con este rol no podés vincular Telegram.</Notice>
         </div>
-      )}
-      {status.linked ? (
-        <div className="mt-4 flex flex-wrap items-center gap-3">
-          <Badge tone="success">
-            Vinculado{status.externalUsername === null ? "" : ` @${status.externalUsername}`}
-          </Badge>
-          <Button
-            variant="ghost"
-            size="sm"
-            icon={Unlink}
-            onClick={() => {
-              void unlink(csrfToken).then((outcome) => {
-                if (outcome === "ok") {
-                  setCode(null);
-                  setMessage("Desvinculamos este Telegram.");
-                  void reload();
-                  return;
-                }
-                setMessage(
-                  outcome === "forbidden"
-                    ? "No tenés permiso para esa operación."
-                    : "No pudimos desvincular.",
-                );
-              });
-            }}
-          >
-            Desvincular
-          </Button>
-        </div>
-      ) : (
+      ) : null}
+      {status === "error" ? (
         <div className="mt-4">
-          <Button
-            onClick={() => {
-              void createCode(csrfToken).then((outcome) => {
-                if (outcome === "forbidden" || outcome === "error") {
-                  setMessage(
-                    outcome === "forbidden"
-                      ? "No tenés permiso para esa operación."
-                      : "No pudimos generar el código.",
-                  );
-                  return;
-                }
-                setCode(outcome);
-                setMessage("");
-              });
-            }}
-          >
-            Vincular mi Telegram
-          </Button>
+          <Notice tone="danger">No pudimos leer el estado de Telegram.</Notice>
         </div>
+      ) : null}
+      {ready === null ? null : (
+        <>
+          {ready.configured ? null : (
+            <div className="mt-4">
+              <Notice>El bot de Telegram no está configurado en este servidor.</Notice>
+            </div>
+          )}
+          {ready.linked ? (
+            <div className="mt-4 flex flex-wrap items-center gap-3">
+              <Badge tone="success">
+                Vinculado{ready.externalUsername === null ? "" : ` @${ready.externalUsername}`}
+              </Badge>
+              <Button
+                variant="ghost"
+                size="sm"
+                icon={Unlink}
+                onClick={() => {
+                  void unlink(csrfToken).then((outcome) => {
+                    if (outcome === "ok") {
+                      setCode(null);
+                      setMessage("Desvinculamos este Telegram.");
+                      void reload();
+                      return;
+                    }
+                    setMessage(
+                      outcome === "forbidden"
+                        ? "No tenés permiso para esa operación."
+                        : "No pudimos desvincular.",
+                    );
+                  });
+                }}
+              >
+                Desvincular
+              </Button>
+            </div>
+          ) : (
+            <div className="mt-4">
+              <Button
+                onClick={() => {
+                  void createCode(csrfToken).then((outcome) => {
+                    if (outcome === "forbidden" || outcome === "error") {
+                      setMessage(
+                        outcome === "forbidden"
+                          ? "No tenés permiso para esa operación."
+                          : "No pudimos generar el código.",
+                      );
+                      return;
+                    }
+                    setCode(outcome);
+                    setMessage("");
+                  });
+                }}
+              >
+                Vincular mi Telegram
+              </Button>
+            </div>
+          )}
+          {code === null ? null : (
+            <ol className="mt-4 grid list-decimal gap-2 pl-5 text-body-sm text-ink-2">
+              <li>
+                Abrí el chat privado
+                {username === null ? " con el bot" : ` con @${username}`}.
+              </li>
+              <li>
+                Enviá <span className="font-semibold text-ink">{command}</span>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  icon={Copy}
+                  onClick={() => {
+                    void navigator.clipboard.writeText(command).then(() => setCopied(command));
+                  }}
+                >
+                  {copied === command ? "Copiado" : "Copiar"}
+                </Button>
+              </li>
+              <li>Cuando confirme, mandá el comprobante como archivo.</li>
+            </ol>
+          )}
+          {message === "" ? null : <p className="mt-3 text-body-sm text-ink-2">{message}</p>}
+        </>
       )}
-      {code === null ? null : (
-        <ol className="mt-4 grid list-decimal gap-2 pl-5 text-body-sm text-ink-2">
-          <li>
-            Abrí el chat privado
-            {username === null ? " con el bot" : ` con @${username}`}.
-          </li>
-          <li>
-            Enviá <span className="font-semibold text-ink">{command}</span>
-            <Button
-              variant="ghost"
-              size="sm"
-              icon={Copy}
-              onClick={() => {
-                void navigator.clipboard.writeText(command).then(() => setCopied(command));
-              }}
-            >
-              {copied === command ? "Copiado" : "Copiar"}
-            </Button>
-          </li>
-          <li>Cuando confirme, mandá el comprobante como archivo.</li>
-        </ol>
-      )}
-      {message === "" ? null : <p className="mt-3 text-body-sm text-ink-2">{message}</p>}
     </section>
   );
 }
