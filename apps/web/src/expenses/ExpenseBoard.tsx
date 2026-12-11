@@ -18,6 +18,8 @@ import {
   Select,
   Table,
   Tabs,
+  FilterBar,
+  FilterSelect,
   Td,
   TextInput,
   Th,
@@ -29,18 +31,34 @@ import type { CatalogAccount, CatalogParty, LoadResult } from "../catalog/types.
 import { formatDay } from "../dashboard/range.js";
 import { formatArsMinor } from "../money/format-ars.js";
 import { parseArsToMinor } from "../money/parse-ars.js";
+import { EXPENSE_CATEGORIES } from "./categories.js";
+import { FixedExpensesPanel, RecurringTemplateForm } from "./FixedExpenses.js";
 import {
   confirmExpense,
   loadExpenseAccounts,
   loadExpensePayments,
   loadExpenses,
   loadExpenseSession,
+  loadMonthlyRecurring,
+  loadRecurringTemplates,
+  saveRecurringTemplate,
+  type ExpenseCommandResult,
   type ListedExpensePayment,
   loadExpenseSuppliers,
   recordPayment,
   type ExpenseOutcome,
 } from "./load.js";
-import type { ExpenseInput, ExpenseRow, ExpenseSession, PaymentInput } from "./types.js";
+import type {
+  CostType,
+  ExpenseInput,
+  ExpenseRow,
+  ExpenseSession,
+  MonthlyRecurring,
+  MonthlyRecurringRow,
+  PaymentInput,
+  RecurringTemplate,
+  RecurringTemplateInput,
+} from "./types.js";
 
 const STATE_LABEL = {
   pending: "Pendiente",
@@ -54,25 +72,32 @@ const STATE_TONE = {
   paid: "success",
 } as const;
 
-const CATEGORIES = [
-  "Mercadería",
-  "Insumos",
-  "Servicios",
-  "Alquiler",
-  "Sueldos",
-  "Impuestos",
-  "Fletes",
-  "Mantenimiento",
-  "Otros",
+const COST_TYPE_LABEL = { fixed: "Fijo", variable: "Variable" } as const;
+const COST_FILTER_OPTIONS = [
+  { value: "all", label: "Todos los costos" },
+  { value: "fixed", label: "Fijos" },
+  { value: "variable", label: "Variables" },
 ];
+
+/** The preset the monthly checklist sends to the expense form. */
+type ExpensePreset = {
+  key: string;
+  templateId: string;
+  supplierPartyId: string;
+  description: string;
+  category: string;
+};
 
 interface ExpenseBoardProps {
   loadExpenses?: () => Promise<LoadResult<ExpenseRow[]>>;
   loadSuppliers?: () => Promise<LoadResult<CatalogParty[]>>;
   loadAccounts?: () => Promise<LoadResult<CatalogAccount[]>>;
+  loadTemplates?: () => Promise<LoadResult<RecurringTemplate[]>>;
+  loadMonthly?: (year: string, month: string) => Promise<LoadResult<MonthlyRecurring>>;
   session?: () => Promise<ExpenseSession>;
   confirmExpense?: typeof confirmExpense;
   recordPayment?: typeof recordPayment;
+  saveTemplate?: typeof saveRecurringTemplate;
   layout?: "inline" | "drawers";
   initialTab?: string | null;
   initialDrawer?: string | null;
@@ -82,9 +107,12 @@ export function ExpenseBoard({
   loadExpenses: readExpenses = loadExpenses,
   loadSuppliers: readSuppliers = loadExpenseSuppliers,
   loadAccounts: readAccounts = loadExpenseAccounts,
+  loadTemplates: readTemplates = loadRecurringTemplates,
+  loadMonthly: readMonthly = loadMonthlyRecurring,
   session = loadExpenseSession,
   confirmExpense: saveExpense = confirmExpense,
   recordPayment: savePayment = recordPayment,
+  saveTemplate: writeTemplate = saveRecurringTemplate,
   layout = "inline",
   initialTab = null,
   initialDrawer = null,
@@ -92,30 +120,53 @@ export function ExpenseBoard({
   const [expenses, setExpenses] = useState<LoadResult<ExpenseRow[]> | undefined>();
   const [suppliers, setSuppliers] = useState<LoadResult<CatalogParty[]> | undefined>();
   const [accounts, setAccounts] = useState<LoadResult<CatalogAccount[]> | undefined>();
+  const [templates, setTemplates] = useState<LoadResult<RecurringTemplate[]> | undefined>();
+  const [monthly, setMonthly] = useState<LoadResult<MonthlyRecurring> | undefined>();
   const [write, setWrite] = useState<ExpenseSession>({ status: "hidden" });
   const [version, setVersion] = useState(0);
-  const [tab, setTab] = useState(initialTab === "pagos" ? "pagos" : "gastos");
-  const [drawer, setDrawer] = useState<"gasto" | "pago" | null>(
+  const [tab, setTab] = useState(
+    initialTab === "pagos" || initialTab === "fijos" ? initialTab : "gastos",
+  );
+  const [drawer, setDrawer] = useState<"gasto" | "pago" | "plantilla" | null>(
     initialDrawer === "gasto" || initialDrawer === "pago" ? initialDrawer : null,
   );
+  const [costFilter, setCostFilter] = useState("all");
+  const current = today();
+  const [year, setYear] = useState(current.slice(0, 4));
+  const [month, setMonth] = useState(String(Number(current.slice(5, 7))));
+  const [preset, setPreset] = useState<ExpensePreset | null>(null);
+  const [editingTemplate, setEditingTemplate] = useState<RecurringTemplate | null>(null);
   const toast = useToast();
 
   useEffect(() => {
     let active = true;
-    void Promise.all([readExpenses(), readSuppliers(), readAccounts()]).then(
-      ([nextExpenses, nextSuppliers, nextAccounts]) => {
+    void Promise.all([readExpenses(), readSuppliers(), readAccounts(), readTemplates()]).then(
+      ([nextExpenses, nextSuppliers, nextAccounts, nextTemplates]) => {
         if (!active) {
           return;
         }
         setExpenses(nextExpenses);
         setSuppliers(nextSuppliers);
         setAccounts(nextAccounts);
+        setTemplates(nextTemplates);
       },
     );
     return () => {
       active = false;
     };
-  }, [readExpenses, readSuppliers, readAccounts, version]);
+  }, [readExpenses, readSuppliers, readAccounts, readTemplates, version]);
+
+  useEffect(() => {
+    let active = true;
+    void readMonthly(year, month).then((next) => {
+      if (active) {
+        setMonthly(next);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [readMonthly, year, month, version]);
 
   useEffect(() => {
     let active = true;
@@ -140,6 +191,17 @@ export function ExpenseBoard({
     expenses?.status === "ok"
       ? expenses.data.flatMap((expense) => (expense.category === null ? [] : [expense.category]))
       : [];
+  const activeTemplates =
+    templates?.status === "ok" ? templates.data.filter((template) => template.active) : [];
+  const visibleExpenses: LoadResult<ExpenseRow[]> | undefined =
+    expenses?.status === "ok"
+      ? {
+          status: "ok",
+          data: expenses.data.filter(
+            (expense) => costFilter === "all" || expense.costType === costFilter,
+          ),
+        }
+      : expenses;
   const moneyAccounts =
     accounts?.status === "ok"
       ? accounts.data.filter(
@@ -156,16 +218,68 @@ export function ExpenseBoard({
     setDrawer(null);
     toast(message);
   };
+  const templateForm = (onSaved: (message: string) => void) =>
+    canWrite && suppliers?.status === "ok" ? (
+      <RecurringTemplateForm
+        key={editingTemplate?.templateId ?? "nueva-plantilla"}
+        {...(editingTemplate === null ? {} : { template: editingTemplate })}
+        suppliers={suppliers.data.filter((party) => party.status === "active")}
+        submit={(input, mode) => writeTemplate(ready?.csrfToken ?? "", input, mode)}
+        onSaved={onSaved}
+      />
+    ) : null;
+  const toggleTemplate = (template: RecurringTemplate) => {
+    if (ready === undefined) {
+      return;
+    }
+    void writeTemplate(
+      ready.csrfToken,
+      {
+        templateId: template.templateId,
+        idempotencyKey: crypto.randomUUID(),
+        name: template.name,
+        ...(template.category === null ? {} : { category: template.category }),
+        ...(template.defaultSupplierPartyId === null
+          ? {}
+          : { defaultSupplierPartyId: template.defaultSupplierPartyId }),
+        ...(template.expectedAmountMinor === null
+          ? {}
+          : { expectedAmountMinor: template.expectedAmountMinor }),
+        active: !template.active,
+      },
+      "update",
+    ).then((result) => {
+      if (result.outcome === "ok") {
+        reload();
+        toast(template.active ? "Plantilla desactivada." : "Plantilla activada.");
+      } else {
+        toast(result.message ?? "No pudimos guardar.");
+      }
+    });
+  };
 
   const expenseForm = (onSaved: (message: string) => void) =>
     canWrite && ready !== undefined && suppliers?.status === "ok" ? (
       <ExpenseForm
+        key={preset?.key ?? "nuevo"}
         suppliers={suppliers.data.filter((party) => party.status === "active")}
-        categories={[...new Set([...CATEGORIES, ...usedCategories])]}
+        categories={[...new Set([...EXPENSE_CATEGORIES, ...usedCategories])]}
+        templates={activeTemplates}
+        {...(preset === null ? {} : { preset })}
         submit={(input) => saveExpense(ready.csrfToken, input)}
         onSaved={onSaved}
       />
     ) : null;
+  const loadFromChecklist = (row: MonthlyRecurringRow) => {
+    setPreset({
+      key: `${row.templateId}-${Date.now()}`,
+      templateId: row.templateId,
+      supplierPartyId: row.defaultSupplierPartyId ?? "",
+      description: row.name,
+      category: row.category ?? "",
+    });
+    setDrawer("gasto");
+  };
   const payForm = (onSaved: (message: string) => void) =>
     canWrite && ready !== undefined ? (
       <PayForm
@@ -185,7 +299,13 @@ export function ExpenseBoard({
             <Button variant="secondary" icon={Wallet} onClick={() => setDrawer("pago")}>
               Registrar pago
             </Button>
-            <Button icon={Plus} onClick={() => setDrawer("gasto")}>
+            <Button
+              icon={Plus}
+              onClick={() => {
+                setPreset(null);
+                setDrawer("gasto");
+              }}
+            >
               Nuevo gasto
             </Button>
           </PageActions>
@@ -196,15 +316,48 @@ export function ExpenseBoard({
           onChange={setTab}
           tabs={[
             { id: "gastos", label: "Gastos" },
+            { id: "fijos", label: "Fijos del mes" },
             { id: "pagos", label: "Pagos" },
           ]}
         />
         <div className="mt-5">
           {tab === "gastos" ? (
-            <ExpenseTable expenses={expenses} suppliers={supplierRows} />
-          ) : (
-            <PaidTable expenses={expenses} suppliers={supplierRows} />
-          )}
+            <div className="grid gap-4">
+              <FilterBar>
+                <FilterSelect
+                  label="Tipo de costo"
+                  value={costFilter}
+                  className="w-48"
+                  searchable={false}
+                  onChange={setCostFilter}
+                  options={COST_FILTER_OPTIONS}
+                />
+              </FilterBar>
+              <ExpenseTable expenses={visibleExpenses} suppliers={supplierRows} />
+            </div>
+          ) : null}
+          {tab === "fijos" ? (
+            <FixedExpensesPanel
+              monthly={monthly}
+              templates={templates}
+              year={year}
+              month={month}
+              canWrite={canWrite}
+              onYear={setYear}
+              onMonth={setMonth}
+              onLoadExpense={loadFromChecklist}
+              onNewTemplate={() => {
+                setEditingTemplate(null);
+                setDrawer("plantilla");
+              }}
+              onEditTemplate={(template) => {
+                setEditingTemplate(template);
+                setDrawer("plantilla");
+              }}
+              onToggleTemplate={toggleTemplate}
+            />
+          ) : null}
+          {tab === "pagos" ? <PaidTable expenses={expenses} suppliers={supplierRows} /> : null}
         </div>
         <Drawer
           open={drawer === "gasto"}
@@ -213,6 +366,17 @@ export function ExpenseBoard({
           onClose={() => setDrawer(null)}
         >
           {expenseForm(savedInDrawer)}
+        </Drawer>
+        <Drawer
+          open={drawer === "plantilla"}
+          title={editingTemplate === null ? "Nueva plantilla" : "Editar plantilla"}
+          description="Una plantilla es un gasto fijo que se repite cada mes."
+          onClose={() => setDrawer(null)}
+        >
+          {templateForm((message) => {
+            setEditingTemplate(null);
+            savedInDrawer(message);
+          })}
         </Drawer>
         <Drawer
           open={drawer === "pago"}
@@ -230,7 +394,7 @@ export function ExpenseBoard({
     <div className="grid gap-4">
       {expenseForm(reload)}
       {payForm(reload)}
-      <ExpenseTable expenses={expenses} suppliers={supplierRows} />
+      <ExpenseTable expenses={visibleExpenses} suppliers={supplierRows} />
       <p className="hint">
         La factura A deja el IVA ingresado como crédito fiscal. La factura C toma el total como
         gasto, sin IVA computable. El pago sale de un banco o del efectivo. El canje no es un pago.
@@ -242,17 +406,23 @@ export function ExpenseBoard({
 function ExpenseForm({
   suppliers,
   categories,
+  templates,
+  preset,
   submit,
   onSaved,
 }: {
   suppliers: CatalogParty[];
   categories: string[];
-  submit: (input: ExpenseInput) => Promise<ExpenseOutcome>;
+  templates: RecurringTemplate[];
+  preset?: ExpensePreset;
+  submit: (input: ExpenseInput) => Promise<ExpenseCommandResult>;
   onSaved: (message: string) => void;
 }) {
-  const [supplierPartyId, setSupplierPartyId] = useState("");
-  const [description, setDescription] = useState("");
-  const [category, setCategory] = useState("");
+  const [supplierPartyId, setSupplierPartyId] = useState(preset?.supplierPartyId ?? "");
+  const [description, setDescription] = useState(preset?.description ?? "");
+  const [category, setCategory] = useState(preset?.category ?? "");
+  const [costType, setCostType] = useState<CostType>(preset === undefined ? "variable" : "fixed");
+  const [templateId, setTemplateId] = useState(preset?.templateId ?? "");
   const [expenseDate, setExpenseDate] = useState(today);
   const [dueDate, setDueDate] = useState(today);
   const [expectedPaymentDate, setExpectedPaymentDate] = useState(today);
@@ -269,6 +439,8 @@ function ExpenseForm({
     supplierPartyId,
     description,
     category,
+    costType,
+    templateId,
     expenseDate,
     dueDate,
     expectedPaymentDate,
@@ -284,6 +456,25 @@ function ExpenseForm({
   }
   const netPreview = parseArsToMinor(net);
   const vatPreview = vat.trim() === "" ? "0" : parseArsToMinor(vat, { allowZero: true });
+
+  /** Choosing a template fills the supplier, description and category when they are empty. */
+  const chooseTemplate = (id: string) => {
+    setTemplateId(id);
+    const template = templates.find((item) => item.templateId === id);
+    if (template === undefined) {
+      return;
+    }
+    setCostType("fixed");
+    if (supplierPartyId === "" && template.defaultSupplierPartyId !== null) {
+      setSupplierPartyId(template.defaultSupplierPartyId);
+    }
+    if (description.trim() === "") {
+      setDescription(template.name);
+    }
+    if (category === "" && template.category !== null) {
+      setCategory(template.category);
+    }
+  };
 
   return (
     <form
@@ -315,12 +506,16 @@ function ExpenseForm({
           currency: currency.trim().toUpperCase(),
           invoiceKind,
           ...(invoiceKind === "A" ? { netAmountMinor, vatAmountMinor } : { totalAmountMinor }),
-        }).then((outcome) => {
+          costType,
+          ...(templateId === "" || costType !== "fixed" ? {} : { recurringTemplateId: templateId }),
+        }).then((result) => {
           setPending(false);
-          if (outcome === "ok") {
+          if (result.outcome === "ok") {
             setSupplierPartyId("");
             setDescription("");
             setCategory("");
+            setCostType("variable");
+            setTemplateId("");
             setNet("");
             setVat("");
             setTotal("");
@@ -328,7 +523,7 @@ function ExpenseForm({
             onSaved("Gasto cargado.");
             return;
           }
-          setMessage(outcomeMessage(outcome));
+          setMessage(result.message ?? outcomeMessage(result.outcome));
         });
       }}
     >
@@ -360,6 +555,41 @@ function ExpenseForm({
             ]}
             onChange={setCategory}
           />
+        </FormSection>
+        <FormSection title="Tipo de costo">
+          <SegmentedControl
+            label="Tipo de costo"
+            value={costType}
+            fullWidth
+            onChange={(next) => {
+              setCostType(next === "fixed" ? "fixed" : "variable");
+              if (next !== "fixed") {
+                setTemplateId("");
+              }
+            }}
+            options={[
+              { value: "fixed", label: COST_TYPE_LABEL.fixed },
+              { value: "variable", label: COST_TYPE_LABEL.variable },
+            ]}
+            hint="Un gasto fijo se repite cada mes. Elegí la plantilla para contarlo en el mes."
+          />
+          {costType === "fixed" ? (
+            <Select
+              label="Plantilla de gasto fijo"
+              value={templateId}
+              searchable={templates.length > 8}
+              searchPlaceholder="Buscar plantilla…"
+              emptyMessage="No hay plantillas activas."
+              options={[
+                { value: "", label: "Sin plantilla" },
+                ...templates.map((template) => ({
+                  value: template.templateId,
+                  label: template.name,
+                })),
+              ]}
+              onChange={chooseTemplate}
+            />
+          ) : null}
         </FormSection>
         <FormSection title="Fechas">
           <FormGrid>
@@ -651,6 +881,7 @@ function ExpenseTable({
           <Th>Proveedor</Th>
           <Th>Descripción</Th>
           <Th>Factura</Th>
+          <Th>Tipo</Th>
           <Th numeric>Gasto</Th>
           <Th numeric>IVA</Th>
           <Th numeric>Deuda</Th>
@@ -678,6 +909,11 @@ function ExpenseTable({
               <span className="inline-flex size-6 items-center justify-center rounded-md border border-line bg-surface-sunken text-caption font-semibold text-ink-2">
                 {expense.invoiceKind}
               </span>
+            </Td>
+            <Td>
+              <Badge tone={expense.costType === "fixed" ? "info" : "neutral"}>
+                {COST_TYPE_LABEL[expense.costType]}
+              </Badge>
             </Td>
             <Td numeric>{formatArsMinor(expense.economicAmountMinor)}</Td>
             <Td numeric>{formatArsMinor(expense.vatAmountMinor)}</Td>

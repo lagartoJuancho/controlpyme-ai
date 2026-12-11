@@ -13,7 +13,11 @@ import {
 import { supplier } from "./master-data.js";
 import { amountMinorColumn, currencyColumn } from "./money-columns.js";
 import { tenantWorkspacePolicy } from "./rls.js";
-import { tenantOwnedForeignKey, tenantOwnedPrimaryKey } from "./tenant-owned.js";
+import {
+  tenantLeadingIndex,
+  tenantOwnedForeignKey,
+  tenantOwnedPrimaryKey,
+} from "./tenant-owned.js";
 
 /**
  * Confirmed expense and its payable snapshot (EP-14-012, VS-03).
@@ -27,6 +31,50 @@ import { tenantOwnedForeignKey, tenantOwnedPrimaryKey } from "./tenant-owned.js"
  */
 
 export const expensesSchema = pgSchema("expenses");
+
+/**
+ * Recurring expense template (EP-14-013). A template is the expected fixed
+ * expense of a month: rent, power, internet. It is a forecast, not a payable.
+ * Loading an expense that names the template ties that real expense to the
+ * template, so the monthly view can tell which templates already entered.
+ * Templates are deactivated, not deleted, so past months keep their links.
+ */
+export const recurringExpenseTemplate = expensesSchema
+  .table(
+    "recurring_expense_template",
+    {
+      workspaceId: uuid("workspace_id").notNull(),
+      id: uuid("id").notNull(),
+      name: text("name").notNull(),
+      category: text("category"),
+      defaultSupplierPartyId: uuid("default_supplier_id"),
+      expectedAmountMinor: bigint("expected_amount_minor", { mode: "bigint" }),
+      active: boolean("active").notNull().default(true),
+      createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
+        .notNull()
+        .defaultNow(),
+      updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" })
+        .notNull()
+        .defaultNow(),
+    },
+    (table) => [
+      tenantOwnedPrimaryKey(table.workspaceId, table.id),
+      tenantOwnedForeignKey({
+        name: "recurring_expense_template_supplier_fk",
+        workspaceId: table.workspaceId,
+        parentId: table.defaultSupplierPartyId,
+        foreignWorkspaceId: supplier.workspaceId,
+        foreignId: supplier.partyId,
+      }),
+      check("recurring_expense_template_name", sql`length(btrim(${table.name})) > 0`),
+      check(
+        "recurring_expense_template_expected_amount",
+        sql`${table.expectedAmountMinor} IS NULL OR ${table.expectedAmountMinor} >= 0`,
+      ),
+      tenantWorkspacePolicy("recurring_expense_template_workspace"),
+    ],
+  )
+  .enableRLS();
 
 export const expense = expensesSchema
   .table(
@@ -47,6 +95,8 @@ export const expense = expensesSchema
       vatAmountMinor: amountMinorColumn("vat_amount_minor"),
       totalAmountMinor: amountMinorColumn("total_amount_minor"),
       paymentState: text("payment_state").notNull(),
+      costType: text("cost_type").notNull().default("variable"),
+      recurringTemplateId: uuid("recurring_template_id"),
       createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
         .notNull()
         .defaultNow(),
@@ -60,6 +110,24 @@ export const expense = expensesSchema
         foreignWorkspaceId: supplier.workspaceId,
         foreignId: supplier.partyId,
       }),
+      tenantOwnedForeignKey({
+        name: "expense_recurring_template_fk",
+        workspaceId: table.workspaceId,
+        parentId: table.recurringTemplateId,
+        foreignWorkspaceId: recurringExpenseTemplate.workspaceId,
+        foreignId: recurringExpenseTemplate.id,
+      }),
+      tenantLeadingIndex(
+        "expense_recurring_template_month_idx",
+        table.workspaceId,
+        table.recurringTemplateId,
+        table.expenseDate,
+      ),
+      check("expense_cost_type", sql`${table.costType} IN ('fixed', 'variable')`),
+      check(
+        "expense_template_requires_fixed",
+        sql`${table.recurringTemplateId} IS NULL OR ${table.costType} = 'fixed'`,
+      ),
       check("expense_invoice_kind", sql`${table.invoiceKind} IN ('A', 'C')`),
       check(
         "expense_invoice_treatment",

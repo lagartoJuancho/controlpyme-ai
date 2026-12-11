@@ -5,7 +5,12 @@
  * amount. VAT is the company profile rate (0.21), rounded half up to the minor
  * unit, and the total is net plus VAT. The same transaction writes the derived
  * receivable for that total and freezes the seller commission percent. A percent
- * above zero accrues a commission on the net. Cash does not move. There is no invoice.
+ * above zero accrues a commission on the net. Cash does not move.
+ *
+ * The billing axis (billing_status) is independent of the collection axis:
+ * pending_invoice (agreed, the accountant has not sent the invoice), invoiced
+ * (invoice data attached) or no_invoice (informal sale, VAT zero, total equals
+ * net). Attaching invoice data never touches the receivable or the cash.
  */
 import { randomUUID } from "node:crypto";
 import { assertIso4217CurrencyCode } from "@controlpyme/shared-kernel";
@@ -22,6 +27,18 @@ export class SaleError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "SaleError";
+  }
+}
+
+/**
+ * A billing transition the sale does not allow (for example invoicing a sale
+ * that is already invoiced or that was registered without invoice). The message
+ * is shown to the user, so it is in Spanish.
+ */
+export class SaleTransitionError extends SaleError {
+  constructor(message: string) {
+    super(message);
+    this.name = "SaleTransitionError";
   }
 }
 
@@ -62,8 +79,20 @@ type CommandIdentity = {
   readonly causationId?: string;
 };
 
-export type SaleConfirmation = CommandIdentity & {
-  readonly saleId: string;
+export const BILLING_STATUSES = ["pending_invoice", "invoiced", "no_invoice"] as const;
+export type BillingStatus = (typeof BILLING_STATUSES)[number];
+export const INVOICE_TYPES = ["A", "B", "C"] as const;
+export type InvoiceType = (typeof INVOICE_TYPES)[number];
+
+/** Fiscal reference of the invoice that documents a sale. The CAE is optional. */
+export type InvoiceDraft = {
+  readonly invoiceType: InvoiceType;
+  readonly pointOfSale: number;
+  readonly invoiceNumber: number;
+  readonly cae?: string;
+};
+
+type SaleFields = {
   readonly customerPartyId: string;
   readonly sellerPartyId: string;
   readonly description: string;
@@ -73,6 +102,17 @@ export type SaleConfirmation = CommandIdentity & {
   readonly currency: string;
   readonly netAmountMinor: string;
 };
+
+/** A correction keeps the billing status the sale already has. */
+export type SaleCorrection = CommandIdentity & SaleFields & { readonly saleId: string };
+
+export type SaleConfirmation = CommandIdentity &
+  SaleFields & {
+    readonly saleId: string;
+    /** Defaults to pending_invoice: the agreed sale waits for its invoice. */
+    readonly billingStatus?: BillingStatus;
+    readonly invoice?: InvoiceDraft;
+  };
 
 export type ConfirmedSale = {
   readonly saleId: string;
@@ -88,7 +128,11 @@ export type ConfirmedSale = {
   readonly totalAmountMinor: string;
   readonly salesVatRate: typeof DOCUMENTED_SALES_VAT_RATE;
   readonly commissionRateSnapshot: string | null;
-  readonly invoicingState: "not_invoiced";
+  readonly billingStatus: BillingStatus;
+  readonly invoiceType: InvoiceType | null;
+  readonly invoicePointOfSale: number | null;
+  readonly invoiceNumber: number | null;
+  readonly invoiceCae: string | null;
   readonly collectionState: "pending" | "partial" | "collected" | "voided";
   readonly receivableId: string;
   readonly receivableOpenAmountMinor: string;
@@ -113,7 +157,11 @@ type SaleRow = {
   commission_rate_snapshot: string | null;
   commission_generated: boolean;
   commission_amount_minor: string;
-  invoicing_state: string;
+  billing_status: string;
+  invoice_type: string | null;
+  invoice_point_of_sale: number | null;
+  invoice_number: number | null;
+  invoice_cae: string | null;
   collection_state: string;
   status?: string;
   receivable_id: string;
@@ -143,6 +191,7 @@ export async function confirmSale(
   } catch (error) {
     throw new CommandInputError(error instanceof Error ? error.message : "invalid currency");
   }
+  const billing = prepareBilling(input.billingStatus ?? "pending_invoice", input.invoice);
 
   return executeCommand(
     pool,
@@ -168,6 +217,8 @@ export async function confirmSale(
         expectedCashDate,
         currency,
         netAmountMinor: net.toString(),
+        billingStatus: billing.billingStatus,
+        ...(billing.invoice === null ? {} : { invoice: billing.invoice }),
       },
     },
     async (client) => {
@@ -191,6 +242,8 @@ export async function confirmSale(
         expectedCashDate,
         currency,
         net,
+        billingStatus: billing.billingStatus,
+        invoice: billing.invoice,
       });
     },
   );
@@ -210,6 +263,8 @@ export async function writeConfirmedSale(
     expectedCashDate: string;
     currency: string;
     net: bigint;
+    billingStatus: BillingStatus;
+    invoice: InvoiceDraft | null;
   },
 ): Promise<ConfirmedSale> {
   const company = await client.query<{ sales_vat_rate: string }>(
@@ -260,7 +315,8 @@ export async function writeConfirmedSale(
     );
   }
 
-  const vat = (input.net * 21n + 50n) / 100n;
+  // A no_invoice sale carries no VAT: its total is its net (the legal basis of the sale).
+  const vat = input.billingStatus === "no_invoice" ? 0n : (input.net * 21n + 50n) / 100n;
   const total = input.net + vat;
   if (total > MAX_MINOR) {
     throw new SaleError("sale total does not fit a money amount");
@@ -281,6 +337,8 @@ export async function writeConfirmedSale(
     receivableId,
     commissionPercent: commission.percent,
     commissionAmount: commission.amount,
+    billingStatus: input.billingStatus,
+    invoice: input.invoice,
   });
 
   await client.query(
@@ -288,12 +346,14 @@ export async function writeConfirmedSale(
            workspace_id, id, customer_party_id, seller_party_id, description,
            sale_date, due_date, expected_cash_date, currency,
            net_amount_minor, vat_amount_minor, total_amount_minor, sales_vat_rate,
-           commission_rate_snapshot, invoicing_state, collection_state
+           commission_rate_snapshot, billing_status, invoice_type, invoice_point_of_sale,
+           invoice_number, invoice_cae, collection_state
          ) VALUES (
            $1, $2, $3, $4, $5,
            $6, $7, $8, $9,
            $10, $11, $12, $13::numeric,
-           $14::numeric, 'not_invoiced', 'pending'
+           $14::numeric, $15, $16, $17,
+           $18, $19, 'pending'
          )`,
     [
       input.workspaceId,
@@ -310,6 +370,11 @@ export async function writeConfirmedSale(
       total.toString(),
       DOCUMENTED_SALES_VAT_RATE,
       commission.percent,
+      input.billingStatus,
+      input.invoice?.invoiceType ?? null,
+      input.invoice?.pointOfSale ?? null,
+      input.invoice?.invoiceNumber ?? null,
+      input.invoice?.cae ?? null,
     ],
   );
   await client.query(
@@ -339,7 +404,7 @@ export async function writeConfirmedSale(
 
 export async function correctConfirmedSale(
   pool: pg.Pool,
-  input: SaleConfirmation,
+  input: SaleCorrection,
 ): Promise<CommandSuccess<SaleChange>> {
   const prepared = prepareSaleWrite(input, "actorId is required to correct a sale");
   return executeCommand(
@@ -480,6 +545,75 @@ export async function voidConfirmedSale(
   );
 }
 
+/** Attaches the invoice to a pending_invoice sale. The receivable and the cash do not change. */
+export type SaleInvoicing = CommandIdentity & {
+  readonly saleId: string;
+  readonly invoice: InvoiceDraft;
+};
+
+export async function invoiceConfirmedSale(
+  pool: pg.Pool,
+  input: SaleInvoicing,
+): Promise<CommandSuccess<ConfirmedSale>> {
+  if (input.actorId === undefined) {
+    throw new CommandInputError("actorId is required to register an invoice");
+  }
+  const actorId = requireToken(input.actorId, "actorId");
+  const saleId = requireToken(input.saleId, "saleId");
+  const invoice = prepareInvoice(input.invoice);
+  return executeCommand(
+    pool,
+    {
+      workspaceId: input.workspaceId,
+      actorId,
+      idempotencyKey: input.idempotencyKey,
+      commandId: input.commandId,
+      correlationId: input.correlationId,
+      ...(input.causationId === undefined ? {} : { causationId: input.causationId }),
+      scope: "sales.sale",
+      action: "sales.sale.invoice",
+      subjectType: "sale",
+      subjectId: saleId,
+      outboxType: "sales.sale.invoiced",
+      payload: { saleId, invoice },
+    },
+    async (client) => {
+      await requireActiveRole(
+        client,
+        input.workspaceId,
+        actorId,
+        ["ADMIN", "OPERATOR"],
+        "only an active admin or operator can register an invoice",
+      );
+      const current = await lockSaleForInvoicing(client, input.workspaceId, saleId);
+      if (current.status === "voided") {
+        throw new SaleTransitionError("La venta está anulada y no se puede facturar.");
+      }
+      if (current.billing_status === "invoiced") {
+        throw new SaleTransitionError("La venta ya está facturada.");
+      }
+      if (current.billing_status === "no_invoice") {
+        throw new SaleTransitionError("La venta quedó sin factura y no se puede facturar después.");
+      }
+      await client.query(
+        `UPDATE sales.sale
+         SET billing_status = 'invoiced', invoice_type = $3, invoice_point_of_sale = $4,
+             invoice_number = $5, invoice_cae = $6
+         WHERE workspace_id = $1 AND id = $2 AND billing_status = 'pending_invoice'`,
+        [
+          input.workspaceId,
+          saleId,
+          invoice.invoiceType,
+          invoice.pointOfSale,
+          invoice.invoiceNumber,
+          invoice.cae ?? null,
+        ],
+      );
+      return readSaleRow(client, input.workspaceId, saleId);
+    },
+  );
+}
+
 export async function listConfirmedSales(
   pool: pg.Pool,
   workspaceId: string,
@@ -559,7 +693,11 @@ const SALE_SELECT = `SELECT
          sale.commission_rate_snapshot::text AS commission_rate_snapshot,
          (commission.id IS NOT NULL) AS commission_generated,
          COALESCE(commission.accrued_amount_minor, 0)::text AS commission_amount_minor,
-         sale.invoicing_state,
+         sale.billing_status,
+         sale.invoice_type,
+         sale.invoice_point_of_sale,
+         sale.invoice_number,
+         sale.invoice_cae,
          sale.collection_state,
          sale.status,
          receivable.id::text AS receivable_id,
@@ -602,6 +740,8 @@ function confirmedSale(input: {
   receivableId: string;
   commissionPercent: string;
   commissionAmount: bigint;
+  billingStatus: BillingStatus;
+  invoice: InvoiceDraft | null;
 }): ConfirmedSale {
   return {
     saleId: input.saleId,
@@ -617,7 +757,11 @@ function confirmedSale(input: {
     totalAmountMinor: input.total.toString(),
     salesVatRate: DOCUMENTED_SALES_VAT_RATE,
     commissionRateSnapshot: input.commissionPercent,
-    invoicingState: "not_invoiced",
+    billingStatus: input.billingStatus,
+    invoiceType: input.invoice?.invoiceType ?? null,
+    invoicePointOfSale: input.invoice?.pointOfSale ?? null,
+    invoiceNumber: input.invoice?.invoiceNumber ?? null,
+    invoiceCae: input.invoice?.cae ?? null,
     collectionState: "pending",
     receivableId: input.receivableId,
     receivableOpenAmountMinor: input.total.toString(),
@@ -635,7 +779,9 @@ function toConfirmedSale(row: SaleRow): ConfirmedSale {
     !isDocumentedVatRate(row.sales_vat_rate) ||
     !isStoredCommissionPercent(row.commission_rate_snapshot) ||
     row.commission_generated !== BigInt(row.commission_amount_minor) > 0n ||
-    row.invoicing_state !== "not_invoiced" ||
+    !isBillingStatus(row.billing_status) ||
+    (row.billing_status === "no_invoice" && BigInt(row.vat_amount_minor) !== 0n) ||
+    (row.billing_status !== "invoiced" && row.invoice_type !== null) ||
     row.collection_state !== "pending" ||
     allocated < 0n ||
     allocated > originalOpen
@@ -665,7 +811,11 @@ function toConfirmedSale(row: SaleRow): ConfirmedSale {
     totalAmountMinor: row.total_amount_minor,
     salesVatRate: DOCUMENTED_SALES_VAT_RATE,
     commissionRateSnapshot: row.commission_rate_snapshot,
-    invoicingState: "not_invoiced",
+    billingStatus: row.billing_status,
+    invoiceType: invoiceTypeOf(row.invoice_type),
+    invoicePointOfSale: row.invoice_point_of_sale,
+    invoiceNumber: row.invoice_number,
+    invoiceCae: row.invoice_cae,
     collectionState,
     receivableId: row.receivable_id,
     receivableOpenAmountMinor: status === "voided" ? "0" : open.toString(),
@@ -703,10 +853,11 @@ type LockedSale = {
   commission_rate_snapshot: string;
   commission_amount_minor: string;
   commission_id: string | null;
+  billing_status: string;
   status: "confirmed" | "voided";
 };
 
-function prepareSaleWrite(input: SaleConfirmation, actorMessage: string): PreparedSale {
+function prepareSaleWrite(input: SaleCorrection, actorMessage: string): PreparedSale {
   if (input.actorId === undefined) {
     throw new CommandInputError(actorMessage);
   }
@@ -731,7 +882,7 @@ function prepareSaleWrite(input: SaleConfirmation, actorMessage: string): Prepar
 }
 
 function commandSpec(
-  input: SaleConfirmation,
+  input: SaleCorrection,
   prepared: PreparedSale,
   action: string,
   outboxType: string,
@@ -811,7 +962,7 @@ async function lockConfirmedSale(
             receivable.open_amount_minor::text, sale.commission_rate_snapshot::text,
             commission.id::text AS commission_id,
             COALESCE(commission.accrued_amount_minor, 0)::text AS commission_amount_minor,
-            sale.status
+            sale.billing_status, sale.status
      FROM sales.sale AS sale
      JOIN sales.receivable AS receivable
        ON receivable.workspace_id = sale.workspace_id AND receivable.sale_id = sale.id
@@ -909,7 +1060,7 @@ async function pricedSale(
   if ((seller.rowCount ?? 0) !== 1 || sellerRate === undefined) {
     throw new SaleError("seller must be an active seller in this workspace");
   }
-  const vat = (prepared.net * 21n + 50n) / 100n;
+  const vat = current.billing_status === "no_invoice" ? 0n : (prepared.net * 21n + 50n) / 100n;
   const total = prepared.net + vat;
   if (total > MAX_MINOR) {
     throw new SaleError("sale total exceeds a money amount");
@@ -996,6 +1147,105 @@ function snapshotOf(row: LockedSale): SaleSnapshot {
     receivableOpenAmountMinor: row.open_amount_minor,
     commissionAmountMinor: row.commission_amount_minor,
     status: row.status,
+  };
+}
+
+async function requireActiveRole(
+  client: pg.PoolClient,
+  workspaceId: string,
+  actorId: string,
+  roles: readonly string[],
+  message: string,
+): Promise<void> {
+  const membership = await client.query(
+    `SELECT 1 FROM access.membership
+     WHERE workspace_id = $1 AND user_id = $2 AND status = 'ACTIVE' AND role::text = ANY($3::text[])`,
+    [workspaceId, actorId, roles],
+  );
+  if ((membership.rowCount ?? 0) !== 1) {
+    throw new SaleError(message);
+  }
+}
+
+async function lockSaleForInvoicing(
+  client: pg.PoolClient,
+  workspaceId: string,
+  saleId: string,
+): Promise<{ billing_status: string; status: string }> {
+  const result = await client.query<{ billing_status: string; status: string }>(
+    `SELECT billing_status, status FROM sales.sale
+     WHERE workspace_id = $1 AND id = $2
+     FOR UPDATE`,
+    [workspaceId, saleId],
+  );
+  const row = result.rows[0];
+  if (row === undefined) {
+    throw new SaleError("sale was not found");
+  }
+  return row;
+}
+
+function isBillingStatus(value: string): value is BillingStatus {
+  return (BILLING_STATUSES as readonly string[]).includes(value);
+}
+
+function invoiceTypeOf(value: string | null): InvoiceType | null {
+  if (value === null) {
+    return null;
+  }
+  if ((INVOICE_TYPES as readonly string[]).includes(value)) {
+    return value as InvoiceType;
+  }
+  throw new SaleError("stored sale invoice type is not readable");
+}
+
+function prepareBilling(
+  billingStatus: string,
+  invoice: InvoiceDraft | undefined,
+): { billingStatus: BillingStatus; invoice: InvoiceDraft | null } {
+  if (!isBillingStatus(billingStatus)) {
+    throw new CommandInputError("billingStatus must be pending_invoice, invoiced or no_invoice");
+  }
+  if (billingStatus !== "invoiced") {
+    if (invoice !== undefined) {
+      throw new CommandInputError("invoice data is only allowed when the sale is invoiced");
+    }
+    return { billingStatus, invoice: null };
+  }
+  if (invoice === undefined) {
+    throw new CommandInputError(
+      "an invoiced sale requires invoiceType, pointOfSale and invoiceNumber",
+    );
+  }
+  return { billingStatus, invoice: prepareInvoice(invoice) };
+}
+
+function prepareInvoice(invoice: InvoiceDraft): InvoiceDraft {
+  if (!(INVOICE_TYPES as readonly string[]).includes(invoice.invoiceType)) {
+    throw new CommandInputError("invoiceType must be A, B or C");
+  }
+  if (
+    !Number.isInteger(invoice.pointOfSale) ||
+    invoice.pointOfSale < 1 ||
+    invoice.pointOfSale > 99999
+  ) {
+    throw new CommandInputError("pointOfSale must be a whole number from 1 to 99999");
+  }
+  if (
+    !Number.isInteger(invoice.invoiceNumber) ||
+    invoice.invoiceNumber < 1 ||
+    invoice.invoiceNumber > 99999999
+  ) {
+    throw new CommandInputError("invoiceNumber must be a whole number from 1 to 99999999");
+  }
+  if (invoice.cae !== undefined && !/^[0-9]{14}$/.test(invoice.cae)) {
+    throw new CommandInputError("cae must have 14 digits");
+  }
+  return {
+    invoiceType: invoice.invoiceType,
+    pointOfSale: invoice.pointOfSale,
+    invoiceNumber: invoice.invoiceNumber,
+    ...(invoice.cae === undefined ? {} : { cae: invoice.cae }),
   };
 }
 

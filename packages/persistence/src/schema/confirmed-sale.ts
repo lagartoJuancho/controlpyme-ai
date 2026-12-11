@@ -21,8 +21,10 @@ import { tenantOwnedForeignKey, tenantOwnedPrimaryKey } from "./tenant-owned.js"
  * Confirmed sale and its derived receivable (EP-14-009, VS-01).
  *
  * A confirmed sale stores net, VAT and total. The receivable is the total the
- * customer owes. Invoicing stays "not_invoiced" and collection stays "pending"
- * because this slice does not issue an invoice or record a collection.
+ * customer owes. The billing axis (billing_status) is independent of the
+ * collection axis: pending_invoice, invoiced or no_invoice. A no_invoice sale
+ * carries VAT zero, so its total is its net. The invoice reference is data the
+ * accountant attaches; it never changes collection.
  * commission_rate_snapshot freezes the seller percent at confirmation. A rate
  * above zero accrues a commission on the net. The sale itself writes no cash.
  */
@@ -47,7 +49,11 @@ export const sale = salesSchema
       totalAmountMinor: amountMinorColumn("total_amount_minor"),
       salesVatRate: exactRateColumn("sales_vat_rate"),
       commissionRateSnapshot: numeric("commission_rate_snapshot", { mode: "string" }),
-      invoicingState: text("invoicing_state").notNull(),
+      billingStatus: text("billing_status").notNull().default("pending_invoice"),
+      invoiceType: text("invoice_type"),
+      invoicePointOfSale: integer("invoice_point_of_sale"),
+      invoiceNumber: integer("invoice_number"),
+      invoiceCae: text("invoice_cae"),
       collectionState: text("collection_state").notNull(),
       status: text("status").notNull().default("confirmed"),
       createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
@@ -83,7 +89,39 @@ export const sale = salesSchema
           ${table.commissionRateSnapshot} >= 0 AND ${table.commissionRateSnapshot} <= 100
         )`,
       ),
-      check("sale_not_invoiced", sql`${table.invoicingState} = 'not_invoiced'`),
+      check(
+        "sale_billing_status",
+        sql`${table.billingStatus} IN ('pending_invoice', 'invoiced', 'no_invoice')`,
+      ),
+      check(
+        "sale_no_invoice_has_no_vat",
+        sql`${table.billingStatus} <> 'no_invoice' OR ${table.vatAmountMinor} = 0`,
+      ),
+      check(
+        "sale_invoice_type",
+        sql`${table.invoiceType} IS NULL OR ${table.invoiceType} IN ('A', 'B', 'C')`,
+      ),
+      check(
+        "sale_invoice_point_of_sale",
+        sql`${table.invoicePointOfSale} IS NULL OR ${table.invoicePointOfSale} BETWEEN 1 AND 99999`,
+      ),
+      check(
+        "sale_invoice_number",
+        sql`${table.invoiceNumber} IS NULL OR ${table.invoiceNumber} BETWEEN 1 AND 99999999`,
+      ),
+      check(
+        "sale_invoice_cae",
+        sql`${table.invoiceCae} IS NULL OR ${table.invoiceCae} ~ '^[0-9]{14}$'`,
+      ),
+      check(
+        "sale_invoice_data_only_when_invoiced",
+        sql`${table.billingStatus} = 'invoiced' OR (
+          ${table.invoiceType} IS NULL
+          AND ${table.invoicePointOfSale} IS NULL
+          AND ${table.invoiceNumber} IS NULL
+          AND ${table.invoiceCae} IS NULL
+        )`,
+      ),
       check("sale_collection_pending", sql`${table.collectionState} = 'pending'`),
       check("sale_status", sql`${table.status} IN ('confirmed', 'voided')`),
       tenantWorkspacePolicy("sale_workspace"),

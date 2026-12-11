@@ -241,7 +241,7 @@ describe.runIf(runIntegration)("sale proposal (PostgreSQL 18)", () => {
       netAmountMinor: "250000",
       vatAmountMinor: "52500",
       totalAmountMinor: "302500",
-      invoicingState: "not_invoiced",
+      billingStatus: "pending_invoice",
       cashMoved: false,
       commissionRateSnapshot: "0",
       commissionGenerated: false,

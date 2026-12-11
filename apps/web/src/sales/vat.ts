@@ -10,3 +10,13 @@ export function saleBreakdown(netMinor: string): { label: string; value: string 
     { label: "= Total", value: formatArsMinor((net + vat).toString()) },
   ];
 }
+
+/** A sale without invoice carries no VAT: the total is the net. */
+export function informalSaleBreakdown(netMinor: string): { label: string; value: string }[] {
+  const net = BigInt(netMinor);
+  return [
+    { label: "Neto", value: formatArsMinor(net.toString()) },
+    { label: "+ IVA", value: formatArsMinor("0") },
+    { label: "= Total", value: formatArsMinor(net.toString()) },
+  ];
+}

@@ -4,10 +4,16 @@ import type {
   ExpenseRole,
   ExpenseRow,
   ExpenseSession,
+  MonthlyRecurring,
   PaymentInput,
+  RecurringTemplate,
+  RecurringTemplateInput,
 } from "./types.js";
 
 export type ExpenseOutcome = "ok" | "invalid" | "conflict" | "forbidden" | "error";
+
+/** A command outcome and the reason the server gives when it refuses (for example an inactive template). */
+export type ExpenseCommandResult = { outcome: ExpenseOutcome; message?: string };
 
 async function getJson<T>(path: string): Promise<LoadResult<T>> {
   try {
@@ -69,9 +75,50 @@ export async function loadExpenseSession(): Promise<ExpenseSession> {
   }
 }
 
-export function confirmExpense(csrfToken: string, input: ExpenseInput): Promise<ExpenseOutcome> {
+export function loadRecurringTemplates(): Promise<LoadResult<RecurringTemplate[]>> {
+  return getJson("/expenses/fixed-templates");
+}
+
+export function loadMonthlyRecurring(
+  year: string,
+  month: string,
+): Promise<LoadResult<MonthlyRecurring>> {
+  return getJson(
+    `/expenses/fixed-templates/monthly?${new URLSearchParams({ year, month }).toString()}`,
+  );
+}
+
+export function confirmExpense(
+  csrfToken: string,
+  input: ExpenseInput,
+): Promise<ExpenseCommandResult> {
   const { idempotencyKey, ...body } = input;
-  return postCommand("/expenses", csrfToken, idempotencyKey, body);
+  return sendCommand("/expenses", csrfToken, idempotencyKey, body, "POST");
+}
+
+/** Creates a template (POST, the client names its id) or replaces it (PATCH, the id is in the path). */
+export function saveRecurringTemplate(
+  csrfToken: string,
+  input: RecurringTemplateInput,
+  mode: "create" | "update",
+): Promise<ExpenseCommandResult> {
+  const { idempotencyKey, templateId, ...fields } = input;
+  if (mode === "create") {
+    return sendCommand(
+      "/expenses/fixed-templates",
+      csrfToken,
+      idempotencyKey,
+      { templateId, ...fields },
+      "POST",
+    );
+  }
+  return sendCommand(
+    `/expenses/fixed-templates/${templateId}`,
+    csrfToken,
+    idempotencyKey,
+    fields,
+    "PATCH",
+  );
 }
 
 export function recordPayment(csrfToken: string, input: PaymentInput): Promise<ExpenseOutcome> {
@@ -95,9 +142,19 @@ async function postCommand(
   idempotencyKey: string,
   body: unknown,
 ): Promise<ExpenseOutcome> {
+  return (await sendCommand(path, csrfToken, idempotencyKey, body, "POST")).outcome;
+}
+
+async function sendCommand(
+  path: string,
+  csrfToken: string,
+  idempotencyKey: string,
+  body: unknown,
+  method: "POST" | "PATCH",
+): Promise<ExpenseCommandResult> {
   try {
     const response = await fetch(path, {
-      method: "POST",
+      method,
       credentials: "same-origin",
       headers: {
         "content-type": "application/json",
@@ -107,19 +164,26 @@ async function postCommand(
       body: JSON.stringify(body),
     });
     if (response.status === 200) {
-      return "ok";
+      return { outcome: "ok" };
     }
     if (response.status === 400) {
-      return "invalid";
+      return { outcome: "invalid" };
     }
     if (response.status === 409) {
-      return "conflict";
+      return { outcome: "conflict" };
     }
     if (response.status === 401 || response.status === 403) {
-      return "forbidden";
+      return { outcome: "forbidden" };
     }
-    return "error";
+    if (response.status === 422) {
+      const payload = (await response.json().catch(() => null)) as { error?: unknown } | null;
+      return {
+        outcome: "error",
+        ...(typeof payload?.error === "string" ? { message: payload.error } : {}),
+      };
+    }
+    return { outcome: "error" };
   } catch {
-    return "error";
+    return { outcome: "error" };
   }
 }

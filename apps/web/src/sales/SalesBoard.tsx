@@ -3,6 +3,7 @@ import {
   ArrowLeftRight,
   Ban,
   Banknote,
+  FileText,
   HandCoins,
   Lock,
   Pencil,
@@ -28,6 +29,7 @@ import {
   FormGrid,
   FormSection,
   IconButton,
+  InfoTooltip,
   MoneyInput,
   Notice,
   PageActions,
@@ -51,7 +53,7 @@ import { argentinaToday, formatDay } from "../dashboard/range.js";
 import { formatArsMinor } from "../money/format-ars.js";
 import { parseArsToMinor } from "../money/parse-ars.js";
 import { CollectionsView } from "./CollectionsView.js";
-import { saleBreakdown } from "./vat.js";
+import { informalSaleBreakdown, saleBreakdown } from "./vat.js";
 import {
   confirmSale,
   confirmSaleProposal,
@@ -64,16 +66,22 @@ import {
   loadSaleSellers,
   loadSalesSession,
   recordCollection,
+  registerSaleInvoice,
   rejectSaleProposal,
   submitSaleProposal,
   voidSale,
+  type SalesCommandResult,
   type SalesOutcome,
   type SalesPeriod,
 } from "./load.js";
 import { ProposalPanel } from "./ProposalPanel.js";
 import type {
+  BillingStatus,
   CollectionInput,
   ConfirmedSaleRow,
+  InvoiceInput,
+  InvoiceRegistrationInput,
+  InvoiceType,
   WithholdingKind,
   ProposalCorrectionInput,
   ProposalInput,
@@ -96,6 +104,48 @@ const STATE_TONE = {
   collected: "success",
   voided: "danger",
 } as const;
+
+const BILLING_LABEL = {
+  pending_invoice: "Pendiente de factura",
+  invoiced: "Facturada",
+  no_invoice: "Sin factura",
+} as const;
+
+const BILLING_TONE = {
+  pending_invoice: "warning",
+  invoiced: "success",
+  no_invoice: "neutral",
+} as const;
+
+const BILLING_HELP =
+  "Sin factura: no se pide factura y no suma IVA estimado, así que el total es el neto. Igual entra en las ventas totales, se cobra normalmente y genera comisión sobre el neto.";
+
+const BILLING_FILTER_OPTIONS = [
+  { value: "all", label: "Toda la facturación" },
+  { value: "pending_invoice", label: BILLING_LABEL.pending_invoice },
+  { value: "invoiced", label: BILLING_LABEL.invoiced },
+  { value: "no_invoice", label: BILLING_LABEL.no_invoice },
+];
+
+const COLLECTION_FILTER_OPTIONS = [
+  { value: "all", label: "Todo el cobro" },
+  { value: "pending", label: "Pendiente" },
+  { value: "partial", label: "Parcial" },
+  { value: "collected", label: "Cobrada" },
+  { value: "voided", label: "Anulada" },
+];
+
+const BILLING_OPTIONS: { value: BillingStatus; label: string }[] = [
+  { value: "pending_invoice", label: "Pendiente" },
+  { value: "invoiced", label: "Facturada" },
+  { value: "no_invoice", label: "Sin factura" },
+];
+
+const INVOICE_TYPE_OPTIONS: { value: InvoiceType; label: string }[] = [
+  { value: "A", label: "A" },
+  { value: "B", label: "B" },
+  { value: "C", label: "C" },
+];
 
 const MEDIUM_OPTIONS = [
   { value: "transfer", label: "Transferencia", icon: ArrowLeftRight },
@@ -131,6 +181,7 @@ interface SalesBoardProps {
   correctSale?: typeof correctSale;
   voidSale?: typeof voidSale;
   recordCollection?: typeof recordCollection;
+  registerInvoice?: typeof registerSaleInvoice;
   submitProposal?: (csrfToken: string, input: ProposalInput) => Promise<SalesOutcome>;
   correctProposal?: (csrfToken: string, input: ProposalCorrectionInput) => Promise<SalesOutcome>;
   confirmProposal?: (csrfToken: string, input: ProposalResolutionInput) => Promise<SalesOutcome>;
@@ -152,6 +203,7 @@ export function SalesBoard({
   correctSale: saveCorrectionSale = correctSale,
   voidSale: saveVoid = voidSale,
   recordCollection: saveCollection = recordCollection,
+  registerInvoice: saveInvoice = registerSaleInvoice,
   submitProposal: saveProposal = submitSaleProposal,
   correctProposal: saveCorrection = correctSaleProposal,
   confirmProposal: saveConfirmation = confirmSaleProposal,
@@ -216,12 +268,15 @@ export function SalesBoard({
   const [tab, setTab] = useState(
     initialTab === "borradores" || initialTab === "cobros" ? initialTab : "confirmadas",
   );
-  const [drawer, setDrawer] = useState<"venta" | "cobro" | "editar" | "anular" | null>(
+  const [drawer, setDrawer] = useState<"venta" | "cobro" | "editar" | "anular" | "factura" | null>(
     initialDrawer === "venta" || initialDrawer === "cobro" ? initialDrawer : null,
   );
   const [collectSaleId, setCollectSaleId] = useState("");
   const [editing, setEditing] = useState<ConfirmedSaleRow | null>(null);
   const [voiding, setVoiding] = useState<ConfirmedSaleRow | null>(null);
+  const [invoicing, setInvoicing] = useState<ConfirmedSaleRow | null>(null);
+  const [billingFilter, setBillingFilter] = useState("all");
+  const [collectionFilter, setCollectionFilter] = useState("all");
 
   if (layout === "drawers") {
     const canPropose = ready?.role === "ADMIN" || ready?.role === "SELLER";
@@ -231,6 +286,18 @@ export function SalesBoard({
     const activeSellers =
       sellers?.status === "ok" ? sellers.data.filter((party) => party.status === "active") : [];
     const draftCount = proposals?.status === "ok" ? proposals.data.length : undefined;
+    const filteredSales =
+      sales?.status === "ok"
+        ? {
+            status: "ok" as const,
+            data: sales.data.filter(
+              (sale) =>
+                (billingFilter === "all" || sale.billingStatus === billingFilter) &&
+                (collectionFilter === "all" || sale.collectionState === collectionFilter),
+            ),
+          }
+        : sales;
+    const filtersActive = billingFilter !== "all" || collectionFilter !== "all";
     const savedInDrawer = (message: string) => {
       setVersion((current) => current + 1);
       setDrawer(null);
@@ -263,14 +330,36 @@ export function SalesBoard({
           {tab === "confirmadas" ? (
             <div className="grid gap-4">
               <PeriodFilter year={year} month={month} onYear={setYear} onMonth={setMonth} />
+              <FilterBar>
+                <FilterSelect
+                  label="Facturación"
+                  value={billingFilter}
+                  className="w-56"
+                  onChange={setBillingFilter}
+                  options={BILLING_FILTER_OPTIONS}
+                />
+                <FilterSelect
+                  label="Cobro"
+                  value={collectionFilter}
+                  className="w-48"
+                  onChange={setCollectionFilter}
+                  options={COLLECTION_FILTER_OPTIONS}
+                />
+              </FilterBar>
               <SaleTable
-                sales={sales}
+                sales={filteredSales}
+                filtered={filtersActive}
                 customers={customers?.status === "ok" ? customers.data : []}
                 sellers={sellers?.status === "ok" ? sellers.data : []}
                 canCollect={
                   ready?.role === "ADMIN" || ready?.role === "OPERATOR" || ready?.role === "SELLER"
                 }
                 canChange={ready?.role === "ADMIN"}
+                canInvoice={ready?.role === "ADMIN" || ready?.role === "OPERATOR"}
+                onInvoice={(sale) => {
+                  setInvoicing(sale);
+                  setDrawer("factura");
+                }}
                 onCollect={(sale) => {
                   setCollectSaleId(sale.saleId);
                   setDrawer("cobro");
@@ -401,6 +490,23 @@ export function SalesBoard({
           ) : null}
         </Drawer>
         <Drawer
+          open={drawer === "factura"}
+          title="Registrar factura"
+          description="Cargá el comprobante que emitió la contadora. No cambia el cobro ni la caja."
+          onClose={() => setDrawer(null)}
+        >
+          {(ready?.role === "ADMIN" || ready?.role === "OPERATOR") &&
+          ready !== undefined &&
+          invoicing !== null ? (
+            <InvoiceForm
+              key={invoicing.saleId}
+              sale={invoicing}
+              submit={(input) => saveInvoice(ready.csrfToken, input)}
+              onSaved={savedInDrawer}
+            />
+          ) : null}
+        </Drawer>
+        <Drawer
           open={drawer === "anular"}
           title="Anular venta"
           description={voiding === null ? undefined : voiding.description}
@@ -497,6 +603,11 @@ function ConfirmSaleForm({
   );
   const [currency, setCurrency] = useState(sale?.currency ?? "ARS");
   const [net, setNet] = useState(sale === undefined ? "" : minorField(sale.netAmountMinor));
+  const [billingStatus, setBillingStatus] = useState<BillingStatus>("pending_invoice");
+  const [invoiceType, setInvoiceType] = useState<InvoiceType>("A");
+  const [pointOfSale, setPointOfSale] = useState("");
+  const [invoiceNumber, setInvoiceNumber] = useState("");
+  const [cae, setCae] = useState("");
   const [command, setCommand] = useState(() =>
     sale === undefined ? newCommand() : { id: sale.saleId, idempotencyKey: crypto.randomUUID() },
   );
@@ -512,6 +623,11 @@ function ConfirmSaleForm({
     expectedCashDate,
     currency,
     net,
+    billingStatus,
+    invoiceType,
+    pointOfSale,
+    invoiceNumber,
+    cae,
   ].join("\n");
   if (currentSignature !== signature) {
     setSignature(currentSignature);
@@ -520,6 +636,10 @@ function ConfirmSaleForm({
     );
   }
   const netPreview = parseArsToMinor(net);
+  const invoice =
+    billingStatus === "invoiced"
+      ? invoiceFromFields(invoiceType, pointOfSale, invoiceNumber, cae)
+      : undefined;
 
   return (
     <form
@@ -532,7 +652,8 @@ function ConfirmSaleForm({
           customerPartyId === "" ||
           sellerPartyId === "" ||
           description.trim() === "" ||
-          netAmountMinor === undefined
+          netAmountMinor === undefined ||
+          (billingStatus === "invoiced" && invoice === null)
         ) {
           setMessage("Revisá los datos.");
           return;
@@ -550,6 +671,13 @@ function ConfirmSaleForm({
           expectedCashDate,
           currency: currency.trim().toUpperCase(),
           netAmountMinor,
+          // A correction keeps the billing status the sale already has, so only a new sale sends it.
+          ...(editing
+            ? {}
+            : {
+                billingStatus,
+                ...(invoice === undefined || invoice === null ? {} : { invoice }),
+              }),
         }).then((outcome) => {
           setPending(false);
           if (outcome === "ok") {
@@ -557,6 +685,9 @@ function ConfirmSaleForm({
             setSellerPartyId("");
             setDescription("");
             setNet("");
+            setPointOfSale("");
+            setInvoiceNumber("");
+            setCae("");
             setMessage(
               editing
                 ? "Venta actualizada. Si la reenviás igual, no se duplica."
@@ -610,6 +741,57 @@ function ConfirmSaleForm({
             onChange={(event) => setExpectedCashDate(event.target.value)}
           />
         </FormSection>
+        {editing ? null : (
+          <FormSection title="Facturación">
+            <SegmentedControl
+              label="Estado de factura"
+              value={billingStatus}
+              fullWidth
+              onChange={(next) => setBillingStatus(billingStatusOf(next))}
+              options={BILLING_OPTIONS}
+              hint={
+                <span className="inline-flex items-center gap-1.5">
+                  Sin factura no suma IVA estimado.
+                  <InfoTooltip text={BILLING_HELP} />
+                </span>
+              }
+            />
+            {billingStatus === "invoiced" ? (
+              <>
+                <SegmentedControl
+                  label="Tipo de comprobante"
+                  value={invoiceType}
+                  fullWidth
+                  onChange={(next) => setInvoiceType(invoiceTypeOf(next))}
+                  options={INVOICE_TYPE_OPTIONS}
+                />
+                <FormGrid>
+                  <TextInput
+                    label="Punto de venta"
+                    inputMode="numeric"
+                    value={pointOfSale}
+                    placeholder="0001"
+                    onChange={(event) => setPointOfSale(event.target.value)}
+                  />
+                  <TextInput
+                    label="Número"
+                    inputMode="numeric"
+                    value={invoiceNumber}
+                    placeholder="00001234"
+                    onChange={(event) => setInvoiceNumber(event.target.value)}
+                  />
+                </FormGrid>
+                <TextInput
+                  label="CAE"
+                  inputMode="numeric"
+                  value={cae}
+                  hint="Opcional. Son 14 números."
+                  onChange={(event) => setCae(event.target.value)}
+                />
+              </>
+            ) : null}
+          </FormSection>
+        )}
         <FormSection title="Importe">
           <CurrencyField value={currency} onChange={setCurrency} />
           <MoneyInput
@@ -620,13 +802,25 @@ function ConfirmSaleForm({
             hint={
               editing
                 ? "El IVA es 21 % y lo calcula el servidor. Solo se puede editar si todavía no tiene cobros ni cheques."
-                : "El IVA es 21 % y lo calcula el servidor. Confirmar no mueve la caja."
+                : billingStatus === "no_invoice"
+                  ? "Sin factura el IVA es 0 y el total es el neto. Confirmar no mueve la caja."
+                  : "El IVA es 21 % y lo calcula el servidor. Confirmar no mueve la caja."
             }
             onChange={(event) => setNet(event.target.value)}
           />
         </FormSection>
         <FormFooter
-          summary={netPreview === undefined ? null : <Breakdown rows={saleBreakdown(netPreview)} />}
+          summary={
+            netPreview === undefined ? null : (
+              <Breakdown
+                rows={
+                  !editing && billingStatus === "no_invoice"
+                    ? informalSaleBreakdown(netPreview)
+                    : saleBreakdown(netPreview)
+                }
+              />
+            )
+          }
           message={message}
         >
           <Button type="submit" pending={pending}>
@@ -989,20 +1183,26 @@ function SaleTable({
   sales,
   customers,
   sellers,
+  filtered = false,
   canCollect = false,
   canChange = false,
+  canInvoice = false,
   onCollect,
   onEdit,
   onVoid,
+  onInvoice,
 }: {
   sales: LoadResult<ConfirmedSaleRow[]> | undefined;
   customers: CatalogParty[];
   sellers: CatalogSeller[];
+  filtered?: boolean;
   canCollect?: boolean;
   canChange?: boolean;
+  canInvoice?: boolean;
   onCollect?: (sale: ConfirmedSaleRow) => void;
   onEdit?: (sale: ConfirmedSaleRow) => void;
   onVoid?: (sale: ConfirmedSaleRow) => void;
+  onInvoice?: (sale: ConfirmedSaleRow) => void;
 }) {
   const customerName = new Map(customers.map((party) => [party.partyId, party.displayName]));
   const sellerName = new Map(sellers.map((party) => [party.partyId, party.displayName]));
@@ -1013,7 +1213,9 @@ function SaleTable({
     return <Notice>{loadMessage(sales)}</Notice>;
   }
   if (sales.data.length === 0) {
-    return (
+    return filtered ? (
+      <Notice>No hay ventas con esos filtros.</Notice>
+    ) : (
       <EmptyState
         icon={ShoppingBag}
         title="Todavía no hay ventas confirmadas."
@@ -1021,6 +1223,7 @@ function SaleTable({
       />
     );
   }
+  const withActions = canCollect || canChange || canInvoice;
   return (
     <Table label="Ventas confirmadas" compact>
       <thead>
@@ -1033,8 +1236,14 @@ function SaleTable({
           <Th numeric>IVA</Th>
           <Th numeric>Total</Th>
           <Th numeric>Pendiente</Th>
-          <Th>Estado</Th>
-          {canCollect || canChange ? <Th className="w-28 min-w-28 !text-right">Acciones</Th> : null}
+          <Th>
+            <span className="inline-flex items-center gap-1.5">
+              Facturación
+              <InfoTooltip text={BILLING_HELP} />
+            </span>
+          </Th>
+          <Th>Cobro</Th>
+          {withActions ? <Th className="w-28 min-w-28 !text-right">Acciones</Th> : null}
         </tr>
       </thead>
       <tbody>
@@ -1075,19 +1284,31 @@ function SaleTable({
               {formatArsMinor(sale.receivableOpenAmountMinor)}
             </Td>
             <Td>
+              <Badge tone={BILLING_TONE[sale.billingStatus]}>
+                {BILLING_LABEL[sale.billingStatus]}
+              </Badge>
+              {sale.invoiceType === null || sale.invoiceNumber === null ? null : (
+                <span className="block text-caption text-ink-3 whitespace-nowrap">
+                  {invoiceReference(sale)}
+                </span>
+              )}
+            </Td>
+            <Td>
               <Badge tone={STATE_TONE[sale.collectionState]}>
                 {STATE_LABEL[sale.collectionState]}
               </Badge>
             </Td>
-            {canCollect || canChange ? (
+            {withActions ? (
               <Td>
                 <SaleActions
                   sale={sale}
                   canCollect={canCollect}
                   canChange={canChange}
+                  canInvoice={canInvoice}
                   {...(onCollect === undefined ? {} : { onCollect })}
                   {...(onEdit === undefined ? {} : { onEdit })}
                   {...(onVoid === undefined ? {} : { onVoid })}
+                  {...(onInvoice === undefined ? {} : { onInvoice })}
                 />
               </Td>
             ) : null}
@@ -1147,22 +1368,32 @@ function SaleActions({
   sale,
   canCollect,
   canChange,
+  canInvoice,
   onCollect,
   onEdit,
   onVoid,
+  onInvoice,
 }: {
   sale: ConfirmedSaleRow;
   canCollect: boolean;
   canChange: boolean;
+  canInvoice: boolean;
   onCollect?: (sale: ConfirmedSaleRow) => void;
   onEdit?: (sale: ConfirmedSaleRow) => void;
   onVoid?: (sale: ConfirmedSaleRow) => void;
+  onInvoice?: (sale: ConfirmedSaleRow) => void;
 }) {
   const open = openMinor(sale.receivableOpenAmountMinor);
   const clean =
     sale.collectionState === "pending" && sale.receivableOpenAmountMinor === sale.totalAmountMinor;
   return (
     <RowActions>
+      {canInvoice &&
+      sale.billingStatus === "pending_invoice" &&
+      sale.collectionState !== "voided" &&
+      onInvoice !== undefined ? (
+        <IconButton label="Registrar factura" icon={FileText} onClick={() => onInvoice(sale)} />
+      ) : null}
       {canCollect && open && sale.collectionState !== "voided" && onCollect !== undefined ? (
         <IconButton
           label="Cobrar"
@@ -1259,6 +1490,144 @@ function VoidSaleForm({
       </fieldset>
     </form>
   );
+}
+
+function InvoiceForm({
+  sale,
+  submit,
+  onSaved,
+}: {
+  sale: ConfirmedSaleRow;
+  submit: (input: InvoiceRegistrationInput) => Promise<SalesCommandResult>;
+  onSaved: (message: string) => void;
+}) {
+  const [invoiceType, setInvoiceType] = useState<InvoiceType>("A");
+  const [pointOfSale, setPointOfSale] = useState("");
+  const [invoiceNumber, setInvoiceNumber] = useState("");
+  const [cae, setCae] = useState("");
+  const [command, setCommand] = useState(newCommand);
+  const [signature, setSignature] = useState("");
+  const [message, setMessage] = useState<string | undefined>();
+  const [pending, setPending] = useState(false);
+  const currentSignature = [invoiceType, pointOfSale, invoiceNumber, cae].join("\n");
+  if (currentSignature !== signature) {
+    setSignature(currentSignature);
+    setCommand(newCommand());
+  }
+  return (
+    <form
+      className="form"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const invoice = invoiceFromFields(invoiceType, pointOfSale, invoiceNumber, cae);
+        if (pending || invoice === null) {
+          setMessage("Revisá los datos.");
+          return;
+        }
+        setPending(true);
+        setMessage(undefined);
+        void submit({
+          saleId: sale.saleId,
+          idempotencyKey: command.idempotencyKey,
+          invoice,
+        }).then((result) => {
+          setPending(false);
+          if (result.outcome === "ok") {
+            onSaved("Factura registrada.");
+            return;
+          }
+          setMessage(result.message ?? outcomeMessage(result.outcome));
+        });
+      }}
+    >
+      <fieldset>
+        <legend>Registrar factura</legend>
+        <FormSection title="Comprobante">
+          <SegmentedControl
+            label="Tipo de comprobante"
+            value={invoiceType}
+            fullWidth
+            onChange={(next) => setInvoiceType(invoiceTypeOf(next))}
+            options={INVOICE_TYPE_OPTIONS}
+          />
+          <FormGrid>
+            <TextInput
+              label="Punto de venta"
+              inputMode="numeric"
+              value={pointOfSale}
+              placeholder="0001"
+              onChange={(event) => setPointOfSale(event.target.value)}
+            />
+            <TextInput
+              label="Número"
+              inputMode="numeric"
+              value={invoiceNumber}
+              placeholder="00001234"
+              onChange={(event) => setInvoiceNumber(event.target.value)}
+            />
+          </FormGrid>
+          <TextInput
+            label="CAE"
+            inputMode="numeric"
+            value={cae}
+            hint="Opcional. Son 14 números."
+            onChange={(event) => setCae(event.target.value)}
+          />
+        </FormSection>
+        <FormFooter message={message}>
+          <Button type="submit" pending={pending}>
+            Registrar factura
+          </Button>
+        </FormFooter>
+      </fieldset>
+    </form>
+  );
+}
+
+/** Builds the invoice reference from the form fields, or null when one of them is not valid. */
+function invoiceFromFields(
+  invoiceType: InvoiceType,
+  pointOfSale: string,
+  invoiceNumber: string,
+  cae: string,
+): InvoiceInput | null {
+  const point = wholeNumber(pointOfSale, 99999);
+  const number = wholeNumber(invoiceNumber, 99999999);
+  const caeValue = cae.trim();
+  if (point === null || number === null || (caeValue !== "" && !/^\d{14}$/.test(caeValue))) {
+    return null;
+  }
+  return {
+    invoiceType,
+    pointOfSale: point,
+    invoiceNumber: number,
+    ...(caeValue === "" ? {} : { cae: caeValue }),
+  };
+}
+
+function wholeNumber(value: string, max: number): number | null {
+  const trimmed = value.trim();
+  if (!/^\d{1,8}$/.test(trimmed)) {
+    return null;
+  }
+  const parsed = Number(trimmed);
+  return parsed >= 1 && parsed <= max ? parsed : null;
+}
+
+function billingStatusOf(value: string): BillingStatus {
+  return value === "invoiced" || value === "no_invoice" ? value : "pending_invoice";
+}
+
+function invoiceTypeOf(value: string): InvoiceType {
+  return value === "B" || value === "C" ? value : "A";
+}
+
+/** The number as the accountant prints it: point of sale 0001, number 00001234. */
+function invoiceReference(sale: ConfirmedSaleRow): string {
+  const type = sale.invoiceType ?? "";
+  const point = String(sale.invoicePointOfSale ?? 0).padStart(4, "0");
+  const number = String(sale.invoiceNumber ?? 0).padStart(8, "0");
+  return `Factura ${type} ${point}-${number}`;
 }
 
 function PeriodFilter({

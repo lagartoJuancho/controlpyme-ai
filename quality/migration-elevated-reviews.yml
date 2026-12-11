@@ -15,6 +15,18 @@
 #   justification: Legacy table removed after data migration to new schema
 #   approved_at: 2026-09-14
 
+- migration: 0026_billing_axis_fixed_expenses
+  operation: DROP CONSTRAINT
+  reviewer: implementation
+  justification: Drops sale_not_invoiced in the same migration because billing_status replaces invoicing_state and accepts pending_invoice, invoiced and no_invoice. Every existing sale stays invoiced through the column default, which the constraint never allowed to be anything else.
+  approved_at: 2026-12-11
+
+- migration: 0026_billing_axis_fixed_expenses
+  operation: DROP COLUMN
+  reviewer: implementation
+  justification: Drops invoicing_state after billing_status is added with DEFAULT 'invoiced'. The column only ever held the constant not_invoiced, so no information is lost and the billing axis is the single source of invoice status.
+  approved_at: 2026-12-11
+
 - migration: 0024_messaging_telegram
   operation: DROP CONSTRAINT
   reviewer: implementation

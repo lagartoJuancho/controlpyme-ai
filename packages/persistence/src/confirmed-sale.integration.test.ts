@@ -176,7 +176,7 @@ describe.runIf(runIntegration)("confirmed sale (PostgreSQL 18)", () => {
       commissionRateSnapshot: "0",
       commissionGenerated: false,
       commissionAmountMinor: "0",
-      invoicingState: "not_invoiced",
+      billingStatus: "pending_invoice",
       collectionState: "pending",
       receivableOpenAmountMinor: "399300",
       cashMoved: false,
@@ -303,12 +303,12 @@ describe.runIf(runIntegration)("confirmed sale (PostgreSQL 18)", () => {
                workspace_id, id, customer_party_id, seller_party_id, description,
                sale_date, due_date, expected_cash_date, currency,
                net_amount_minor, vat_amount_minor, total_amount_minor, sales_vat_rate,
-               invoicing_state, collection_state
+               billing_status, collection_state
              ) VALUES (
                $1, $2, $3, $4, 'ajena',
                '2026-12-01', '2026-12-31', '2026-12-20', 'ARS',
                100, 21, 121, 0.21,
-               'not_invoiced', 'pending'
+               'pending_invoice', 'pending'
              )`,
             [workspaceB, randomUUID(), customerB, sellerB],
           ),

@@ -33,7 +33,7 @@ export {
   saleProposalVersion,
   salesSchema,
 } from "./confirmed-sale.js";
-export { expense, expensesSchema, payable } from "./expense.js";
+export { expense, expensesSchema, payable, recurringExpenseTemplate } from "./expense.js";
 export {
   document,
   documentCollectionLink,

@@ -25,6 +25,17 @@ export class ExpenseError extends Error {
   }
 }
 
+/** A domain rule about fixed costs or templates. The message is shown to the user, in Spanish. */
+export class ExpenseRuleError extends ExpenseError {
+  constructor(message: string) {
+    super(message);
+    this.name = "ExpenseRuleError";
+  }
+}
+
+export const COST_TYPES = ["fixed", "variable"] as const;
+export type CostType = (typeof COST_TYPES)[number];
+
 type CommandIdentity = {
   readonly workspaceId: string;
   readonly actorId?: string;
@@ -47,6 +58,9 @@ export type ExpenseConfirmation = CommandIdentity & {
   readonly netAmountMinor?: string;
   readonly vatAmountMinor?: string;
   readonly totalAmountMinor?: string;
+  /** Defaults to variable. A recurring template requires fixed. */
+  readonly costType?: CostType;
+  readonly recurringTemplateId?: string;
 };
 
 export type ConfirmedExpense = {
@@ -68,6 +82,8 @@ export type ConfirmedExpense = {
   readonly payableId: string;
   readonly payableOpenAmountMinor: string;
   readonly cashMoved: false;
+  readonly costType: CostType;
+  readonly recurringTemplateId: string | null;
 };
 
 type ExpenseRow = {
@@ -85,6 +101,8 @@ type ExpenseRow = {
   vat_amount_minor: string;
   total_amount_minor: string;
   payment_state: string;
+  cost_type: string;
+  recurring_template_id: string | null;
   payable_id: string;
   open_amount_minor: string;
   allocated_amount_minor: string;
@@ -112,6 +130,17 @@ export async function confirmExpense(
     throw new CommandInputError(error instanceof Error ? error.message : "invalid currency");
   }
   const amounts = amountsFor(input);
+  const costType = input.costType ?? "variable";
+  if (!(COST_TYPES as readonly string[]).includes(costType)) {
+    throw new CommandInputError("costType must be fixed or variable");
+  }
+  if (input.recurringTemplateId !== undefined && costType !== "fixed") {
+    throw new CommandInputError("a recurring template requires a fixed cost");
+  }
+  const recurringTemplateId =
+    input.recurringTemplateId === undefined
+      ? null
+      : requireToken(input.recurringTemplateId, "recurringTemplateId");
   const payload = {
     expenseId,
     supplierPartyId,
@@ -126,6 +155,8 @@ export async function confirmExpense(
     netAmountMinor: amounts.net.toString(),
     vatAmountMinor: amounts.vat.toString(),
     totalAmountMinor: amounts.total.toString(),
+    costType,
+    recurringTemplateId,
   };
 
   return executeCommand(
@@ -165,13 +196,24 @@ export async function confirmExpense(
       if ((supplier.rowCount ?? 0) !== 1) {
         throw new ExpenseError("supplier must be an active supplier in this workspace");
       }
+      if (recurringTemplateId !== null) {
+        const template = await client.query(
+          `SELECT 1 FROM expenses.recurring_expense_template
+           WHERE workspace_id = $1 AND id = $2 AND active`,
+          [input.workspaceId, recurringTemplateId],
+        );
+        if ((template.rowCount ?? 0) !== 1) {
+          throw new ExpenseRuleError("La plantilla de gasto fijo no existe o está inactiva.");
+        }
+      }
       const payableId = randomUUID();
       await client.query(
         `INSERT INTO expenses.expense (
            workspace_id, id, supplier_party_id, description, category, expense_date,
            due_date, expected_payment_date, currency, invoice_kind, vat_computable,
-           net_amount_minor, vat_amount_minor, total_amount_minor, payment_state
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'pending')`,
+           net_amount_minor, vat_amount_minor, total_amount_minor, payment_state,
+           cost_type, recurring_template_id
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'pending', $15, $16)`,
         [
           input.workspaceId,
           expenseId,
@@ -187,6 +229,8 @@ export async function confirmExpense(
           amounts.net.toString(),
           amounts.vat.toString(),
           amounts.total.toString(),
+          costType,
+          recurringTemplateId,
         ],
       );
       await client.query(
@@ -203,6 +247,8 @@ export async function confirmExpense(
         payableId,
         payableOpenAmountMinor: amounts.total.toString(),
         cashMoved: false,
+        costType,
+        recurringTemplateId,
       });
     },
   );
@@ -279,6 +325,8 @@ const EXPENSE_SELECT = `SELECT
          expense.vat_amount_minor::text AS vat_amount_minor,
          expense.total_amount_minor::text AS total_amount_minor,
          expense.payment_state,
+         expense.cost_type,
+         expense.recurring_template_id::text AS recurring_template_id,
          payable.id::text AS payable_id,
          payable.open_amount_minor::text AS open_amount_minor,
          COALESCE((
@@ -324,6 +372,8 @@ function toConfirmedExpense(row: ExpenseRow): ConfirmedExpense {
     payableId: row.payable_id,
     payableOpenAmountMinor: open.toString(),
     cashMoved: false,
+    costType: row.cost_type === "fixed" ? "fixed" : "variable",
+    recurringTemplateId: row.recurring_template_id,
   });
 }
 

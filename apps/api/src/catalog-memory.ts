@@ -28,6 +28,21 @@ export function createEmptyCatalog(): CatalogRead {
     correctConfirmedSale: async () => {
       throw new Error("catalog writes are unavailable");
     },
+    invoiceConfirmedSale: async () => {
+      throw new Error("catalog writes are unavailable");
+    },
+    listRecurringExpenseTemplates: async () => [],
+    createRecurringExpenseTemplate: async () => {
+      throw new Error("catalog writes are unavailable");
+    },
+    updateRecurringExpenseTemplate: async () => {
+      throw new Error("catalog writes are unavailable");
+    },
+    readMonthlyRecurringExpenses: async (_workspaceId, range) => ({
+      year: range.year,
+      month: range.month,
+      rows: [],
+    }),
     voidConfirmedSale: async () => {
       throw new Error("catalog writes are unavailable");
     },

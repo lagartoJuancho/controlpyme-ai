@@ -10,8 +10,9 @@
  * sums only accounts marked included_in_cash. Withdrawal USD sums the stored
  * snapshots and counts withdrawals that have no quote.
  *
- * Sales are confirmed and still uninvoiced. Their VAT is the estimated debit
- * because no issued invoice exists (D-FIN-005). The credit is the VAT of
+ * Sales are confirmed. Their VAT is the estimated debit (D-FIN-005). A sale
+ * without invoice (billing_status no_invoice) carries no VAT, so it never adds to
+ * the estimate, but it stays in the sales totals. The credit is the VAT of
  * received invoice A expenses. A seller read keeps that seller's sales,
  * the collections allocated to those sales, and the open receivables of those
  * sales. Workspace cash, expenses, payables, VAT, withdrawals and queue counts
@@ -132,6 +133,7 @@ const SCALAR_SQL = `SELECT
     FROM sales.sale
     WHERE workspace_id = $1 AND currency = 'ARS'
       AND status = 'confirmed'
+      AND billing_status <> 'no_invoice'
       AND sale_date >= $2::date AND sale_date <= $3::date
       AND ($4::uuid IS NULL OR seller_party_id = $4::uuid)
   ) AS sales_vat,

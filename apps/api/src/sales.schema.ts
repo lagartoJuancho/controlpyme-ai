@@ -7,19 +7,48 @@ const currency = z
   .trim()
   .regex(/^[A-Z]{3}$/);
 
-export const confirmSaleBodySchema = z
+export const BILLING_STATUS_VALUES = ["pending_invoice", "invoiced", "no_invoice"] as const;
+export const COLLECTION_STATUS_VALUES = ["pending", "partial", "collected", "voided"] as const;
+const billingStatus = z.enum(BILLING_STATUS_VALUES);
+const invoiceType = z.enum(["A", "B", "C"]);
+
+/** Fiscal reference of the invoice that documents a sale. The CAE is optional. */
+export const invoiceReferenceSchema = z
   .object({
-    saleId: z.uuid(),
-    customerPartyId: z.uuid(),
-    sellerPartyId: z.uuid(),
-    description: z.string().trim().min(1).max(500),
-    saleDate: day,
-    dueDate: day,
-    expectedCashDate: day,
-    currency,
-    netAmountMinor: minor,
+    invoiceType,
+    pointOfSale: z.number().int().min(1).max(99999),
+    invoiceNumber: z.number().int().min(1).max(99999999),
+    cae: z
+      .string()
+      .regex(/^\d{14}$/)
+      .optional(),
   })
   .strict();
+
+const saleDraftSchema = z.object({
+  customerPartyId: z.uuid(),
+  sellerPartyId: z.uuid(),
+  description: z.string().trim().min(1).max(500),
+  saleDate: day,
+  dueDate: day,
+  expectedCashDate: day,
+  currency,
+  netAmountMinor: minor,
+});
+
+/** A new sale names its billing status. Without it the sale waits for its invoice. */
+export const confirmSaleBodySchema = saleDraftSchema
+  .extend({
+    saleId: z.uuid(),
+    billingStatus: billingStatus.optional(),
+    invoice: invoiceReferenceSchema.optional(),
+  })
+  .strict();
+
+/** A correction keeps the billing status and invoice the sale already has. */
+export const correctSaleBodySchema = saleDraftSchema.strict();
+
+export const registerInvoiceBodySchema = invoiceReferenceSchema;
 
 const withholdingKind = z.enum(["iibb", "ganancias", "suss", "iva", "otra"]);
 const nonNegativeMinor = z.string().regex(/^(?:0|[1-9]\d{0,18})$/);
@@ -87,8 +116,12 @@ const confirmedSaleSchema = z.object({
   salesVatRate: z.literal("0.21"),
   commissionRateSnapshot: z.string().nullable(),
   commissionAmountMinor: z.string().regex(/^\d+$/),
-  invoicingState: z.literal("not_invoiced"),
-  collectionState: z.enum(["pending", "partial", "collected", "voided"]),
+  billingStatus: billingStatus,
+  invoiceType: invoiceType.nullable(),
+  invoicePointOfSale: z.number().int().nullable(),
+  invoiceNumber: z.number().int().nullable(),
+  invoiceCae: z.string().nullable(),
+  collectionState: z.enum(COLLECTION_STATUS_VALUES),
   receivableId: z.uuid(),
   receivableOpenAmountMinor: z.string(),
   cashMoved: z.literal(false),
@@ -126,8 +159,6 @@ export const saleChangeResponseSchema = z.object({
   after: saleSnapshotSchema,
 });
 
-export const correctSaleBodySchema = confirmSaleBodySchema.omit({ saleId: true });
-
 export const voidSaleBodySchema = z
   .object({
     reason: z.string().trim().max(500).optional(),
@@ -147,6 +178,29 @@ export const salesPeriodQuerySchema = z
   })
   .strict()
   .refine((value) => value.month === undefined || value.year !== undefined);
+
+/** The sales list filters by period and by the two independent axes. */
+export const salesListQuerySchema = z
+  .object({
+    year: z
+      .string()
+      .regex(/^\d{4}$/)
+      .optional(),
+    month: z
+      .string()
+      .regex(/^(?:[1-9]|1[0-2])$/)
+      .optional(),
+    billingStatus: billingStatus.optional(),
+    collectionStatus: z.enum(COLLECTION_STATUS_VALUES).optional(),
+  })
+  .strict()
+  .refine((value) => value.month === undefined || value.year !== undefined);
+
+export const saleInvoiceResponseSchema = z.object({
+  replayed: z.boolean(),
+  commandId: z.uuid(),
+  sale: confirmedSaleSchema,
+});
 
 const recordedCollectionSchema = z.object({
   collectionId: z.uuid(),
