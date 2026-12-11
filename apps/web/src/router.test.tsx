@@ -18,8 +18,8 @@ describe("Router", () => {
 
     await waitFor(() => {
       expect(screen.getByRole("heading", { name: /^Inicio$/i })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /Situación de la empresa/i })).toBeInTheDocument();
     });
-    expect(screen.getByRole("button", { name: /Situación de la empresa/i })).toBeInTheDocument();
   });
 
   it("renders the Revisión page", async () => {
@@ -30,11 +30,11 @@ describe("Router", () => {
 
     await waitFor(() => {
       expect(screen.getByRole("heading", { name: /^Comprobantes$/i })).toBeInTheDocument();
+      expect(screen.getByRole("tab", { name: /Por revisar/i })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
     });
-    expect(screen.getByRole("tab", { name: /Por revisar/i })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
   });
 
   it("renders the Ventas page", async () => {
@@ -45,10 +45,10 @@ describe("Router", () => {
 
     await waitFor(() => {
       expect(screen.getByRole("heading", { name: /^Ventas$/i })).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: /Ventas confirmadas y lo que todavía falta cobrar/i }),
+      ).toBeInTheDocument();
     });
-    expect(
-      screen.getByRole("button", { name: /Ventas confirmadas y lo que todavía falta cobrar/i }),
-    ).toBeInTheDocument();
   });
 
   it("renders the Gastos page", async () => {
@@ -59,10 +59,10 @@ describe("Router", () => {
 
     await waitFor(() => {
       expect(screen.getByRole("heading", { name: /^Gastos$/i })).toBeInTheDocument();
+      expect(
+        screen.getByRole("button", { name: /Gastos confirmados y lo que todavía falta pagar/i }),
+      ).toBeInTheDocument();
     });
-    expect(
-      screen.getByRole("button", { name: /Gastos confirmados y lo que todavía falta pagar/i }),
-    ).toBeInTheDocument();
   });
 
   it("renders the Caja page", async () => {
@@ -208,7 +208,7 @@ describe("Router", () => {
 
     await waitFor(() => {
       expect(screen.getByText(/Módulo en construcción/i)).toBeInTheDocument();
+      expect(screen.getByText(/La navegación y el shell están operativos/i)).toBeInTheDocument();
     });
-    expect(screen.getByText(/La navegación y el shell están operativos/i)).toBeInTheDocument();
   });
 });
