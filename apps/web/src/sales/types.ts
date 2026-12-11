@@ -1,4 +1,4 @@
-export type CollectionState = "pending" | "partial" | "collected";
+export type CollectionState = "pending" | "partial" | "collected" | "voided";
 
 export type ConfirmedSaleRow = {
   saleId: string;
@@ -7,6 +7,7 @@ export type ConfirmedSaleRow = {
   description: string;
   saleDate: string;
   dueDate: string;
+  expectedCashDate?: string;
   currency: string;
   netAmountMinor: string;
   vatAmountMinor: string;

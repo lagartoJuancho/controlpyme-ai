@@ -278,13 +278,13 @@ describe("sales board", () => {
       await screen.findByRole("heading", { name: "Borradores pendientes" }),
     ).toBeInTheDocument();
     expect(screen.getByText(/Portón/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Confirmar borrador" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar" }));
     await waitFor(() => expect(confirmed).toHaveLength(1));
-    fireEvent.click(screen.getByRole("button", { name: "Confirmar borrador" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirmar" }));
     await waitFor(() => expect(confirmed).toHaveLength(2));
     expect(confirmed[0]).toEqual({ proposalId: PROPOSAL, expectedVersion: 2 });
     expect(confirmed[1]).toEqual(confirmed[0]);
-    fireEvent.click(screen.getByRole("button", { name: "Rechazar borrador" }));
+    fireEvent.click(screen.getByRole("button", { name: "Eliminar" }));
     await waitFor(() => expect(rejected).toHaveLength(1));
   });
 
@@ -368,7 +368,8 @@ describe("sales board", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cerrar" }));
     fireEvent.click(screen.getByRole("tab", { name: /Borradores/ }));
     expect(await screen.findByText(/Portón/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Registrar cobro" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Confirmadas" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cobrar" }));
     const collection = await screen.findByRole("group", { name: "Cobrar" });
     expect(within(collection).getByRole("group", { name: "Retenciones" })).toBeInTheDocument();
     fireEvent.change(within(collection).getByRole("combobox", { name: "Medio" }), {

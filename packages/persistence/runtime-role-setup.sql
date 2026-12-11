@@ -148,6 +148,13 @@ $$;
 -- The definer role is NOLOGIN and is not granted to this runtime role.
 -- ============================================================================
 
+GRANT USAGE ON SCHEMA parties TO controlpyme_auth_definer;
+GRANT SELECT, INSERT, UPDATE ON TABLE access.workspace_invitation TO controlpyme_auth_definer;
+GRANT SELECT, INSERT, UPDATE ON TABLE access.membership TO controlpyme_auth_definer;
+GRANT SELECT, INSERT ON TABLE access."user" TO controlpyme_auth_definer;
+GRANT SELECT, INSERT, UPDATE ON TABLE parties.seller TO controlpyme_auth_definer;
+GRANT SELECT, INSERT ON TABLE parties.party TO controlpyme_auth_definer;
+
 GRANT EXECUTE ON FUNCTION
   access.accept_workspace_invitation(uuid, text, text, text, text),
   access.create_workspace_invitation(uuid, uuid, text, text, text, text, uuid, uuid),

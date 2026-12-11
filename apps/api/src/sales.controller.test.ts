@@ -6,6 +6,7 @@ import {
   CollectionError,
   IdempotencyConflictError,
   SaleError,
+  SaleLockedError,
   SaleProposalError,
   createInMemoryPreTenantAccess,
   type CatalogRead,
@@ -95,6 +96,150 @@ describe("sales HTTP", () => {
     });
     expect(own.statusCode).toBe(200);
     expect(seen).toEqual([null, SELLER]);
+  });
+
+  it("filters sales and collections by year and month", async () => {
+    const salesRanges: Array<{ year: number | null; month: number | null } | undefined> = [];
+    const collectionRanges: Array<{ year: number | null; month: number | null } | undefined> = [];
+    const admin = await boot(
+      "ADMIN",
+      catalog({
+        listConfirmedSales: async (_workspace, _actor, range) => {
+          salesRanges.push(range);
+          return [];
+        },
+        listCollections: async (_workspace, _seller, range) => {
+          collectionRanges.push(range);
+          return [];
+        },
+      }),
+    );
+    const headers = { cookie: `${SESSION_COOKIE_NAME}=${admin.session}` };
+    const year = await admin.http.inject({ method: "GET", url: "/sales?year=2026", headers });
+    const month = await admin.http.inject({
+      method: "GET",
+      url: "/sales/collections?year=2026&month=12",
+      headers,
+    });
+    const missingYear = await admin.http.inject({
+      method: "GET",
+      url: "/sales?month=3",
+      headers,
+    });
+    expect(year.statusCode).toBe(200);
+    expect(month.statusCode).toBe(200);
+    expect(missingYear.statusCode).toBe(400);
+    expect(salesRanges).toEqual([{ year: 2026, month: null }]);
+    expect(collectionRanges).toEqual([{ year: 2026, month: 12 }]);
+  });
+
+  it("lets an admin edit or void a clean sale and rejects a locked one", async () => {
+    const edited: string[] = [];
+    const voided: string[] = [];
+    const change = {
+      sale: confirmedSale({ saleId: SALE }),
+      before: snapshot("330000"),
+      after: snapshot("100000"),
+    };
+    const admin = await boot(
+      "ADMIN",
+      catalog({
+        correctConfirmedSale: async (input) => {
+          edited.push(input.saleId);
+          if (input.netAmountMinor === "1") {
+            throw new SaleLockedError();
+          }
+          return { replayed: false, commandId: COMMAND, result: change };
+        },
+        voidConfirmedSale: async (input) => {
+          voided.push(input.saleId);
+          if (input.reason === "bloqueada") {
+            throw new SaleLockedError();
+          }
+          return {
+            replayed: false,
+            commandId: COMMAND,
+            result: {
+              ...change,
+              sale: {
+                ...change.sale,
+                collectionState: "voided" as const,
+                receivableOpenAmountMinor: "0",
+              },
+              after: { ...change.after, status: "voided" as const, receivableOpenAmountMinor: "0" },
+            },
+          };
+        },
+      }),
+    );
+    const headers = writeHeaders(admin);
+    const { saleId: _saleId, ...correction } = saleBody();
+    const saved = await admin.http.inject({
+      method: "PATCH",
+      url: `/sales/${SALE}`,
+      headers: { ...headers, "idempotency-key": "edit-1" },
+      payload: correction,
+    });
+    expect(saved.statusCode).toBe(200);
+    expect(saved.json()).toMatchObject({
+      sale: { saleId: SALE },
+      before: { netAmountMinor: "330000" },
+    });
+    expect(edited).toEqual([SALE]);
+
+    const locked = await admin.http.inject({
+      method: "PATCH",
+      url: `/sales/${SALE}`,
+      headers: { ...headers, "idempotency-key": "edit-2" },
+      payload: { ...correction, netAmountMinor: "1" },
+    });
+    expect(locked.statusCode).toBe(409);
+    expect(locked.json()).toEqual({
+      error: "La venta ya tiene cobros o cheques y no se puede modificar.",
+    });
+
+    const removed = await admin.http.inject({
+      method: "POST",
+      url: `/sales/${SALE}/void`,
+      headers: { ...headers, "idempotency-key": "void-1" },
+      payload: {},
+    });
+    expect(removed.statusCode).toBe(200);
+    expect(removed.json()).toMatchObject({
+      sale: { collectionState: "voided", receivableOpenAmountMinor: "0" },
+    });
+    expect(voided).toEqual([SALE]);
+
+    const blocked = await admin.http.inject({
+      method: "POST",
+      url: `/sales/${SALE}/void`,
+      headers: { ...headers, "idempotency-key": "void-2" },
+      payload: { reason: "bloqueada" },
+    });
+    expect(blocked.statusCode).toBe(409);
+  });
+
+  it("refuses confirmed-sale edits and voids from an accountant or a seller", async () => {
+    for (const role of ["ACCOUNTANT", "SELLER"] as const) {
+      const session = await boot(role, catalog());
+      const headers = writeHeaders(session);
+      const { saleId: _saleId, ...correction } = saleBody();
+      const edited = await session.http.inject({
+        method: "PATCH",
+        url: `/sales/${SALE}`,
+        headers: { ...headers, "idempotency-key": "edit-denied" },
+        payload: correction,
+      });
+      const voided = await session.http.inject({
+        method: "POST",
+        url: `/sales/${SALE}/void`,
+        headers: { ...headers, "idempotency-key": "void-denied" },
+        payload: {},
+      });
+      expect(edited.statusCode).toBe(403);
+      expect(voided.statusCode).toBe(403);
+      expect(edited.json()).toEqual(CATALOG_FORBIDDEN);
+    }
   });
 
   afterEach(async () => {
@@ -477,6 +622,25 @@ function recordPayment(seen: CollectionRecording[]): CatalogRead["recordCollecti
   };
 }
 
+function snapshot(netAmountMinor: string) {
+  const net = BigInt(netAmountMinor);
+  const vat = (net * 21n + 50n) / 100n;
+  return {
+    customerPartyId: CUSTOMER,
+    sellerPartyId: SELLER,
+    description: "Mesada",
+    saleDate: "2026-12-09",
+    dueDate: "2026-12-20",
+    expectedCashDate: "2026-12-20",
+    netAmountMinor,
+    vatAmountMinor: vat.toString(),
+    totalAmountMinor: (net + vat).toString(),
+    receivableOpenAmountMinor: (net + vat).toString(),
+    commissionAmountMinor: "0",
+    status: "confirmed" as const,
+  };
+}
+
 function confirmedSale(overrides: Partial<ConfirmedSale> & { saleId: string }): ConfirmedSale {
   const net = BigInt(overrides.netAmountMinor ?? "100000");
   const vat = (net * 21n + 50n) / 100n;
@@ -619,6 +783,12 @@ function catalog(overrides: Partial<CatalogRead> = {}): CatalogRead {
     confirmSale: async () => {
       throw new Error("not used");
     },
+    correctConfirmedSale: async () => {
+      throw new Error("not used");
+    },
+    voidConfirmedSale: async () => {
+      throw new Error("not used");
+    },
     recordCollection: async () => {
       throw new Error("not used");
     },
@@ -705,7 +875,10 @@ function writeHeaders(session: { session: string; csrf: string }) {
   };
 }
 
-async function boot(role: "ADMIN" | "OPERATOR" | "OWNER" | "SELLER", catalogRead: CatalogRead) {
+async function boot(
+  role: "ADMIN" | "OPERATOR" | "OWNER" | "SELLER" | "ACCOUNTANT",
+  catalogRead: CatalogRead,
+) {
   if (app !== undefined) {
     await app.close();
     app = undefined;
@@ -759,7 +932,7 @@ async function boot(role: "ADMIN" | "OPERATOR" | "OWNER" | "SELLER", catalogRead
 
 async function seed(
   access: InMemoryPreTenantAccess,
-  role: "ADMIN" | "OPERATOR" | "OWNER" | "SELLER",
+  role: "ADMIN" | "OPERATOR" | "OWNER" | "SELLER" | "ACCOUNTANT",
 ) {
   await access.insertWorkspace({ id: WORKSPACE, name: "Acme", workosOrganizationId: "org_1" });
   await access.insertUser({

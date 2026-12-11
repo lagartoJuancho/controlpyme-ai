@@ -371,6 +371,7 @@ export async function listSaleCommissions(
            ON payment.workspace_id = commission.workspace_id
           AND payment.sale_commission_id = commission.id
          WHERE commission.workspace_id = $1
+           AND sale.status = 'confirmed'
            AND ($2::uuid IS NULL OR sale.seller_party_id = $2::uuid)
          GROUP BY commission.id, sale.id, sale.sale_date, sale.description,
                   sale.seller_party_id, party.display_name, sale.net_amount_minor,

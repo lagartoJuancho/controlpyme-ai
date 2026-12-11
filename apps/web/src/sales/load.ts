@@ -11,7 +11,9 @@ import type {
   SalesSession,
 } from "./types.js";
 
-export type SalesOutcome = "ok" | "invalid" | "conflict" | "forbidden" | "error";
+export type SalesOutcome = "ok" | "invalid" | "conflict" | "locked" | "forbidden" | "error";
+
+export type SalesPeriod = { year: string; month: string };
 
 async function getJson<T>(path: string): Promise<LoadResult<T>> {
   try {
@@ -31,8 +33,8 @@ async function getJson<T>(path: string): Promise<LoadResult<T>> {
   }
 }
 
-export function loadSales(): Promise<LoadResult<ConfirmedSaleRow[]>> {
-  return getJson("/sales");
+export function loadSales(period?: SalesPeriod): Promise<LoadResult<ConfirmedSaleRow[]>> {
+  return getJson(withPeriod("/sales", period));
 }
 
 export type ListedCollection = {
@@ -47,8 +49,8 @@ export type ListedCollection = {
   saleLabel: string;
 };
 
-export function loadCollections(): Promise<LoadResult<ListedCollection[]>> {
-  return getJson("/sales/collections");
+export function loadCollections(period?: SalesPeriod): Promise<LoadResult<ListedCollection[]>> {
+  return getJson(withPeriod("/sales/collections", period));
 }
 
 export function loadSaleProposals(): Promise<LoadResult<SaleProposalRow[]>> {
@@ -166,15 +168,45 @@ function isSalesRole(role: unknown): role is SalesRole {
   );
 }
 
+export function correctSale(csrfToken: string, input: SaleInput): Promise<SalesOutcome> {
+  const { saleId, idempotencyKey, ...body } = input;
+  return postCommand(`/sales/${saleId}`, csrfToken, idempotencyKey, body, "PATCH");
+}
+
+export function voidSale(
+  csrfToken: string,
+  input: { saleId: string; idempotencyKey: string; reason?: string },
+): Promise<SalesOutcome> {
+  return postCommand(
+    `/sales/${input.saleId}/void`,
+    csrfToken,
+    input.idempotencyKey,
+    input.reason === undefined ? {} : { reason: input.reason },
+    "POST",
+  );
+}
+
+function withPeriod(path: string, period: SalesPeriod | undefined): string {
+  if (period === undefined || period.year === "") {
+    return path;
+  }
+  const params = new URLSearchParams({ year: period.year });
+  if (period.month !== "" && period.month !== "all") {
+    params.set("month", period.month);
+  }
+  return `${path}?${params.toString()}`;
+}
+
 async function postCommand(
   path: string,
   csrfToken: string,
   idempotencyKey: string,
   body: unknown,
+  method: "POST" | "PATCH" = "POST",
 ): Promise<SalesOutcome> {
   try {
     const response = await fetch(path, {
-      method: "POST",
+      method,
       credentials: "same-origin",
       headers: {
         "content-type": "application/json",
@@ -190,6 +222,11 @@ async function postCommand(
       return "invalid";
     }
     if (response.status === 409) {
+      const payload = (await response.json().catch(() => null)) as { error?: unknown } | null;
+      const error = typeof payload?.error === "string" ? payload.error : "";
+      if (error.includes("cobros") || error.includes("cheques")) {
+        return "locked";
+      }
       return "conflict";
     }
     if (response.status === 401 || response.status === 403) {

@@ -15,6 +15,12 @@
 #   justification: Legacy table removed after data migration to new schema
 #   approved_at: 2026-09-14
 
+- migration: 0022_pg18_sales_void
+  operation: DROP CONSTRAINT
+  reviewer: implementation
+  justification: Replaces receivable_uncollected in the same migration so a voided sale can close its open balance at 0 while collected stays 0. Confirmed receivables still require open to equal original.
+  approved_at: 2026-12-11
+
 - migration: 0021_cashbook_partners_seller_link
   operation: DROP CONSTRAINT
   reviewer: implementation

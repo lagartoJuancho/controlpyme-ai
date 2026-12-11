@@ -123,6 +123,7 @@ const SCALAR_SQL = `SELECT
     SELECT COALESCE(SUM(net_amount_minor), 0)::bigint::text
     FROM sales.sale
     WHERE workspace_id = $1 AND currency = 'ARS'
+      AND status = 'confirmed'
       AND sale_date >= $2::date AND sale_date <= $3::date
       AND ($4::uuid IS NULL OR seller_party_id = $4::uuid)
   ) AS sales_net,
@@ -130,6 +131,7 @@ const SCALAR_SQL = `SELECT
     SELECT COALESCE(SUM(vat_amount_minor), 0)::bigint::text
     FROM sales.sale
     WHERE workspace_id = $1 AND currency = 'ARS'
+      AND status = 'confirmed'
       AND sale_date >= $2::date AND sale_date <= $3::date
       AND ($4::uuid IS NULL OR seller_party_id = $4::uuid)
   ) AS sales_vat,
@@ -137,6 +139,7 @@ const SCALAR_SQL = `SELECT
     SELECT COALESCE(SUM(total_amount_minor), 0)::bigint::text
     FROM sales.sale
     WHERE workspace_id = $1 AND currency = 'ARS'
+      AND status = 'confirmed'
       AND sale_date >= $2::date AND sale_date <= $3::date
       AND ($4::uuid IS NULL OR seller_party_id = $4::uuid)
   ) AS sales_total,
@@ -146,6 +149,7 @@ const SCALAR_SQL = `SELECT
     JOIN sales.sale AS sale
       ON sale.workspace_id = commission.workspace_id AND sale.id = commission.sale_id
     WHERE commission.workspace_id = $1 AND sale.currency = 'ARS'
+      AND sale.status = 'confirmed'
       AND sale.sale_date >= $2::date AND sale.sale_date <= $3::date
       AND ($4::uuid IS NULL OR sale.seller_party_id = $4::uuid)
   ) AS commissions_accrued,
@@ -176,6 +180,7 @@ const SCALAR_SQL = `SELECT
       GROUP BY sale_commission_id
     ) AS paid ON paid.sale_commission_id = commission.id
     WHERE commission.workspace_id = $1 AND sale.currency = 'ARS'
+      AND sale.status = 'confirmed'
       AND sale.sale_date <= $3::date
       AND ($4::uuid IS NULL OR sale.seller_party_id = $4::uuid)
   ) AS commissions_pending,
@@ -320,6 +325,7 @@ const SCALAR_SQL = `SELECT
     WHERE receivable.workspace_id = $1
       AND receivable.currency = 'ARS'
       AND sale.currency = 'ARS'
+      AND sale.status = 'confirmed'
       AND sale.sale_date <= $3::date
       AND ($4::uuid IS NULL OR sale.seller_party_id = $4::uuid)
   ) AS receivable_open,

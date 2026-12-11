@@ -88,7 +88,7 @@ const confirmedSaleSchema = z.object({
   commissionRateSnapshot: z.string().nullable(),
   commissionAmountMinor: z.string().regex(/^\d+$/),
   invoicingState: z.literal("not_invoiced"),
-  collectionState: z.enum(["pending", "partial", "collected"]),
+  collectionState: z.enum(["pending", "partial", "collected", "voided"]),
   receivableId: z.uuid(),
   receivableOpenAmountMinor: z.string(),
   cashMoved: z.literal(false),
@@ -102,6 +102,51 @@ export const confirmSaleResponseSchema = z.object({
   commandId: z.uuid(),
   sale: confirmedSaleSchema,
 });
+
+const saleSnapshotSchema = z.object({
+  customerPartyId: z.uuid(),
+  sellerPartyId: z.uuid(),
+  description: z.string(),
+  saleDate: z.string(),
+  dueDate: z.string(),
+  expectedCashDate: z.string(),
+  netAmountMinor: z.string(),
+  vatAmountMinor: z.string(),
+  totalAmountMinor: z.string(),
+  receivableOpenAmountMinor: z.string(),
+  commissionAmountMinor: z.string(),
+  status: z.enum(["confirmed", "voided"]),
+});
+
+export const saleChangeResponseSchema = z.object({
+  replayed: z.boolean(),
+  commandId: z.uuid(),
+  sale: confirmedSaleSchema,
+  before: saleSnapshotSchema,
+  after: saleSnapshotSchema,
+});
+
+export const correctSaleBodySchema = confirmSaleBodySchema.omit({ saleId: true });
+
+export const voidSaleBodySchema = z
+  .object({
+    reason: z.string().trim().max(500).optional(),
+  })
+  .strict();
+
+export const salesPeriodQuerySchema = z
+  .object({
+    year: z
+      .string()
+      .regex(/^\d{4}$/)
+      .optional(),
+    month: z
+      .string()
+      .regex(/^(?:[1-9]|1[0-2])$/)
+      .optional(),
+  })
+  .strict()
+  .refine((value) => value.month === undefined || value.year !== undefined);
 
 const recordedCollectionSchema = z.object({
   collectionId: z.uuid(),

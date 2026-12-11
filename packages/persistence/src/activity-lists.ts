@@ -62,13 +62,20 @@ export type CashbookMovement = {
   readonly balanceMinor: string;
 };
 
+export type ActivityRange = {
+  readonly year: number | null;
+  readonly month: number | null;
+};
+
 type CashbookQuery = {
   readonly accountId: string | null;
   readonly from: string | null;
   readonly to: string | null;
 };
 
-type MovementSeed = Omit<CashbookMovement, "balanceMinor">;
+type MovementSeed = Omit<CashbookMovement, "balanceMinor"> & {
+  readonly createdAt: string;
+};
 
 export function withRunningBalance(
   rows: readonly MovementSeed[],
@@ -77,13 +84,16 @@ export function withRunningBalance(
   const sorted = [...rows].sort(
     (left, right) =>
       left.movementDate.localeCompare(right.movementDate) ||
+      left.createdAt.localeCompare(right.createdAt) ||
+      directionRank(left.direction) - directionRank(right.direction) ||
       left.movementId.localeCompare(right.movementId),
   );
   let balance = 0n;
   const stamped = sorted.map((row) => {
     const amount = BigInt(row.amountMinor);
     balance += row.direction === "in" ? amount : -amount;
-    return { ...row, balanceMinor: balance.toString() };
+    const { createdAt: _createdAt, ...visible } = row;
+    return { ...visible, balanceMinor: balance.toString() };
   });
   return stamped.filter(
     (row) =>
@@ -96,13 +106,20 @@ export async function listCollections(
   pool: pg.Pool,
   workspaceId: string,
   sellerPartyId: string | null,
+  range: ActivityRange = { year: null, month: null },
 ): Promise<ListedCollection[]> {
   const seller = optionalId(sellerPartyId, "sellerPartyId");
+  const period = requirePeriod(range);
   return withTenantDbContext(
     pool,
     { tenantContext: { workspaceId: requireId(workspaceId, "workspaceId") }, readOnly: true },
     async (client) => {
-      const result = await client.query<CollectionRow>(COLLECTION_SQL, [workspaceId, seller]);
+      const result = await client.query<CollectionRow>(COLLECTION_SQL, [
+        workspaceId,
+        seller,
+        period.year,
+        period.month,
+      ]);
       return result.rows.map(collectionFrom);
     },
   );
@@ -182,7 +199,7 @@ export async function listCashbook(
 
 const COLLECTION_SQL = `
 SELECT collection.id::text AS collection_id,
-       collection.collection_date,
+       collection.collection_date::text AS collection_date,
        collection.instrument,
        collection.amount_minor::text AS amount_minor,
        collection.withholding_amount_minor::text AS withholding_amount_minor,
@@ -213,11 +230,13 @@ LEFT JOIN LATERAL (
 ) AS applied ON true
 WHERE collection.workspace_id = $1
   AND ($2::uuid IS NULL OR applied.applied_minor IS NOT NULL)
+  AND ($3::int IS NULL OR EXTRACT(YEAR FROM collection.collection_date) = $3)
+  AND ($4::int IS NULL OR EXTRACT(MONTH FROM collection.collection_date) = $4)
 ORDER BY collection.collection_date DESC, collection.id`;
 
 const EXPENSE_PAYMENT_SQL = `
 SELECT payment.id::text AS payment_id,
-       payment.payment_date,
+       payment.payment_date::text AS payment_date,
        payment.amount_minor::text AS amount_minor,
        payment.supplier_party_id::text AS supplier_party_id,
        supplier_party.display_name AS supplier_name,
@@ -242,7 +261,7 @@ ORDER BY payment.payment_date DESC, payment.id`;
 
 const COMMISSION_PAYMENT_SQL = `
 SELECT payment.id::text AS payment_id,
-       payment.payment_date,
+       payment.payment_date::text AS payment_date,
        payment.amount_minor::text AS amount_minor,
        commission.seller_party_id::text AS seller_party_id,
        seller_party.display_name AS seller_name,
@@ -263,12 +282,13 @@ WHERE payment.workspace_id = $1
 ORDER BY payment.payment_date DESC, payment.id`;
 
 const CASHBOOK_SQL = `
-SELECT movement.movement_id, movement.movement_date, movement.kind, movement.description,
-       movement.counterparty, movement.account_id, movement.account_name, movement.direction,
-       movement.amount_minor
+SELECT movement.movement_id, movement.movement_date, movement.created_at, movement.kind,
+       movement.description, movement.counterparty, movement.account_id, movement.account_name,
+       movement.direction, movement.amount_minor
 FROM (
   SELECT cash.id::text AS movement_id,
-         cash.movement_date,
+         cash.movement_date::text AS movement_date,
+         cash.created_at::text AS created_at,
          CASE
            WHEN cash.collection_id IS NOT NULL AND collection.instrument = 'check' THEN 'check_clearance'
            WHEN cash.collection_id IS NOT NULL THEN 'collection'
@@ -316,7 +336,8 @@ FROM (
   WHERE cash.workspace_id = $1
   UNION ALL
   SELECT position.id::text,
-         position.movement_date,
+         position.movement_date::text,
+         position.created_at::text,
          CASE
            WHEN position.opening_balance_id IS NOT NULL THEN 'opening'
            WHEN position.partner_withdrawal_id IS NOT NULL THEN 'partner_withdrawal'
@@ -355,7 +376,8 @@ FROM (
   WHERE position.workspace_id = $1
   UNION ALL
   SELECT cash.id::text,
-         cash.movement_date,
+         cash.movement_date::text,
+         cash.created_at::text,
          'commission_payment',
          COALESCE(sale.description, 'Comisión'),
          seller_party.display_name,
@@ -378,7 +400,7 @@ FROM (
   WHERE cash.workspace_id = $1
 ) AS movement
 WHERE ($2::uuid IS NULL AND movement.included_in_cash = true)
-   OR movement.account_id = $2::uuid`;
+   OR movement.account_id = $2::uuid::text`;
 
 type CollectionRow = {
   collection_id: string;
@@ -421,6 +443,7 @@ type CommissionPaymentRow = {
 type CashbookRow = {
   movement_id: string;
   movement_date: string;
+  created_at: string;
   kind: CashbookMovement["kind"];
   description: string;
   counterparty: string | null;
@@ -464,6 +487,7 @@ function movementFrom(row: CashbookRow): MovementSeed {
   return {
     movementId: row.movement_id,
     movementDate: row.movement_date,
+    createdAt: row.created_at,
     kind: row.kind,
     description: row.description,
     counterparty: row.counterparty ?? "",
@@ -472,6 +496,25 @@ function movementFrom(row: CashbookRow): MovementSeed {
     direction: row.direction,
     amountMinor: row.amount_minor,
   };
+}
+
+function directionRank(direction: "in" | "out"): number {
+  return direction === "out" ? 0 : 1;
+}
+
+function requirePeriod(range: ActivityRange): { year: number | null; month: number | null } {
+  const year = range.year;
+  const month = range.month;
+  if (year !== null && (!Number.isInteger(year) || year < 1 || year > 9999)) {
+    throw new CommandInputError("year must be a calendar year");
+  }
+  if (month !== null && (!Number.isInteger(month) || month < 1 || month > 12)) {
+    throw new CommandInputError("month must be from 1 to 12");
+  }
+  if (month !== null && year === null) {
+    throw new CommandInputError("month requires a year");
+  }
+  return { year, month };
 }
 
 function requireId(value: string, field: string): string {

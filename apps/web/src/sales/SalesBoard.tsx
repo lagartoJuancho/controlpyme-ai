@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Badge,
   Breakdown,
@@ -18,7 +18,7 @@ import { loadMessage } from "../catalog/messages.js";
 import type { CatalogAccount, CatalogParty, CatalogSeller, LoadResult } from "../catalog/types.js";
 import { loadChecks } from "../checks/load.js";
 import type { ReceivedCheckRow } from "../checks/types.js";
-import { formatDay } from "../dashboard/range.js";
+import { argentinaToday, formatDay } from "../dashboard/range.js";
 import { formatArsMinor } from "../money/format-ars.js";
 import { parseArsToMinor } from "../money/parse-ars.js";
 import { CollectionsView } from "./CollectionsView.js";
@@ -26,6 +26,7 @@ import { saleBreakdown } from "./vat.js";
 import {
   confirmSale,
   confirmSaleProposal,
+  correctSale,
   correctSaleProposal,
   loadSaleAccounts,
   loadSaleCustomers,
@@ -36,7 +37,9 @@ import {
   recordCollection,
   rejectSaleProposal,
   submitSaleProposal,
+  voidSale,
   type SalesOutcome,
+  type SalesPeriod,
 } from "./load.js";
 import { ProposalPanel } from "./ProposalPanel.js";
 import type {
@@ -55,18 +58,20 @@ const STATE_LABEL = {
   pending: "Pendiente",
   partial: "Parcial",
   collected: "Cobrada",
+  voided: "Anulada",
 } as const;
 
 const STATE_TONE = {
   pending: "warning",
   partial: "info",
   collected: "success",
+  voided: "neutral",
 } as const;
 
 const loadAllChecks = () => loadChecks("");
 
 interface SalesBoardProps {
-  loadSales?: () => Promise<LoadResult<ConfirmedSaleRow[]>>;
+  loadSales?: (period?: SalesPeriod) => Promise<LoadResult<ConfirmedSaleRow[]>>;
   loadProposals?: () => Promise<LoadResult<SaleProposalRow[]>>;
   loadCustomers?: () => Promise<LoadResult<CatalogParty[]>>;
   loadSellers?: () => Promise<LoadResult<CatalogSeller[]>>;
@@ -74,6 +79,8 @@ interface SalesBoardProps {
   loadChecks?: () => Promise<LoadResult<ReceivedCheckRow[]>>;
   session?: () => Promise<SalesSession>;
   confirmSale?: typeof confirmSale;
+  correctSale?: typeof correctSale;
+  voidSale?: typeof voidSale;
   recordCollection?: typeof recordCollection;
   submitProposal?: (csrfToken: string, input: ProposalInput) => Promise<SalesOutcome>;
   correctProposal?: (csrfToken: string, input: ProposalCorrectionInput) => Promise<SalesOutcome>;
@@ -93,6 +100,8 @@ export function SalesBoard({
   loadChecks: readChecks = loadAllChecks,
   session = loadSalesSession,
   confirmSale: saveSale = confirmSale,
+  correctSale: saveCorrectionSale = correctSale,
+  voidSale: saveVoid = voidSale,
   recordCollection: saveCollection = recordCollection,
   submitProposal: saveProposal = submitSaleProposal,
   correctProposal: saveCorrection = correctSaleProposal,
@@ -109,12 +118,16 @@ export function SalesBoard({
   const [accounts, setAccounts] = useState<LoadResult<CatalogAccount[]> | undefined>();
   const [write, setWrite] = useState<SalesSession>({ status: "hidden" });
   const [version, setVersion] = useState(0);
+  const current = argentinaToday();
+  const [year, setYear] = useState(current.slice(0, 4));
+  const [month, setMonth] = useState(String(Number(current.slice(5, 7))));
   const toast = useToast();
+  const period = useMemo(() => ({ year, month }), [year, month]);
 
   useEffect(() => {
     let active = true;
     void Promise.all([
-      readSales(),
+      readSales(period),
       readProposals(),
       readCustomers(),
       readSellers(),
@@ -132,7 +145,7 @@ export function SalesBoard({
     return () => {
       active = false;
     };
-  }, [readSales, readProposals, readCustomers, readSellers, readAccounts, version]);
+  }, [readSales, readProposals, readCustomers, readSellers, readAccounts, version, year, month]);
 
   useEffect(() => {
     let active = true;
@@ -154,9 +167,12 @@ export function SalesBoard({
   const [tab, setTab] = useState(
     initialTab === "borradores" || initialTab === "cobros" ? initialTab : "confirmadas",
   );
-  const [drawer, setDrawer] = useState<"venta" | "cobro" | null>(
+  const [drawer, setDrawer] = useState<"venta" | "cobro" | "editar" | "anular" | null>(
     initialDrawer === "venta" || initialDrawer === "cobro" ? initialDrawer : null,
   );
+  const [collectSaleId, setCollectSaleId] = useState("");
+  const [editing, setEditing] = useState<ConfirmedSaleRow | null>(null);
+  const [voiding, setVoiding] = useState<ConfirmedSaleRow | null>(null);
 
   if (layout === "drawers") {
     const canPropose = ready?.role === "ADMIN" || ready?.role === "SELLER";
@@ -181,11 +197,6 @@ export function SalesBoard({
               {canConfirm || canPropose ? (
                 <Button onClick={() => setDrawer("venta")}>Nueva venta</Button>
               ) : null}
-              {canPropose ? (
-                <Button variant="secondary" onClick={() => setDrawer("cobro")}>
-                  Registrar cobro
-                </Button>
-              ) : null}
             </>
           }
         />
@@ -205,11 +216,30 @@ export function SalesBoard({
         />
         <div className="mt-4">
           {tab === "confirmadas" ? (
-            <SaleTable
-              sales={sales}
-              customers={customers?.status === "ok" ? customers.data : []}
-              sellers={sellers?.status === "ok" ? sellers.data : []}
-            />
+            <div className="grid gap-3">
+              <PeriodFilter year={year} month={month} onYear={setYear} onMonth={setMonth} />
+              <SaleTable
+                sales={sales}
+                customers={customers?.status === "ok" ? customers.data : []}
+                sellers={sellers?.status === "ok" ? sellers.data : []}
+                canCollect={
+                  ready?.role === "ADMIN" || ready?.role === "OPERATOR" || ready?.role === "SELLER"
+                }
+                canChange={ready?.role === "ADMIN"}
+                onCollect={(sale) => {
+                  setCollectSaleId(sale.saleId);
+                  setDrawer("cobro");
+                }}
+                onEdit={(sale) => {
+                  setEditing(sale);
+                  setDrawer("editar");
+                }}
+                onVoid={(sale) => {
+                  setVoiding(sale);
+                  setDrawer("anular");
+                }}
+              />
+            </div>
           ) : null}
           {tab === "borradores" &&
           canPropose &&
@@ -231,11 +261,15 @@ export function SalesBoard({
             />
           ) : null}
           {tab === "cobros" ? (
-            <CollectionsView
-              sales={sales}
-              customers={customers?.status === "ok" ? customers.data : []}
-              loadChecks={readChecks}
-            />
+            <div className="grid gap-3">
+              <PeriodFilter year={year} month={month} onYear={setYear} onMonth={setMonth} />
+              <CollectionsView
+                sales={sales}
+                customers={customers?.status === "ok" ? customers.data : []}
+                loadChecks={readChecks}
+                period={period}
+              />
+            </div>
           ) : null}
         </div>
         <Drawer open={drawer === "venta"} title="Nueva venta" onClose={() => setDrawer(null)}>
@@ -269,8 +303,11 @@ export function SalesBoard({
           ) : null}
         </Drawer>
         <Drawer open={drawer === "cobro"} title="Registrar cobro" onClose={() => setDrawer(null)}>
-          {canPropose && ready !== undefined ? (
+          {(ready?.role === "ADMIN" || ready?.role === "OPERATOR" || ready?.role === "SELLER") &&
+          ready !== undefined ? (
             <CollectForm
+              key={collectSaleId}
+              initialSaleId={collectSaleId}
               sales={openSales}
               accounts={
                 accounts?.status === "ok"
@@ -280,6 +317,31 @@ export function SalesBoard({
               customers={customers?.status === "ok" ? customers.data : []}
               sellerOnly={ready.role === "SELLER"}
               submit={(input) => saveCollection(ready.csrfToken, input)}
+              onSaved={savedInDrawer}
+            />
+          ) : null}
+        </Drawer>
+        <Drawer open={drawer === "editar"} title="Editar venta" onClose={() => setDrawer(null)}>
+          {ready?.role === "ADMIN" &&
+          editing !== null &&
+          customers?.status === "ok" &&
+          sellers?.status === "ok" ? (
+            <ConfirmSaleForm
+              key={editing.saleId}
+              customers={activeCustomers}
+              sellers={activeSellers}
+              sale={editing}
+              submit={(input) => saveCorrectionSale(ready.csrfToken, input)}
+              onSaved={savedInDrawer}
+            />
+          ) : null}
+        </Drawer>
+        <Drawer open={drawer === "anular"} title="Anular venta" onClose={() => setDrawer(null)}>
+          {ready?.role === "ADMIN" && voiding !== null ? (
+            <VoidSaleForm
+              key={voiding.saleId}
+              sale={voiding}
+              submit={(input) => saveVoid(ready.csrfToken, input)}
               onSaved={savedInDrawer}
             />
           ) : null}
@@ -348,21 +410,28 @@ function ConfirmSaleForm({
   sellers,
   submit,
   onSaved,
+  sale,
 }: {
   customers: CatalogParty[];
   sellers: CatalogSeller[];
   submit: (input: SaleInput) => Promise<SalesOutcome>;
   onSaved: (message: string) => void;
+  sale?: ConfirmedSaleRow;
 }) {
-  const [customerPartyId, setCustomerPartyId] = useState("");
-  const [sellerPartyId, setSellerPartyId] = useState("");
-  const [description, setDescription] = useState("");
-  const [saleDate, setSaleDate] = useState(today);
-  const [dueDate, setDueDate] = useState(today);
-  const [expectedCashDate, setExpectedCashDate] = useState(today);
-  const [currency, setCurrency] = useState("ARS");
-  const [net, setNet] = useState("");
-  const [command, setCommand] = useState(newCommand);
+  const editing = sale !== undefined;
+  const [customerPartyId, setCustomerPartyId] = useState(sale?.customerPartyId ?? "");
+  const [sellerPartyId, setSellerPartyId] = useState(sale?.sellerPartyId ?? "");
+  const [description, setDescription] = useState(sale?.description ?? "");
+  const [saleDate, setSaleDate] = useState(sale?.saleDate ?? today);
+  const [dueDate, setDueDate] = useState(sale?.dueDate ?? today);
+  const [expectedCashDate, setExpectedCashDate] = useState(
+    sale?.expectedCashDate ?? sale?.saleDate ?? today,
+  );
+  const [currency, setCurrency] = useState(sale?.currency ?? "ARS");
+  const [net, setNet] = useState(sale === undefined ? "" : minorField(sale.netAmountMinor));
+  const [command, setCommand] = useState(() =>
+    sale === undefined ? newCommand() : { id: sale.saleId, idempotencyKey: crypto.randomUUID() },
+  );
   const [signature, setSignature] = useState("");
   const [message, setMessage] = useState<string | undefined>();
   const [pending, setPending] = useState(false);
@@ -378,7 +447,9 @@ function ConfirmSaleForm({
   ].join("\n");
   if (currentSignature !== signature) {
     setSignature(currentSignature);
-    setCommand(newCommand());
+    setCommand(
+      sale === undefined ? newCommand() : { id: sale.saleId, idempotencyKey: crypto.randomUUID() },
+    );
   }
   const netPreview = parseArsToMinor(net);
 
@@ -418,8 +489,12 @@ function ConfirmSaleForm({
             setSellerPartyId("");
             setDescription("");
             setNet("");
-            setMessage("Venta confirmada. Si la reenviás igual, no se duplica.");
-            onSaved("Venta confirmada.");
+            setMessage(
+              editing
+                ? "Venta actualizada. Si la reenviás igual, no se duplica."
+                : "Venta confirmada. Si la reenviás igual, no se duplica.",
+            );
+            onSaved(editing ? "Venta actualizada." : "Venta confirmada.");
             return;
           }
           setMessage(outcomeMessage(outcome));
@@ -427,7 +502,7 @@ function ConfirmSaleForm({
       }}
     >
       <fieldset>
-        <legend>Confirmar venta</legend>
+        <legend>{editing ? "Editar venta" : "Confirmar venta"}</legend>
         <PartySelect
           label="Cliente"
           value={customerPartyId}
@@ -469,11 +544,16 @@ function ConfirmSaleForm({
           Neto
           <input value={net} inputMode="decimal" onChange={(event) => setNet(event.target.value)} />
         </label>
-        <p className="hint">El IVA es 21 % y lo calcula el servidor. Confirmar no mueve la caja.</p>
+        <p className="hint">
+          El IVA es 21 % y lo calcula el servidor.{" "}
+          {editing
+            ? "Solo se puede editar si todavía no tiene cobros ni cheques."
+            : "Confirmar no mueve la caja."}
+        </p>
         <div className="form-footer">
           {netPreview === undefined ? null : <Breakdown rows={saleBreakdown(netPreview)} />}
           <Button type="submit" disabled={pending}>
-            Confirmar venta
+            {editing ? "Guardar cambios" : "Confirmar venta"}
           </Button>
           {message === undefined ? null : <p className="form-message">{message}</p>}
         </div>
@@ -489,6 +569,7 @@ function CollectForm({
   sellerOnly,
   submit,
   onSaved,
+  initialSaleId = "",
 }: {
   sales: ConfirmedSaleRow[];
   accounts: CatalogAccount[];
@@ -496,12 +577,18 @@ function CollectForm({
   sellerOnly: boolean;
   submit: (input: CollectionInput) => Promise<SalesOutcome>;
   onSaved: (message: string) => void;
+  initialSaleId?: string;
 }) {
-  const [saleId, setSaleId] = useState("");
+  const preset = sales.find((item) => item.saleId === initialSaleId);
+  const [saleId, setSaleId] = useState(preset?.saleId ?? "");
   const [medium, setMedium] = useState<"transfer" | "cash" | "canje" | "check">("cash");
   const [accountId, setAccountId] = useState("");
-  const [amount, setAmount] = useState("");
-  const [applied, setApplied] = useState("");
+  const [amount, setAmount] = useState(
+    preset === undefined ? "" : minorField(preset.receivableOpenAmountMinor),
+  );
+  const [applied, setApplied] = useState(
+    preset === undefined ? "" : minorField(preset.receivableOpenAmountMinor),
+  );
   const [withholding, setWithholding] = useState("");
   const [withholdingKind, setWithholdingKind] = useState<"" | WithholdingKind>("");
   const [checkNumber, setCheckNumber] = useState("");
@@ -649,11 +736,10 @@ function CollectForm({
               const next = event.target.value;
               setSaleId(next);
               const open = sales.find((item) => item.saleId === next);
-              setAmount(
-                open === undefined
-                  ? ""
-                  : formatArsMinor(open.receivableOpenAmountMinor).replace("$ ", ""),
-              );
+              const nextAmount =
+                open === undefined ? "" : minorField(open.receivableOpenAmountMinor);
+              setAmount(nextAmount);
+              setApplied(nextAmount);
             }}
           >
             <option value="">Elegí una venta</option>
@@ -831,10 +917,20 @@ function SaleTable({
   sales,
   customers,
   sellers,
+  canCollect = false,
+  canChange = false,
+  onCollect,
+  onEdit,
+  onVoid,
 }: {
   sales: LoadResult<ConfirmedSaleRow[]> | undefined;
   customers: CatalogParty[];
   sellers: CatalogSeller[];
+  canCollect?: boolean;
+  canChange?: boolean;
+  onCollect?: (sale: ConfirmedSaleRow) => void;
+  onEdit?: (sale: ConfirmedSaleRow) => void;
+  onVoid?: (sale: ConfirmedSaleRow) => void;
 }) {
   const customerName = new Map(customers.map((party) => [party.partyId, party.displayName]));
   const sellerName = new Map(sellers.map((party) => [party.partyId, party.displayName]));
@@ -860,6 +956,7 @@ function SaleTable({
           <Th numeric>Total</Th>
           <Th numeric>Pendiente</Th>
           <Th>Estado</Th>
+          {canCollect || canChange ? <Th>Acciones</Th> : null}
         </tr>
       </thead>
       <tbody>
@@ -878,6 +975,18 @@ function SaleTable({
                 {STATE_LABEL[sale.collectionState]}
               </Badge>
             </Td>
+            {canCollect || canChange ? (
+              <Td>
+                <SaleActions
+                  sale={sale}
+                  canCollect={canCollect}
+                  canChange={canChange}
+                  {...(onCollect === undefined ? {} : { onCollect })}
+                  {...(onEdit === undefined ? {} : { onEdit })}
+                  {...(onVoid === undefined ? {} : { onVoid })}
+                />
+              </Td>
+            ) : null}
           </tr>
         ))}
       </tbody>
@@ -918,15 +1027,180 @@ function outcomeMessage(outcome: Exclude<SalesOutcome, "ok">): string {
   if (outcome === "conflict") {
     return "Esa clave ya se usó con otros datos.";
   }
+  if (outcome === "locked") {
+    return "La venta ya tiene cobros o cheques y no se puede modificar.";
+  }
   if (outcome === "forbidden") {
     return "No tenés permiso para cargar esto.";
   }
   return "No pudimos guardar.";
 }
 
+function SaleActions({
+  sale,
+  canCollect,
+  canChange,
+  onCollect,
+  onEdit,
+  onVoid,
+}: {
+  sale: ConfirmedSaleRow;
+  canCollect: boolean;
+  canChange: boolean;
+  onCollect?: (sale: ConfirmedSaleRow) => void;
+  onEdit?: (sale: ConfirmedSaleRow) => void;
+  onVoid?: (sale: ConfirmedSaleRow) => void;
+}) {
+  const open = openMinor(sale.receivableOpenAmountMinor);
+  const clean =
+    sale.collectionState === "pending" && sale.receivableOpenAmountMinor === sale.totalAmountMinor;
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {canCollect && open && sale.collectionState !== "voided" && onCollect !== undefined ? (
+        <Button variant="secondary" onClick={() => onCollect(sale)}>
+          Cobrar
+        </Button>
+      ) : null}
+      {canChange && clean && onEdit !== undefined && onVoid !== undefined ? (
+        <>
+          <Button variant="secondary" onClick={() => onEdit(sale)}>
+            Editar
+          </Button>
+          <Button variant="danger" onClick={() => onVoid(sale)}>
+            Anular
+          </Button>
+        </>
+      ) : null}
+      {canChange && !clean && sale.collectionState !== "voided" ? (
+        <span className="text-xs text-[#6C6575]">Tiene cobros o cheques</span>
+      ) : null}
+    </div>
+  );
+}
+
+function VoidSaleForm({
+  sale,
+  submit,
+  onSaved,
+}: {
+  sale: ConfirmedSaleRow;
+  submit: (input: {
+    saleId: string;
+    idempotencyKey: string;
+    reason?: string;
+  }) => Promise<SalesOutcome>;
+  onSaved: (message: string) => void;
+}) {
+  const [reason, setReason] = useState("");
+  const [message, setMessage] = useState<string | undefined>();
+  const [pending, setPending] = useState(false);
+  return (
+    <form
+      className="form"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (pending) {
+          return;
+        }
+        setPending(true);
+        setMessage(undefined);
+        void submit({
+          saleId: sale.saleId,
+          idempotencyKey: crypto.randomUUID(),
+          ...(reason.trim() === "" ? {} : { reason: reason.trim() }),
+        }).then((outcome) => {
+          setPending(false);
+          if (outcome === "ok") {
+            onSaved("Venta anulada.");
+            return;
+          }
+          setMessage(outcomeMessage(outcome));
+        });
+      }}
+    >
+      <fieldset>
+        <legend>Anular {sale.description}</legend>
+        <p className="hint">
+          La venta queda anulada, sin borrarla. Deja de sumar en Inicio, en el IVA estimado y en las
+          comisiones. Solo se puede anular si todavía no tiene cobros ni cheques.
+        </p>
+        <label>
+          Motivo (opcional)
+          <input value={reason} onChange={(event) => setReason(event.target.value)} />
+        </label>
+        <div className="form-footer">
+          <Button type="submit" variant="danger" disabled={pending}>
+            Anular venta
+          </Button>
+          {message === undefined ? null : <p className="form-message">{message}</p>}
+        </div>
+      </fieldset>
+    </form>
+  );
+}
+
+function PeriodFilter({
+  year,
+  month,
+  onYear,
+  onMonth,
+}: {
+  year: string;
+  month: string;
+  onYear: (year: string) => void;
+  onMonth: (month: string) => void;
+}) {
+  const current = Number(argentinaToday().slice(0, 4));
+  const years = [current - 1, current, current + 1];
+  return (
+    <div className="flex flex-wrap gap-3">
+      <label>
+        Año
+        <select value={year} onChange={(event) => onYear(event.target.value)}>
+          {years.map((item) => (
+            <option key={item} value={String(item)}>
+              {item}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        Mes
+        <select value={month} onChange={(event) => onMonth(event.target.value)}>
+          <option value="all">Todos</option>
+          {MONTHS.map((label, index) => (
+            <option key={label} value={String(index + 1)}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </label>
+    </div>
+  );
+}
+
+function minorField(minor: string): string {
+  return formatArsMinor(minor).replace("$ ", "");
+}
+
 function openMinor(value: string): boolean {
   return /^\d+$/.test(value) && BigInt(value) > 0n;
 }
+
+const MONTHS = [
+  "Enero",
+  "Febrero",
+  "Marzo",
+  "Abril",
+  "Mayo",
+  "Junio",
+  "Julio",
+  "Agosto",
+  "Septiembre",
+  "Octubre",
+  "Noviembre",
+  "Diciembre",
+];
 
 function today(): string {
   return new Date().toISOString().slice(0, 10);

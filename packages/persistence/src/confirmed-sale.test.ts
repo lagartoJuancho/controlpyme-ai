@@ -3,9 +3,12 @@ import type pg from "pg";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   confirmSale,
+  correctConfirmedSale,
   listConfirmedSales,
   readConfirmedSale,
   SaleError,
+  SaleLockedError,
+  voidConfirmedSale,
   type SaleConfirmation,
 } from "./confirmed-sale.js";
 import { CommandInputError } from "./command-runtime.js";
@@ -297,5 +300,197 @@ describe("confirmed sale reads", () => {
     await expect(listConfirmedSales(pool, confirmation().workspaceId)).rejects.toBeInstanceOf(
       SaleError,
     );
+
+    scripted([
+      { match: "FROM sales.sale", rows: [{ ...row, status: "voided", open_amount_minor: "0" }] },
+    ]);
+    const voided = await listConfirmedSales(pool, confirmation().workspaceId);
+    expect(voided[0]?.collectionState).toBe("voided");
+    expect(voided[0]?.receivableOpenAmountMinor).toBe("0");
+  });
+});
+
+describe("confirmed sale correction and void", () => {
+  const locked = {
+    customer_party_id: customerPartyId,
+    seller_party_id: sellerPartyId,
+    description: "Repuesto",
+    sale_date: "2026-12-01",
+    due_date: "2026-12-31",
+    expected_cash_date: "2026-12-20",
+    currency: "ARS",
+    net_amount_minor: "330000",
+    vat_amount_minor: "69300",
+    total_amount_minor: "399300",
+    open_amount_minor: "399300",
+    commission_rate_snapshot: "10",
+    commission_amount_minor: "33000",
+    commission_id: "00000000-0000-4000-8000-000000000041",
+    status: "confirmed" as const,
+  };
+  const stored = {
+    sale_id: saleId,
+    customer_party_id: customerPartyId,
+    seller_party_id: sellerPartyId,
+    description: "Repuesto",
+    sale_date: "2026-12-01",
+    due_date: "2026-12-31",
+    expected_cash_date: "2026-12-20",
+    currency: "ARS",
+    net_amount_minor: "100000",
+    vat_amount_minor: "21000",
+    total_amount_minor: "121000",
+    sales_vat_rate: "0.21",
+    commission_rate_snapshot: "10",
+    commission_generated: true,
+    commission_amount_minor: "10000",
+    invoicing_state: "not_invoiced",
+    collection_state: "pending",
+    status: "confirmed",
+    receivable_id: "00000000-0000-4000-8000-000000000040",
+    open_amount_minor: "121000",
+    allocated_amount_minor: "0",
+  };
+
+  beforeEach(() => {
+    harness.client = null;
+  });
+
+  it("recalculates VAT, the receivable and the commission, and keeps before and after", async () => {
+    const sql: string[] = [];
+    const values: unknown[] = [];
+    harness.client = {
+      query: async (text: string, params?: readonly unknown[]) => {
+        sql.push(text);
+        values.push(...(params ?? []));
+        if (text.includes("idempotency_record") && text.includes("INSERT")) {
+          return { rowCount: 1, rows: [] };
+        }
+        if (text.includes("access.membership")) return { rowCount: 1, rows: [{}] };
+        if (text.includes("FOR UPDATE")) return { rowCount: 1, rows: [locked] };
+        if (text.includes("allocated_amount_minor")) return { rowCount: 1, rows: [stored] };
+        if (text.includes("collection_sale_allocation")) return { rowCount: 0, rows: [] };
+        if (text.includes("organization.company")) {
+          return { rowCount: 1, rows: [{ sales_vat_rate: "0.21" }] };
+        }
+        if (text.includes("parties.customer")) return { rowCount: 1, rows: [{}] };
+        if (text.includes("parties.seller"))
+          return { rowCount: 1, rows: [{ commission_rate: "10" }] };
+        if (text.includes("UPDATE sales.sale")) return { rowCount: 1, rows: [] };
+        if (text.includes("UPDATE sales.receivable")) return { rowCount: 1, rows: [] };
+        if (text.includes("UPDATE commissions.sale_commission")) return { rowCount: 1, rows: [] };
+        if (text.includes("audit.command_audit_event")) return { rowCount: 1, rows: [] };
+        if (text.includes("outbox_message")) return { rowCount: 1, rows: [] };
+        if (text.includes("UPDATE system.idempotency_record")) return { rowCount: 1, rows: [] };
+        throw new Error(text);
+      },
+    };
+    const saved = await correctConfirmedSale(pool, confirmation({ netAmountMinor: "100000" }));
+    expect(saved.result.before).toMatchObject({
+      netAmountMinor: "330000",
+      vatAmountMinor: "69300",
+      receivableOpenAmountMinor: "399300",
+      commissionAmountMinor: "33000",
+      status: "confirmed",
+    });
+    expect(saved.result.after).toMatchObject({
+      netAmountMinor: "100000",
+      vatAmountMinor: "21000",
+      totalAmountMinor: "121000",
+      receivableOpenAmountMinor: "121000",
+      commissionAmountMinor: "10000",
+    });
+    expect(saved.result.sale.collectionState).toBe("pending");
+    expect(sql.some((text) => text.includes("UPDATE sales.receivable"))).toBe(true);
+    expect(sql.some((text) => text.includes("audit.command_audit_event"))).toBe(true);
+    expect(values).toContain("sales.sale.correct");
+  });
+
+  it("rejects a correction when the sale already has a collection or a check", async () => {
+    harness.client = {
+      query: async (text: string) => {
+        if (text.includes("INSERT INTO system.idempotency_record"))
+          return { rowCount: 1, rows: [] };
+        if (text.includes("access.membership")) return { rowCount: 1, rows: [{}] };
+        if (text.includes("FOR UPDATE")) return { rowCount: 1, rows: [locked] };
+        if (text.includes("collection_sale_allocation")) return { rowCount: 1, rows: [{}] };
+        throw new Error(text);
+      },
+    };
+    await expect(correctConfirmedSale(pool, confirmation())).rejects.toBeInstanceOf(
+      SaleLockedError,
+    );
+    await expect(voidConfirmedSale(pool, confirmation())).rejects.toBeInstanceOf(SaleLockedError);
+  });
+
+  it("voids a clean sale, closes the receivable and drops the pending commission", async () => {
+    const sql: string[] = [];
+    const values: unknown[] = [];
+    harness.client = {
+      query: async (text: string, params?: readonly unknown[]) => {
+        sql.push(text);
+        values.push(...(params ?? []));
+        if (text.includes("INSERT INTO system.idempotency_record"))
+          return { rowCount: 1, rows: [] };
+        if (text.includes("access.membership")) return { rowCount: 1, rows: [{}] };
+        if (text.includes("FOR UPDATE")) return { rowCount: 1, rows: [locked] };
+        if (
+          text.includes("collection_sale_allocation") &&
+          !text.includes("allocated_amount_minor")
+        ) {
+          return { rowCount: 0, rows: [] };
+        }
+        if (text.includes("UPDATE sales.sale")) return { rowCount: 1, rows: [] };
+        if (text.includes("UPDATE sales.receivable")) return { rowCount: 1, rows: [] };
+        if (text.includes("DELETE FROM commissions.sale_commission"))
+          return { rowCount: 1, rows: [] };
+        if (text.includes("allocated_amount_minor")) {
+          return {
+            rowCount: 1,
+            rows: [
+              {
+                ...stored,
+                net_amount_minor: "330000",
+                vat_amount_minor: "69300",
+                total_amount_minor: "399300",
+                status: "voided",
+                open_amount_minor: "0",
+                commission_generated: false,
+                commission_amount_minor: "0",
+                commission_rate_snapshot: "10",
+              },
+            ],
+          };
+        }
+        if (text.includes("audit.command_audit_event")) return { rowCount: 1, rows: [] };
+        if (text.includes("outbox_message")) return { rowCount: 1, rows: [] };
+        if (text.includes("UPDATE system.idempotency_record")) return { rowCount: 1, rows: [] };
+        throw new Error(text);
+      },
+    };
+    const saved = await voidConfirmedSale(pool, {
+      ...confirmation(),
+      reason: "Cargada dos veces",
+    });
+    expect(saved.result.sale.collectionState).toBe("voided");
+    expect(saved.result.sale.receivableOpenAmountMinor).toBe("0");
+    expect(saved.result.after).toMatchObject({
+      status: "voided",
+      receivableOpenAmountMinor: "0",
+      commissionAmountMinor: "0",
+    });
+    expect(sql.some((text) => text.includes("open_amount_minor = 0"))).toBe(true);
+    expect(sql.some((text) => text.includes("DELETE FROM commissions.sale_commission"))).toBe(true);
+    expect(values).toContain("sales.sale.void");
+  });
+});
+
+describe("voided sales stay out of the operating totals", () => {
+  it("filters dashboard and commission lists to confirmed sales", () => {
+    const dashboard = readFileSync(new URL("./dashboard.ts", import.meta.url), "utf8");
+    const commissions = readFileSync(new URL("./commission.ts", import.meta.url), "utf8");
+    expect(dashboard).toContain("AND status = 'confirmed'");
+    expect(dashboard).toContain("AND sale.status = 'confirmed'");
+    expect(commissions).toContain("AND sale.status = 'confirmed'");
   });
 });

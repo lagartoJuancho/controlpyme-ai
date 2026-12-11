@@ -334,7 +334,8 @@ export function createSqlWorkspaceAccess(query: Queryable["query"]) {
         [workspaceId],
       );
       const invitations = await query(
-        `SELECT id, email, display_name, role, workos_invitation_id, status, invited_by_user_id, created_at
+        `SELECT id, email, display_name, role, workos_invitation_id, status,
+                invited_by_user_id, linked_seller_party_id, created_at
          FROM access.list_workspace_invitations($1)`,
         [workspaceId],
       );

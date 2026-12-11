@@ -253,12 +253,17 @@ export {
 export { commissionMinorFromNet, parseCommissionPercent } from "./commission-math.js";
 export {
   confirmSale,
+  correctConfirmedSale,
   listConfirmedSales,
   readConfirmedSale,
   SaleError,
+  SaleLockedError,
+  voidConfirmedSale,
   writeConfirmedSale,
   type ConfirmedSale,
+  type SaleChange,
   type SaleConfirmation,
+  type SaleSnapshot,
 } from "./confirmed-sale.js";
 export {
   confirmSaleProposal,
