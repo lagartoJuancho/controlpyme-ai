@@ -11,6 +11,7 @@ export const API_PROXY_PREFIXES = [
   "/commissions",
   "/checks",
   "/documents",
+  "/messaging",
   "/dashboard",
   "/access",
 ] as const;
