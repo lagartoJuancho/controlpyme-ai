@@ -24,6 +24,7 @@ const auditoria: NavItem = { to: "/auditoria", label: "Auditoría" };
 
 /** Sections of Configuración. The short label is the sidebar; `title` is the top bar. */
 export const CONFIG_SECTIONS = [
+  { id: "empresa", label: "Empresa", title: "Empresa" },
   { id: "cuentas", label: "Cuentas", title: "Cuentas y cajas" },
   { id: "saldos", label: "Saldos", title: "Saldos" },
   { id: "clientes", label: "Clientes", title: "Clientes" },

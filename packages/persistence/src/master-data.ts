@@ -7,6 +7,8 @@
 import { assertIso4217CurrencyCode } from "@controlpyme/shared-kernel";
 import type pg from "pg";
 import { CommandInputError, executeCommand, type CommandSuccess } from "./command-runtime.js";
+import { formatCuit, normalizeCuit } from "./document-extraction.js";
+import { withTenantDbContext } from "./tenant-db-context.js";
 
 const DOCUMENTED_SALES_VAT_RATE = "0.21";
 
@@ -30,9 +32,15 @@ export type CompanyRegistration = CommandIdentity & {
   readonly legalName: string;
 };
 
+export type CompanyProfileUpdate = CommandIdentity & {
+  readonly legalName: string;
+  readonly taxId: string | null;
+};
+
 export type CompanyProfile = {
   readonly workspaceId: string;
   readonly legalName: string;
+  readonly taxId: string | null;
   readonly legalForm: "srl";
   readonly taxCondition: "responsable_inscripto";
   readonly salesVatRate: typeof DOCUMENTED_SALES_VAT_RATE;
@@ -113,7 +121,58 @@ export async function registerCompany(
          ) VALUES ($1, $2, 'srl', 'responsable_inscripto', $3::numeric, true, true, 'C', false)`,
         [input.workspaceId, legalName, DOCUMENTED_SALES_VAT_RATE],
       );
-      return companyProfile(input.workspaceId, legalName);
+      return companyProfile(input.workspaceId, legalName, null);
+    },
+  );
+}
+
+export async function readCompanyProfile(
+  pool: pg.Pool,
+  workspaceId: string,
+): Promise<CompanyProfile | null> {
+  return withTenantDbContext(pool, { tenantContext: { workspaceId } }, async (client) => {
+    const result = await client.query<{ legal_name: string; tax_id: string | null }>(
+      `SELECT legal_name, tax_id
+       FROM organization.company
+       WHERE workspace_id = $1`,
+      [workspaceId],
+    );
+    const row = result.rows[0];
+    if (row === undefined) {
+      return null;
+    }
+    return companyProfile(workspaceId, row.legal_name, row.tax_id);
+  });
+}
+
+export async function updateCompanyProfile(
+  pool: pg.Pool,
+  input: CompanyProfileUpdate,
+): Promise<CommandSuccess<CompanyProfile>> {
+  const legalName = requireText(input.legalName, "legalName");
+  const taxId = formatCompanyTaxId(input.taxId);
+  return executeCommand(
+    pool,
+    {
+      ...identity(input),
+      scope: "organization.company",
+      action: "organization.company.update_profile",
+      subjectType: "company",
+      subjectId: input.workspaceId,
+      outboxType: "organization.company.profile_updated",
+      payload: { legalName, taxId },
+    },
+    async (client) => {
+      const updated = await client.query(
+        `UPDATE organization.company
+         SET legal_name = $2, tax_id = $3
+         WHERE workspace_id = $1`,
+        [input.workspaceId, legalName, taxId],
+      );
+      if ((updated.rowCount ?? 0) !== 1) {
+        throw new MasterDataError("company profile is missing");
+      }
+      return companyProfile(input.workspaceId, legalName, taxId);
     },
   );
 }
@@ -282,10 +341,15 @@ export async function readSellerAssociation(
   return { outcome: "resolved", sellerId: first.party_id };
 }
 
-function companyProfile(workspaceId: string, legalName: string): CompanyProfile {
+function companyProfile(
+  workspaceId: string,
+  legalName: string,
+  taxId: string | null,
+): CompanyProfile {
   return {
     workspaceId,
     legalName,
+    taxId,
     legalForm: "srl",
     taxCondition: "responsable_inscripto",
     salesVatRate: DOCUMENTED_SALES_VAT_RATE,
@@ -313,6 +377,21 @@ function requireText(value: string, field: string): string {
     throw new CommandInputError(`${field} is required and must be at most 200 characters`);
   }
   return trimmed;
+}
+
+function formatCompanyTaxId(value: string | null): string | null {
+  if (value === null) {
+    return null;
+  }
+  const trimmed = value.trim();
+  if (trimmed === "") {
+    return null;
+  }
+  const digits = normalizeCuit(trimmed);
+  if (digits === null) {
+    throw new CommandInputError("taxId must be an 11-digit CUIT");
+  }
+  return formatCuit(digits);
 }
 
 function optionalText(value: string | undefined, field: string): string | null {

@@ -7,6 +7,10 @@ export function createEmptyCatalog(): CatalogRead {
     listSellers: async () => [],
     listSuppliers: async () => [],
     listPartners: async () => [],
+    readCompanyProfile: async () => null,
+    updateCompanyProfile: async () => {
+      throw new Error("catalog writes are unavailable");
+    },
     listAccounts: async () => [],
     listBalances: async () => [],
     readConsolidatedCash: async () => "0",

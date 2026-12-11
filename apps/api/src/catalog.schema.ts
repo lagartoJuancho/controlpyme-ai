@@ -83,6 +83,24 @@ export const registerPartnerBodySchema = z
   })
   .strict();
 
+export const companyProfileSchema = z.object({
+  legalName: z.string().min(1),
+  taxId: z.string().nullable(),
+});
+
+export const updateCompanyBodySchema = z
+  .object({
+    legalName: z.string().trim().min(1).max(200),
+    taxId: z.string().trim().max(20).nullable(),
+  })
+  .strict();
+
+export const updateCompanyResponseSchema = z.object({
+  replayed: z.boolean(),
+  commandId: z.uuid(),
+  company: companyProfileSchema,
+});
+
 export const registerPartyResponseSchema = z.object({
   replayed: z.boolean(),
   commandId: z.uuid(),

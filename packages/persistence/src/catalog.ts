@@ -68,8 +68,12 @@ import {
 } from "./sale-proposal.js";
 import {
   openFinancialAccount as openFinancialAccountCommand,
+  readCompanyProfile,
   readSellerAssociation,
   registerParty as registerPartyCommand,
+  updateCompanyProfile,
+  type CompanyProfile,
+  type CompanyProfileUpdate,
   type FinancialAccountOpening,
   type FinancialAccountRecord,
   type PartyRecord,
@@ -255,6 +259,8 @@ export type CatalogRead = {
   confirmExpense(input: ExpenseConfirmation): Promise<CommandSuccess<ConfirmedExpense>>;
   recordPayment(input: PaymentRecording): Promise<CommandSuccess<RecordedPayment>>;
   listPartners(workspaceId: string): Promise<CatalogParty[]>;
+  readCompanyProfile(workspaceId: string): Promise<CompanyProfile | null>;
+  updateCompanyProfile(input: CompanyProfileUpdate): Promise<CommandSuccess<CompanyProfile>>;
   listOpeningBalances(workspaceId: string): Promise<readonly ListedOpeningBalance[]>;
   listPartnerWithdrawals(workspaceId: string): Promise<readonly ListedPartnerWithdrawal[]>;
   listAccountTransfers(workspaceId: string): Promise<readonly ListedAccountTransfer[]>;
@@ -481,6 +487,8 @@ export function openCatalogRead(connectionString: string, storage?: BlobStore): 
     listSellers: (workspaceId) => listSellers(pool, workspaceId),
     listSuppliers: (workspaceId) => listSuppliers(pool, workspaceId),
     listPartners: (workspaceId) => listPartners(pool, workspaceId),
+    readCompanyProfile: (workspaceId) => readCompanyProfile(pool, workspaceId),
+    updateCompanyProfile: (input) => updateCompanyProfile(pool, input),
     listAccounts: (workspaceId) => listAccounts(pool, workspaceId),
     listBalances: (workspaceId) => listBalances(pool, workspaceId),
     readConsolidatedCash: (workspaceId) => readConsolidatedCash(pool, workspaceId),

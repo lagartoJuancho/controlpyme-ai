@@ -381,6 +381,10 @@ function catalog(overrides: Partial<CatalogRead> = {}): CatalogRead {
     listSellers: async () => [],
     listSuppliers: async () => [],
     listPartners: async () => [],
+    readCompanyProfile: async () => null,
+    updateCompanyProfile: async () => {
+      throw new Error("not used");
+    },
     listAccounts: async () => [],
     listBalances: async () => [],
     readConsolidatedCash: async () => "0",
