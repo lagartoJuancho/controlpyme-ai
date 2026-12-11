@@ -1,17 +1,46 @@
+import {
+  AlertTriangle,
+  ArrowLeftRight,
+  Ban,
+  Banknote,
+  HandCoins,
+  Lock,
+  Pencil,
+  Plus,
+  Repeat2,
+  ScrollText,
+  ShoppingBag,
+  Wallet,
+} from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import {
   Badge,
   Breakdown,
   Button,
+  Callout,
   CurrencyField,
+  DateInput,
   Drawer,
   EmptyState,
+  FilterBar,
+  FilterSelect,
+  FormFooter,
+  FormGrid,
+  FormSection,
+  IconButton,
+  MoneyInput,
   Notice,
   PageHeader,
+  RowActions,
+  SegmentedControl,
+  Select,
+  StatusIcon,
   Table,
   Tabs,
   Td,
+  TextInput,
   Th,
+  Truncate,
 } from "../components/ui/index.js";
 import { useToast } from "../components/ui/toast.js";
 import { loadMessage } from "../catalog/messages.js";
@@ -65,8 +94,28 @@ const STATE_TONE = {
   pending: "warning",
   partial: "info",
   collected: "success",
-  voided: "neutral",
+  voided: "danger",
 } as const;
+
+const MEDIUM_OPTIONS = [
+  { value: "transfer", label: "Transferencia", icon: ArrowLeftRight },
+  { value: "cash", label: "Efectivo", icon: Banknote },
+  { value: "check", label: "Cheque", icon: ScrollText },
+  { value: "canje", label: "Canje", icon: Repeat2 },
+] as const;
+
+const ACCOUNT_KIND_LABEL = { bank: "Banco", cash: "Efectivo", canje: "Canje" } as const;
+
+const WITHHOLDING_OPTIONS = [
+  { value: "", label: "Sin tipo" },
+  { value: "iibb", label: "IIBB" },
+  { value: "ganancias", label: "Ganancias" },
+  { value: "suss", label: "SUSS" },
+  { value: "iva", label: "IVA" },
+  { value: "otra", label: "Otra" },
+];
+
+const LOCKED_REASON = "No se puede editar ni anular porque ya tiene cobros o cheques";
 
 const loadAllChecks = () => loadChecks("");
 
@@ -193,11 +242,11 @@ export function SalesBoard({
           title="Ventas"
           description="Ventas confirmadas y lo que todavía falta cobrar."
           actions={
-            <>
-              {canConfirm || canPropose ? (
-                <Button onClick={() => setDrawer("venta")}>Nueva venta</Button>
-              ) : null}
-            </>
+            canConfirm || canPropose ? (
+              <Button icon={Plus} onClick={() => setDrawer("venta")}>
+                Nueva venta
+              </Button>
+            ) : undefined
           }
         />
         <Tabs
@@ -214,9 +263,9 @@ export function SalesBoard({
             { id: "cobros", label: "Cobros" },
           ]}
         />
-        <div className="mt-4">
+        <div className="mt-5">
           {tab === "confirmadas" ? (
-            <div className="grid gap-3">
+            <div className="grid gap-4">
               <PeriodFilter year={year} month={month} onYear={setYear} onMonth={setMonth} />
               <SaleTable
                 sales={sales}
@@ -261,7 +310,7 @@ export function SalesBoard({
             />
           ) : null}
           {tab === "cobros" ? (
-            <div className="grid gap-3">
+            <div className="grid gap-4">
               <PeriodFilter year={year} month={month} onYear={setYear} onMonth={setMonth} />
               <CollectionsView
                 sales={sales}
@@ -272,7 +321,16 @@ export function SalesBoard({
             </div>
           ) : null}
         </div>
-        <Drawer open={drawer === "venta"} title="Nueva venta" onClose={() => setDrawer(null)}>
+        <Drawer
+          open={drawer === "venta"}
+          title="Nueva venta"
+          description={
+            canConfirm
+              ? "Confirmar la venta abre la cuenta por cobrar. No mueve la caja ni emite factura."
+              : "Queda como borrador hasta que un administrador la confirme."
+          }
+          onClose={() => setDrawer(null)}
+        >
           {canConfirm && customers?.status === "ok" && sellers?.status === "ok" ? (
             <ConfirmSaleForm
               customers={activeCustomers}
@@ -302,7 +360,12 @@ export function SalesBoard({
             />
           ) : null}
         </Drawer>
-        <Drawer open={drawer === "cobro"} title="Registrar cobro" onClose={() => setDrawer(null)}>
+        <Drawer
+          open={drawer === "cobro"}
+          title="Registrar cobro"
+          description="Aplicá lo que entró a una venta con saldo pendiente."
+          onClose={() => setDrawer(null)}
+        >
           {(ready?.role === "ADMIN" || ready?.role === "OPERATOR" || ready?.role === "SELLER") &&
           ready !== undefined ? (
             <CollectForm
@@ -321,7 +384,12 @@ export function SalesBoard({
             />
           ) : null}
         </Drawer>
-        <Drawer open={drawer === "editar"} title="Editar venta" onClose={() => setDrawer(null)}>
+        <Drawer
+          open={drawer === "editar"}
+          title="Editar venta"
+          description={editing === null ? undefined : editing.description}
+          onClose={() => setDrawer(null)}
+        >
           {ready?.role === "ADMIN" &&
           editing !== null &&
           customers?.status === "ok" &&
@@ -336,7 +404,12 @@ export function SalesBoard({
             />
           ) : null}
         </Drawer>
-        <Drawer open={drawer === "anular"} title="Anular venta" onClose={() => setDrawer(null)}>
+        <Drawer
+          open={drawer === "anular"}
+          title="Anular venta"
+          description={voiding === null ? undefined : voiding.description}
+          onClose={() => setDrawer(null)}
+        >
           {ready?.role === "ADMIN" && voiding !== null ? (
             <VoidSaleForm
               key={voiding.saleId}
@@ -503,60 +576,68 @@ function ConfirmSaleForm({
     >
       <fieldset>
         <legend>{editing ? "Editar venta" : "Confirmar venta"}</legend>
-        <PartySelect
-          label="Cliente"
-          value={customerPartyId}
-          parties={customers}
-          onChange={setCustomerPartyId}
-        />
-        <PartySelect
-          label="Vendedor"
-          value={sellerPartyId}
-          parties={sellers}
-          onChange={setSellerPartyId}
-        />
-        <label>
-          Descripción
-          <input value={description} onChange={(event) => setDescription(event.target.value)} />
-        </label>
-        <label>
-          Fecha
-          <input
-            type="date"
-            value={saleDate}
-            onChange={(event) => setSaleDate(event.target.value)}
+        <FormSection title="Operación">
+          <PartySelect
+            label="Cliente"
+            value={customerPartyId}
+            parties={customers}
+            onChange={setCustomerPartyId}
           />
-        </label>
-        <label>
-          Vencimiento
-          <input type="date" value={dueDate} onChange={(event) => setDueDate(event.target.value)} />
-        </label>
-        <label>
-          Fecha estimada de cobro
-          <input
-            type="date"
+          <PartySelect
+            label="Vendedor"
+            value={sellerPartyId}
+            parties={sellers}
+            onChange={setSellerPartyId}
+          />
+          <TextInput
+            label="Descripción"
+            value={description}
+            placeholder="Qué se vendió"
+            onChange={(event) => setDescription(event.target.value)}
+          />
+        </FormSection>
+        <FormSection title="Fechas">
+          <FormGrid>
+            <DateInput
+              label="Fecha"
+              value={saleDate}
+              onChange={(event) => setSaleDate(event.target.value)}
+            />
+            <DateInput
+              label="Vencimiento"
+              value={dueDate}
+              onChange={(event) => setDueDate(event.target.value)}
+            />
+          </FormGrid>
+          <DateInput
+            label="Fecha estimada de cobro"
             value={expectedCashDate}
             onChange={(event) => setExpectedCashDate(event.target.value)}
           />
-        </label>
-        <CurrencyField value={currency} onChange={setCurrency} />
-        <label>
-          Neto
-          <input value={net} inputMode="decimal" onChange={(event) => setNet(event.target.value)} />
-        </label>
-        <p className="hint">
-          El IVA es 21 % y lo calcula el servidor.{" "}
-          {editing
-            ? "Solo se puede editar si todavía no tiene cobros ni cheques."
-            : "Confirmar no mueve la caja."}
-        </p>
-        <div className="form-footer">
-          {netPreview === undefined ? null : <Breakdown rows={saleBreakdown(netPreview)} />}
-          <Button type="submit" disabled={pending}>
+        </FormSection>
+        <FormSection title="Importe">
+          <CurrencyField value={currency} onChange={setCurrency} />
+          <MoneyInput
+            label="Neto"
+            currency={currency}
+            value={net}
+            placeholder="0,00"
+            hint={
+              editing
+                ? "El IVA es 21 % y lo calcula el servidor. Solo se puede editar si todavía no tiene cobros ni cheques."
+                : "El IVA es 21 % y lo calcula el servidor. Confirmar no mueve la caja."
+            }
+            onChange={(event) => setNet(event.target.value)}
+          />
+        </FormSection>
+        <FormFooter
+          summary={netPreview === undefined ? null : <Breakdown rows={saleBreakdown(netPreview)} />}
+          message={message}
+        >
+          <Button type="submit" pending={pending}>
             {editing ? "Guardar cambios" : "Confirmar venta"}
           </Button>
-          {message === undefined ? null : <p className="form-message">{message}</p>}
-        </div>
+        </FormFooter>
       </fieldset>
     </form>
   );
@@ -725,15 +806,20 @@ function CollectForm({
     >
       <fieldset>
         <legend>Cobrar</legend>
-        {sales.length === 0 ? (
-          <p className="form-message">No hay ventas con saldo para cobrar.</p>
-        ) : null}
-        <label>
-          Venta
-          <select
+        <FormSection title="Venta">
+          {sales.length === 0 ? <Notice>No hay ventas con saldo para cobrar.</Notice> : null}
+          <Select
+            label="Venta"
+            placeholder="Elegí una venta"
             value={saleId}
-            onChange={(event) => {
-              const next = event.target.value;
+            searchable={sales.length > 5}
+            searchPlaceholder="Buscar venta o cliente…"
+            options={sales.map((item) => ({
+              value: item.saleId,
+              label: item.description,
+              description: `${customerLabel(customers, item.customerPartyId)} · Saldo ${formatArsMinor(item.receivableOpenAmountMinor)}`,
+            }))}
+            onChange={(next) => {
               setSaleId(next);
               const open = sales.find((item) => item.saleId === next);
               const nextAmount =
@@ -741,27 +827,24 @@ function CollectForm({
               setAmount(nextAmount);
               setApplied(nextAmount);
             }}
-          >
-            <option value="">Elegí una venta</option>
-            {sales.map((item) => (
-              <option key={item.saleId} value={item.saleId}>
-                {item.description} · {formatArsMinor(item.receivableOpenAmountMinor)}
-              </option>
-            ))}
-          </select>
-        </label>
-        {sale === undefined ? null : (
-          <p className="hint">
-            Cliente: {customerName ?? sale.customerPartyId}. Saldo pendiente{" "}
-            {formatArsMinor(sale.receivableOpenAmountMinor)}.
-          </p>
-        )}
-        <label>
-          Medio
-          <select
+          />
+          {sale === undefined ? null : (
+            <p className="hint">
+              Cliente: {customerName ?? sale.customerPartyId}. Saldo pendiente{" "}
+              <span className="amount font-semibold text-ink-2">
+                {formatArsMinor(sale.receivableOpenAmountMinor)}
+              </span>
+              .
+            </p>
+          )}
+        </FormSection>
+        <FormSection title="Medio de cobro">
+          <SegmentedControl
+            label="Medio"
             value={medium}
-            onChange={(event) => {
-              const next = event.target.value;
+            fullWidth
+            options={MEDIUM_OPTIONS}
+            onChange={(next) => {
               setMedium(
                 next === "transfer" || next === "cash" || next === "canje" || next === "check"
                   ? next
@@ -769,112 +852,103 @@ function CollectForm({
               );
               setAccountId("");
             }}
-          >
-            <option value="transfer">Transferencia</option>
-            <option value="cash">Efectivo</option>
-            <option value="check">Cheque</option>
-            <option value="canje">Canje</option>
-          </select>
-        </label>
-        {byCheck ? null : (
-          <label>
-            Cuenta
-            <select value={accountId} onChange={(event) => setAccountId(event.target.value)}>
-              <option value="">Elegí una cuenta</option>
-              {visibleAccounts.map((item) => (
-                <option key={item.accountId} value={item.accountId}>
-                  {item.name} ·{" "}
-                  {item.kind === "bank" ? "Banco" : item.kind === "cash" ? "Efectivo" : "Canje"}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        {byCheck ? (
-          <>
-            <label>
-              Número
-              <input value={checkNumber} onChange={(event) => setCheckNumber(event.target.value)} />
-            </label>
-            <label>
-              Banco
-              <input value={issuerBank} onChange={(event) => setIssuerBank(event.target.value)} />
-            </label>
-            <label>
-              Emisión
-              <input
-                type="date"
-                value={issueDate}
-                onChange={(event) => setIssueDate(event.target.value)}
-              />
-            </label>
-            <label>
-              Vencimiento
-              <input
-                type="date"
-                value={dueDate}
-                onChange={(event) => setDueDate(event.target.value)}
-              />
-            </label>
-          </>
-        ) : null}
-        <label>
-          Importe
-          <input
-            value={amount}
-            inputMode="decimal"
-            onChange={(event) => setAmount(event.target.value)}
           />
-        </label>
-        {canSplit ? (
-          <label>
-            Aplicar a la venta
-            <input
-              value={applied}
-              inputMode="decimal"
-              onChange={(event) => setApplied(event.target.value)}
+          {byCheck ? null : (
+            <Select
+              label="Cuenta"
+              placeholder="Elegí una cuenta"
+              value={accountId}
+              emptyMessage="No hay cuentas activas para este medio."
+              options={visibleAccounts.map((item) => ({
+                value: item.accountId,
+                label: item.name,
+                description: ACCOUNT_KIND_LABEL[item.kind],
+                icon: Wallet,
+              }))}
+              onChange={setAccountId}
             />
-          </label>
-        ) : null}
-        <label>
-          Fecha
-          <input
-            type="date"
-            value={collectionDate}
-            onChange={(event) => setCollectionDate(event.target.value)}
+          )}
+          {byCheck ? (
+            <>
+              <FormGrid>
+                <TextInput
+                  label="Número"
+                  value={checkNumber}
+                  onChange={(event) => setCheckNumber(event.target.value)}
+                />
+                <TextInput
+                  label="Banco"
+                  value={issuerBank}
+                  onChange={(event) => setIssuerBank(event.target.value)}
+                />
+              </FormGrid>
+              <FormGrid>
+                <DateInput
+                  label="Emisión"
+                  value={issueDate}
+                  onChange={(event) => setIssueDate(event.target.value)}
+                />
+                <DateInput
+                  label="Vencimiento"
+                  value={dueDate}
+                  onChange={(event) => setDueDate(event.target.value)}
+                />
+              </FormGrid>
+            </>
+          ) : null}
+        </FormSection>
+        <FormSection title="Importe">
+          <FormGrid>
+            <MoneyInput
+              label="Importe"
+              currency={currency}
+              value={amount}
+              placeholder="0,00"
+              onChange={(event) => setAmount(event.target.value)}
+            />
+            {canSplit ? (
+              <MoneyInput
+                label="Aplicar a la venta"
+                currency={currency}
+                value={applied}
+                placeholder="0,00"
+                onChange={(event) => setApplied(event.target.value)}
+              />
+            ) : null}
+          </FormGrid>
+          <FormGrid>
+            <DateInput
+              label="Fecha"
+              value={collectionDate}
+              onChange={(event) => setCollectionDate(event.target.value)}
+            />
+            <CurrencyField value={currency} onChange={setCurrency} />
+          </FormGrid>
+          <TextInput
+            label="Nota"
+            value={note}
+            placeholder="Opcional"
+            onChange={(event) => setNote(event.target.value)}
           />
-        </label>
-        <CurrencyField value={currency} onChange={setCurrency} />
-        <label>
-          Nota
-          <input value={note} onChange={(event) => setNote(event.target.value)} />
-        </label>
+        </FormSection>
         {canje ? null : (
-          <fieldset>
-            <legend>Retenciones</legend>
-            <label>
-              Retención
-              <input
+          <FormSection title="Retenciones">
+            <FormGrid>
+              <MoneyInput
+                label="Retención"
+                currency={currency}
                 value={withholding}
-                inputMode="decimal"
+                placeholder="0,00"
                 onChange={(event) => setWithholding(event.target.value)}
               />
-            </label>
-            <label>
-              Tipo de retención
-              <select
+              <Select
+                label="Tipo de retención"
                 value={withholdingKind}
-                onChange={(event) => setWithholdingKind(event.target.value as "" | WithholdingKind)}
-              >
-                <option value="">Sin tipo</option>
-                <option value="iibb">IIBB</option>
-                <option value="ganancias">Ganancias</option>
-                <option value="suss">SUSS</option>
-                <option value="iva">IVA</option>
-                <option value="otra">Otra</option>
-              </select>
-            </label>
-          </fieldset>
+                options={WITHHOLDING_OPTIONS}
+                onChange={(next) => setWithholdingKind(next as "" | WithholdingKind)}
+              />
+            </FormGrid>
+          </FormSection>
         )}
         {canje ? (
           <p className="hint">El canje cancela la deuda y no entra en la caja.</p>
@@ -885,29 +959,32 @@ function CollectForm({
               : "Si aplicás menos de lo cobrado, el resto queda como saldo a favor del cliente. La retención no entra en la caja."}
           </p>
         )}
-        <div className="form-footer">
-          {(() => {
+        <FormFooter
+          message={message}
+          summary={(() => {
             const receivedMinor = parseArsToMinor(amount);
             if (receivedMinor === undefined || withheld === null) {
               return null;
             }
             const cancels = (BigInt(receivedMinor) + withheld).toString();
             return (
-              <p className="rounded-xl bg-[#F6F6FF] px-3 py-2.5 text-sm font-medium">
-                Cancela {formatArsMinor(cancels)} de la cuenta por cobrar.{" "}
-                {byCheck
-                  ? `Queda en cartera ${formatArsMinor(receivedMinor)}.`
-                  : canje
-                    ? "El canje no entra en la caja."
-                    : `Entra en caja ${formatArsMinor(receivedMinor)}.`}
-              </p>
+              <Callout icon={HandCoins}>
+                <p className="font-medium">
+                  Cancela {formatArsMinor(cancels)} de la cuenta por cobrar.{" "}
+                  {byCheck
+                    ? `Queda en cartera ${formatArsMinor(receivedMinor)}.`
+                    : canje
+                      ? "El canje no entra en la caja."
+                      : `Entra en caja ${formatArsMinor(receivedMinor)}.`}
+                </p>
+              </Callout>
             );
           })()}
-          <Button type="submit" disabled={pending || sales.length === 0}>
+        >
+          <Button type="submit" pending={pending} disabled={sales.length === 0}>
             Guardar cobro
           </Button>
-          {message === undefined ? null : <p className="form-message">{message}</p>}
-        </div>
+        </FormFooter>
       </fieldset>
     </form>
   );
@@ -941,10 +1018,16 @@ function SaleTable({
     return <Notice>{loadMessage(sales)}</Notice>;
   }
   if (sales.data.length === 0) {
-    return <EmptyState title="Todavía no hay ventas confirmadas." />;
+    return (
+      <EmptyState
+        icon={ShoppingBag}
+        title="Todavía no hay ventas confirmadas."
+        detail="Las ventas del período aparecen acá apenas se confirman."
+      />
+    );
   }
   return (
-    <Table label="Ventas confirmadas">
+    <Table label="Ventas confirmadas" compact>
       <thead>
         <tr>
           <Th>Fecha</Th>
@@ -956,20 +1039,46 @@ function SaleTable({
           <Th numeric>Total</Th>
           <Th numeric>Pendiente</Th>
           <Th>Estado</Th>
-          {canCollect || canChange ? <Th>Acciones</Th> : null}
+          {canCollect || canChange ? <Th className="w-28 min-w-28 !text-right">Acciones</Th> : null}
         </tr>
       </thead>
       <tbody>
         {sales.data.map((sale) => (
           <tr key={sale.saleId}>
             <Td className="whitespace-nowrap">{formatDay(sale.saleDate)}</Td>
-            <Td>{customerName.get(sale.customerPartyId) ?? sale.customerPartyId}</Td>
-            <Td>{sellerName.get(sale.sellerPartyId) ?? sale.sellerPartyId}</Td>
-            <Td className="min-w-40">{sale.description}</Td>
+            <Td>
+              <Truncate
+                text={customerName.get(sale.customerPartyId) ?? sale.customerPartyId}
+                className="max-w-18 min-[1440px]:max-w-28 2xl:max-w-44"
+              />
+            </Td>
+            <Td>
+              <Truncate
+                text={sellerName.get(sale.sellerPartyId) ?? sale.sellerPartyId}
+                className="max-w-18 min-[1440px]:max-w-28 2xl:max-w-44"
+              />
+            </Td>
+            <Td>
+              <Truncate
+                text={sale.description}
+                className="max-w-24 min-[1440px]:max-w-40 2xl:max-w-64"
+              />
+            </Td>
             <Td numeric>{formatArsMinor(sale.netAmountMinor)}</Td>
             <Td numeric>{formatArsMinor(sale.vatAmountMinor)}</Td>
-            <Td numeric>{formatArsMinor(sale.totalAmountMinor)}</Td>
-            <Td numeric>{formatArsMinor(sale.receivableOpenAmountMinor)}</Td>
+            <Td numeric className="font-semibold">
+              {formatArsMinor(sale.totalAmountMinor)}
+            </Td>
+            <Td
+              numeric
+              className={
+                openMinor(sale.receivableOpenAmountMinor) && sale.collectionState !== "voided"
+                  ? "text-pending"
+                  : "text-ink-3"
+              }
+            >
+              {formatArsMinor(sale.receivableOpenAmountMinor)}
+            </Td>
             <Td>
               <Badge tone={STATE_TONE[sale.collectionState]}>
                 {STATE_LABEL[sale.collectionState]}
@@ -1006,18 +1115,21 @@ function PartySelect({
   onChange: (value: string) => void;
 }) {
   return (
-    <label>
-      {label}
-      <select value={value} onChange={(event) => onChange(event.target.value)}>
-        <option value="">{label === "Cliente" ? "Elegí un cliente" : "Elegí un vendedor"}</option>
-        {parties.map((party) => (
-          <option key={party.partyId} value={party.partyId}>
-            {party.displayName}
-          </option>
-        ))}
-      </select>
-    </label>
+    <Select
+      label={label}
+      placeholder={label === "Cliente" ? "Elegí un cliente" : "Elegí un vendedor"}
+      value={value}
+      searchable={parties.length > 5}
+      searchPlaceholder={label === "Cliente" ? "Buscar cliente…" : "Buscar vendedor…"}
+      emptyMessage={label === "Cliente" ? "No hay clientes activos." : "No hay vendedores activos."}
+      options={parties.map((party) => ({ value: party.partyId, label: party.displayName }))}
+      onChange={onChange}
+    />
   );
+}
+
+function customerLabel(customers: CatalogParty[], partyId: string): string {
+  return customers.find((party) => party.partyId === partyId)?.displayName ?? "Cliente";
 }
 
 function outcomeMessage(outcome: Exclude<SalesOutcome, "ok">): string {
@@ -1055,26 +1167,25 @@ function SaleActions({
   const clean =
     sale.collectionState === "pending" && sale.receivableOpenAmountMinor === sale.totalAmountMinor;
   return (
-    <div className="flex flex-wrap gap-1.5">
+    <RowActions>
       {canCollect && open && sale.collectionState !== "voided" && onCollect !== undefined ? (
-        <Button variant="secondary" onClick={() => onCollect(sale)}>
-          Cobrar
-        </Button>
+        <IconButton
+          label="Cobrar"
+          icon={HandCoins}
+          tone="primary"
+          onClick={() => onCollect(sale)}
+        />
       ) : null}
       {canChange && clean && onEdit !== undefined && onVoid !== undefined ? (
         <>
-          <Button variant="secondary" onClick={() => onEdit(sale)}>
-            Editar
-          </Button>
-          <Button variant="danger" onClick={() => onVoid(sale)}>
-            Anular
-          </Button>
+          <IconButton label="Editar" icon={Pencil} onClick={() => onEdit(sale)} />
+          <IconButton label="Anular" icon={Ban} tone="danger" onClick={() => onVoid(sale)} />
         </>
       ) : null}
       {canChange && !clean && sale.collectionState !== "voided" ? (
-        <span className="text-xs text-[#6C6575]">Tiene cobros o cheques</span>
+        <StatusIcon label={LOCKED_REASON} icon={Lock} />
       ) : null}
-    </div>
+    </RowActions>
   );
 }
 
@@ -1120,20 +1231,36 @@ function VoidSaleForm({
     >
       <fieldset>
         <legend>Anular {sale.description}</legend>
-        <p className="hint">
-          La venta queda anulada, sin borrarla. Deja de sumar en Inicio, en el IVA estimado y en las
-          comisiones. Solo se puede anular si todavía no tiene cobros ni cheques.
-        </p>
-        <label>
-          Motivo (opcional)
-          <input value={reason} onChange={(event) => setReason(event.target.value)} />
-        </label>
-        <div className="form-footer">
-          <Button type="submit" variant="danger" disabled={pending}>
+        <div className="flex items-start gap-3 rounded-xl border border-negative-line bg-negative-soft px-4 py-3 text-body-sm text-negative">
+          <AlertTriangle size={16} aria-hidden="true" className="mt-0.5 shrink-0" />
+          <p>
+            La venta queda anulada, sin borrarla. Deja de sumar en Inicio, en el IVA estimado y en
+            las comisiones. Solo se puede anular si todavía no tiene cobros ni cheques.
+          </p>
+        </div>
+        <dl className="grid grid-cols-2 gap-3 rounded-xl border border-line-soft bg-surface-sunken px-4 py-3 text-body-sm">
+          <div>
+            <dt className="text-micro text-ink-3 uppercase">Fecha</dt>
+            <dd className="amount mt-0.5 font-medium text-ink">{formatDay(sale.saleDate)}</dd>
+          </div>
+          <div className="text-right">
+            <dt className="text-micro text-ink-3 uppercase">Total</dt>
+            <dd className="amount mt-0.5 font-semibold text-ink">
+              {formatArsMinor(sale.totalAmountMinor)}
+            </dd>
+          </div>
+        </dl>
+        <TextInput
+          label="Motivo (opcional)"
+          value={reason}
+          placeholder="Por qué se anula"
+          onChange={(event) => setReason(event.target.value)}
+        />
+        <FormFooter message={message}>
+          <Button type="submit" variant="danger" icon={Ban} pending={pending}>
             Anular venta
           </Button>
-          {message === undefined ? null : <p className="form-message">{message}</p>}
-        </div>
+        </FormFooter>
       </fieldset>
     </form>
   );
@@ -1153,29 +1280,26 @@ function PeriodFilter({
   const current = Number(argentinaToday().slice(0, 4));
   const years = [current - 1, current, current + 1];
   return (
-    <div className="flex flex-wrap gap-3">
-      <label>
-        Año
-        <select value={year} onChange={(event) => onYear(event.target.value)}>
-          {years.map((item) => (
-            <option key={item} value={String(item)}>
-              {item}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label>
-        Mes
-        <select value={month} onChange={(event) => onMonth(event.target.value)}>
-          <option value="all">Todos</option>
-          {MONTHS.map((label, index) => (
-            <option key={label} value={String(index + 1)}>
-              {label}
-            </option>
-          ))}
-        </select>
-      </label>
-    </div>
+    <FilterBar>
+      <FilterSelect
+        label="Año"
+        value={year}
+        className="w-28"
+        onChange={onYear}
+        options={years.map((item) => ({ value: String(item), label: String(item) }))}
+      />
+      <FilterSelect
+        label="Mes"
+        value={month}
+        className="w-40"
+        searchable={false}
+        onChange={onMonth}
+        options={[
+          { value: "all", label: "Todos los meses" },
+          ...MONTHS.map((label, index) => ({ value: String(index + 1), label })),
+        ]}
+      />
+    </FilterBar>
   );
 }
 

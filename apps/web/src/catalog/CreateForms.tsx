@@ -1,5 +1,13 @@
+import { Banknote, Landmark, Repeat2 } from "lucide-react";
 import { useState } from "react";
-import { Button, CurrencyField } from "../components/ui/index.js";
+import {
+  Button,
+  Checkbox,
+  CurrencyField,
+  FormFooter,
+  SegmentedControl,
+  TextInput,
+} from "../components/ui/index.js";
 import type { CreateOutcome } from "./load.js";
 
 type PartyRole = "customer" | "seller" | "supplier";
@@ -72,29 +80,28 @@ export function PartyCreateForm({
     >
       <fieldset>
         <legend>{legend}</legend>
-        <label>
-          Nombre
-          <input
-            name="displayName"
-            value={displayName}
-            maxLength={200}
-            required
-            onChange={(event) => setDisplayName(event.target.value)}
-          />
-        </label>
-        <label>
-          Identificación fiscal
-          <input
-            name="taxId"
-            value={taxId}
-            maxLength={200}
-            onChange={(event) => setTaxId(event.target.value)}
-          />
-        </label>
-        <Button type="submit" disabled={pending} className="justify-self-start">
-          {submitLabel}
-        </Button>
-        {message === undefined ? null : <p className="form-message">{message}</p>}
+        <TextInput
+          label="Nombre"
+          name="displayName"
+          value={displayName}
+          maxLength={200}
+          required
+          placeholder="Razón social o nombre"
+          onChange={(event) => setDisplayName(event.target.value)}
+        />
+        <TextInput
+          label="Identificación fiscal"
+          name="taxId"
+          value={taxId}
+          maxLength={200}
+          placeholder="CUIT o DNI (opcional)"
+          onChange={(event) => setTaxId(event.target.value)}
+        />
+        <FormFooter message={message}>
+          <Button type="submit" pending={pending}>
+            {submitLabel}
+          </Button>
+        </FormFooter>
       </fieldset>
     </form>
   );
@@ -160,54 +167,48 @@ export function AccountCreateForm({ submit, onSaved }: AccountCreateFormProps) {
     >
       <fieldset>
         <legend>Nueva cuenta</legend>
-        <label>
-          Nombre
-          <input
-            name="name"
-            value={name}
-            maxLength={200}
-            required
-            onChange={(event) => setName(event.target.value)}
-          />
-        </label>
-        <label>
-          Tipo
-          <select
-            name="kind"
-            value={kind}
-            onChange={(event) => {
-              const next = event.target.value;
-              if (next === "bank" || next === "cash" || next === "canje") {
-                setKind(next);
-                if (next === "canje") {
-                  setIncludedInCash(false);
-                }
+        <TextInput
+          label="Nombre"
+          name="name"
+          value={name}
+          maxLength={200}
+          required
+          placeholder="Ej.: Banco Galicia, Caja chica"
+          onChange={(event) => setName(event.target.value)}
+        />
+        <SegmentedControl
+          label="Tipo"
+          name="kind"
+          value={kind}
+          fullWidth
+          options={[
+            { value: "cash", label: "Efectivo", icon: Banknote },
+            { value: "bank", label: "Banco", icon: Landmark },
+            { value: "canje", label: "Canje", icon: Repeat2 },
+          ]}
+          onChange={(next) => {
+            if (next === "bank" || next === "cash" || next === "canje") {
+              setKind(next);
+              if (next === "canje") {
+                setIncludedInCash(false);
               }
-            }}
-          >
-            <option value="cash">Efectivo</option>
-            <option value="bank">Banco</option>
-            <option value="canje">Canje</option>
-          </select>
-        </label>
+            }
+          }}
+        />
         <CurrencyField value={currency} onChange={setCurrency} />
-        <label className="check">
-          <input
-            name="includedInCash"
-            type="checkbox"
-            checked={included}
-            disabled={kind === "canje"}
-            onChange={(event) => setIncludedInCash(event.target.checked)}
-          />
-          Entra en la caja consolidada
-        </label>
-        {kind === "canje" ? (
-          <p className="hint">El canje no mueve caja y queda afuera del total.</p>
-        ) : null}
-        <Button type="submit" disabled={pending} className="justify-self-start">
-          Guardar cuenta
-        </Button>
-        {message === undefined ? null : <p className="form-message">{message}</p>}
+        <Checkbox
+          label="Entra en la caja consolidada"
+          name="includedInCash"
+          checked={included}
+          disabled={kind === "canje"}
+          hint={kind === "canje" ? "El canje no mueve caja y queda afuera del total." : undefined}
+          onChange={(event) => setIncludedInCash(event.target.checked)}
+        />
+        <FormFooter message={message}>
+          <Button type="submit" pending={pending}>
+            Guardar cuenta
+          </Button>
+        </FormFooter>
       </fieldset>
     </form>
   );

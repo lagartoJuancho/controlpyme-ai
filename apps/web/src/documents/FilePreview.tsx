@@ -10,7 +10,7 @@ export function FilePreview({ documentId, filename }: { documentId: string; file
       <img
         src={url}
         alt={`Vista previa de ${filename}`}
-        className="max-h-[32rem] w-full rounded-xl border border-[#E5E0D8] bg-white object-contain"
+        className="max-h-[36rem] w-full rounded-xl border border-line bg-surface-sunken object-contain"
       />
     );
   }
@@ -67,14 +67,14 @@ function PdfPreview({ url, filename }: { url: string; filename: string }) {
     <iframe
       src={source}
       title={`Vista previa de ${filename}`}
-      className="h-[32rem] w-full rounded-xl border border-[#E5E0D8] bg-white"
+      className="h-[36rem] w-full rounded-xl border border-line bg-surface-sunken"
     />
   );
 }
 
 function NoPreview() {
   return (
-    <p className="rounded-xl border border-dashed border-[#D6D0C8] bg-white px-4 py-8 text-center text-sm text-[#6B6578]">
+    <p className="rounded-xl border border-dashed border-line-strong bg-surface-sunken px-4 py-12 text-center text-body-sm text-ink-3">
       No hay vista previa. Descargá el archivo para verlo.
     </p>
   );

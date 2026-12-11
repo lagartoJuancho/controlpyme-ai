@@ -65,9 +65,7 @@ describe("catalog creates", () => {
       />,
     );
     const form = await screen.findByRole("group", { name: "Nueva cuenta" });
-    fireEvent.change(within(form).getByRole("combobox", { name: "Tipo" }), {
-      target: { value: "canje" },
-    });
+    fireEvent.click(within(form).getByRole("radio", { name: "Canje" }));
     const included = within(form).getByRole("checkbox", { name: "Entra en la caja consolidada" });
     expect(included).toBeDisabled();
     expect(included).not.toBeChecked();

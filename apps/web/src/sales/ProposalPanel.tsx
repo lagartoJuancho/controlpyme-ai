@@ -1,3 +1,4 @@
+import { Check, FileClock, Pencil, Trash2, UserRound } from "lucide-react";
 import { useState } from "react";
 import type { CatalogParty, CatalogSeller, LoadResult } from "../catalog/types.js";
 import { loadMessage } from "../catalog/messages.js";
@@ -5,12 +6,22 @@ import {
   Badge,
   Breakdown,
   Button,
-  Card,
+  ConfirmDialog,
   CurrencyField,
+  DateInput,
   Drawer,
   EmptyState,
+  FormFooter,
+  FormGrid,
+  FormMessage,
+  FormSection,
+  IconButton,
+  MoneyInput,
   Notice,
+  RowActions,
   SectionHeader,
+  Select,
+  TextInput,
 } from "../components/ui/index.js";
 import { useToast } from "../components/ui/toast.js";
 import { formatDay } from "../dashboard/range.js";
@@ -81,53 +92,66 @@ export function ProposalPanel({
       )}
       {hideList ? null : (
         <div>
-          <SectionHeader title="Borradores pendientes" />
+          <SectionHeader
+            title="Borradores pendientes"
+            description="Ventas cargadas por vendedores. No calculan IVA ni abren cuenta por cobrar hasta confirmarlas."
+          />
           {proposals === undefined ? (
             <Notice>Cargando borradores…</Notice>
           ) : proposals.status !== "ok" ? (
             <Notice>{loadMessage(proposals)}</Notice>
           ) : proposals.data.length === 0 ? (
-            <EmptyState title="No hay borradores pendientes." />
+            <EmptyState
+              icon={FileClock}
+              title="No hay borradores pendientes."
+              detail="Cuando un vendedor cargue una venta, la vas a ver acá para confirmarla."
+            />
           ) : (
             <ul className="grid gap-3">
               {proposals.data.map((proposal) => (
-                <li key={proposal.proposalId}>
-                  <Card>
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <p className="font-semibold">{proposal.description}</p>
-                        <p className="mt-0.5 text-sm text-[#6B6578]">
-                          {customerName.get(proposal.customerPartyId) ?? "Cliente"} ·{" "}
-                          {sellerName.get(proposal.sellerPartyId) ?? "Vendedor"} ·{" "}
-                          {formatDay(proposal.saleDate)} · vence {formatDay(proposal.dueDate)}
-                        </p>
-                        <p className="mt-1">
-                          <Badge tone="warning">
-                            Pendiente · versión {proposal.currentVersion}
-                          </Badge>
-                        </p>
+                <li
+                  key={proposal.proposalId}
+                  className="rounded-2xl border border-line bg-surface shadow-xs transition-shadow hover:shadow-sm"
+                >
+                  <div className="flex flex-wrap items-start justify-between gap-4 px-5 py-4">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-body font-semibold text-ink">{proposal.description}</p>
+                        <Badge tone="neutral">Borrador · v{proposal.currentVersion}</Badge>
                       </div>
-                      <p className="text-right">
-                        <span className="amount block text-lg font-semibold whitespace-nowrap">
-                          {formatArsMinor(proposal.netAmountMinor)}
+                      <p className="mt-1 flex flex-wrap items-center gap-x-2 text-body-sm text-ink-3">
+                        <span className="inline-flex items-center gap-1">
+                          <UserRound size={13} aria-hidden="true" />
+                          {customerName.get(proposal.customerPartyId) ?? "Cliente"}
                         </span>
-                        <span className="text-xs text-[#6B6578]">Neto, sin IVA</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{sellerName.get(proposal.sellerPartyId) ?? "Vendedor"}</span>
+                        <span aria-hidden="true">·</span>
+                        <span className="amount">
+                          {formatDay(proposal.saleDate)} · vence {formatDay(proposal.dueDate)}
+                        </span>
                       </p>
                     </div>
-                    {role === "ADMIN" ? (
-                      <ResolutionButtons
-                        key={`${proposal.proposalId}:${proposal.currentVersion}`}
-                        proposal={proposal}
-                        confirmProposal={confirmProposal}
-                        rejectProposal={rejectProposal}
-                        onEdit={() => setEditingId(proposal.proposalId)}
-                        onSaved={(message) => {
-                          toast(message);
-                          onSaved();
-                        }}
-                      />
-                    ) : null}
-                  </Card>
+                    <p className="text-right">
+                      <span className="amount block text-title font-semibold whitespace-nowrap text-ink">
+                        {formatArsMinor(proposal.netAmountMinor)}
+                      </span>
+                      <span className="text-micro text-ink-3 uppercase">Neto, sin IVA</span>
+                    </p>
+                  </div>
+                  {role === "ADMIN" ? (
+                    <ResolutionButtons
+                      key={`${proposal.proposalId}:${proposal.currentVersion}`}
+                      proposal={proposal}
+                      confirmProposal={confirmProposal}
+                      rejectProposal={rejectProposal}
+                      onEdit={() => setEditingId(proposal.proposalId)}
+                      onSaved={(message) => {
+                        toast(message);
+                        onSaved();
+                      }}
+                    />
+                  ) : null}
                 </li>
               ))}
             </ul>
@@ -137,6 +161,7 @@ export function ProposalPanel({
       <Drawer
         open={editing !== undefined}
         title="Editar borrador"
+        description="La versión anterior queda guardada."
         onClose={() => setEditingId(null)}
       >
         {editing === undefined ? null : (
@@ -269,62 +294,72 @@ function ProposalForm({
     >
       <fieldset>
         <legend>{legend}</legend>
-        <PartySelect
-          label="Cliente"
-          value={customerPartyId}
-          parties={customers}
-          onChange={setCustomerPartyId}
-        />
-        {lockedSellerId === undefined ? (
+        <FormSection title="Operación">
           <PartySelect
-            label="Vendedor"
-            value={sellerPartyId}
-            parties={sellers}
-            onChange={setSellerPartyId}
+            label="Cliente"
+            value={customerPartyId}
+            parties={customers}
+            onChange={setCustomerPartyId}
           />
-        ) : (
-          <p className="text-sm">
-            Vendedor:{" "}
-            {sellers.find((party) => party.partyId === lockedSellerId)?.displayName ?? "Tu usuario"}
-          </p>
-        )}
-        <label>
-          Descripción
-          <input value={description} onChange={(event) => setDescription(event.target.value)} />
-        </label>
-        <label>
-          Fecha
-          <input
-            type="date"
-            value={saleDate}
-            onChange={(event) => setSaleDate(event.target.value)}
+          {lockedSellerId === undefined ? (
+            <PartySelect
+              label="Vendedor"
+              value={sellerPartyId}
+              parties={sellers}
+              onChange={setSellerPartyId}
+            />
+          ) : (
+            <p className="text-body-sm text-ink-2">
+              Vendedor:{" "}
+              {sellers.find((party) => party.partyId === lockedSellerId)?.displayName ??
+                "Tu usuario"}
+            </p>
+          )}
+          <TextInput
+            label="Descripción"
+            value={description}
+            placeholder="Qué se vendió"
+            onChange={(event) => setDescription(event.target.value)}
           />
-        </label>
-        <label>
-          Vencimiento
-          <input type="date" value={dueDate} onChange={(event) => setDueDate(event.target.value)} />
-        </label>
-        <label>
-          Fecha estimada de cobro
-          <input
-            type="date"
+        </FormSection>
+        <FormSection title="Fechas">
+          <FormGrid>
+            <DateInput
+              label="Fecha"
+              value={saleDate}
+              onChange={(event) => setSaleDate(event.target.value)}
+            />
+            <DateInput
+              label="Vencimiento"
+              value={dueDate}
+              onChange={(event) => setDueDate(event.target.value)}
+            />
+          </FormGrid>
+          <DateInput
+            label="Fecha estimada de cobro"
             value={expectedCashDate}
             onChange={(event) => setExpectedCashDate(event.target.value)}
           />
-        </label>
-        <CurrencyField value={currency} onChange={setCurrency} />
-        <label>
-          Neto
-          <input value={net} inputMode="decimal" onChange={(event) => setNet(event.target.value)} />
-        </label>
+        </FormSection>
+        <FormSection title="Importe">
+          <CurrencyField value={currency} onChange={setCurrency} />
+          <MoneyInput
+            label="Neto"
+            currency={currency}
+            value={net}
+            placeholder="0,00"
+            onChange={(event) => setNet(event.target.value)}
+          />
+        </FormSection>
         {note === undefined ? null : <p className="hint">{note}</p>}
-        <div className="form-footer">
-          {netPreview === undefined ? null : <Breakdown rows={saleBreakdown(netPreview)} />}
-          <Button type="submit" disabled={pending}>
+        <FormFooter
+          summary={netPreview === undefined ? null : <Breakdown rows={saleBreakdown(netPreview)} />}
+          message={message}
+        >
+          <Button type="submit" pending={pending}>
             {legend}
           </Button>
-          {message === undefined ? null : <p className="form-message">{message}</p>}
-        </div>
+        </FormFooter>
       </fieldset>
     </form>
   );
@@ -347,6 +382,7 @@ function ResolutionButtons({
   const [rejectCommand] = useState(newCommand);
   const [message, setMessage] = useState<string | undefined>();
   const [pending, setPending] = useState(false);
+  const [confirmingReject, setConfirmingReject] = useState(false);
 
   function run(
     command: { idempotencyKey: string },
@@ -374,34 +410,46 @@ function ResolutionButtons({
   }
 
   return (
-    <div className="mt-3 grid gap-2 border-t border-[#E5E0D8] pt-3">
-      <div className="flex flex-wrap gap-2">
-        <Button
-          disabled={pending}
-          onClick={() =>
-            run(
-              confirmCommand,
-              confirmProposal,
-              "Borrador confirmado. El IVA y la cuenta por cobrar se calculan ahora, sin emitir factura.",
-            )
-          }
-        >
-          Confirmar
-        </Button>
-        <Button variant="secondary" disabled={pending} onClick={onEdit}>
-          Editar
-        </Button>
-        <Button
-          variant="danger"
-          disabled={pending}
-          onClick={() =>
-            run(rejectCommand, rejectProposal, "Borrador rechazado. No se generó una venta.")
-          }
-        >
-          Eliminar
-        </Button>
+    <div className="grid gap-2 border-t border-line-soft bg-surface-sunken px-5 py-2.5 sm:rounded-b-2xl">
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-caption text-ink-3">Confirmar abre la cuenta por cobrar.</p>
+        <RowActions>
+          <IconButton
+            label="Confirmar"
+            icon={Check}
+            tone="primary"
+            disabled={pending}
+            onClick={() =>
+              run(
+                confirmCommand,
+                confirmProposal,
+                "Borrador confirmado. El IVA y la cuenta por cobrar se calculan ahora, sin emitir factura.",
+              )
+            }
+          />
+          <IconButton label="Editar" icon={Pencil} disabled={pending} onClick={onEdit} />
+          <IconButton
+            label="Eliminar"
+            icon={Trash2}
+            tone="danger"
+            disabled={pending}
+            onClick={() => setConfirmingReject(true)}
+          />
+        </RowActions>
       </div>
-      {message === undefined ? null : <p className="text-sm text-[#4E4859]">{message}</p>}
+      {message === undefined ? null : <FormMessage>{message}</FormMessage>}
+      <ConfirmDialog
+        open={confirmingReject}
+        title="¿Eliminar este borrador?"
+        description={`“${proposal.description}” se rechaza y no genera una venta. El vendedor puede cargarlo de nuevo.`}
+        confirmLabel="Eliminar borrador"
+        pending={pending}
+        onCancel={() => setConfirmingReject(false)}
+        onConfirm={() => {
+          setConfirmingReject(false);
+          run(rejectCommand, rejectProposal, "Borrador rechazado. No se generó una venta.");
+        }}
+      />
     </div>
   );
 }
@@ -418,17 +466,16 @@ function PartySelect({
   onChange: (value: string) => void;
 }) {
   return (
-    <label>
-      {label}
-      <select value={value} onChange={(event) => onChange(event.target.value)}>
-        <option value="">{label === "Cliente" ? "Elegí un cliente" : "Elegí un vendedor"}</option>
-        {parties.map((party) => (
-          <option key={party.partyId} value={party.partyId}>
-            {party.displayName}
-          </option>
-        ))}
-      </select>
-    </label>
+    <Select
+      label={label}
+      placeholder={label === "Cliente" ? "Elegí un cliente" : "Elegí un vendedor"}
+      value={value}
+      searchable={parties.length > 5}
+      searchPlaceholder={label === "Cliente" ? "Buscar cliente…" : "Buscar vendedor…"}
+      emptyMessage={label === "Cliente" ? "No hay clientes activos." : "No hay vendedores activos."}
+      options={parties.map((party) => ({ value: party.partyId, label: party.displayName }))}
+      onChange={onChange}
+    />
   );
 }
 

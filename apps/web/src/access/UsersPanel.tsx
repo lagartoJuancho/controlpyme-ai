@@ -1,5 +1,24 @@
+import { Mail, Trash2, UserCheck, UserPlus, Users, UserX } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
-import { Badge, Button, Drawer, Input, Select, Table, Td, Th } from "../components/ui/index.js";
+import {
+  Badge,
+  Button,
+  CellStack,
+  ConfirmDialog,
+  Drawer,
+  EmptyState,
+  FormFooter,
+  FormSection,
+  IconButton,
+  Notice,
+  RowActions,
+  SectionHeader,
+  Select,
+  Table,
+  Td,
+  TextInput,
+  Th,
+} from "../components/ui/index.js";
 
 type MemberRole = "ADMIN" | "OPERATOR" | "SELLER" | "OWNER" | "ACCOUNTANT";
 type InviteRole = "ADMIN" | "ACCOUNTANT" | "SELLER";
@@ -27,6 +46,27 @@ const ROLE_LABEL: Record<MemberRole, string> = {
   OWNER: "Dueño",
 };
 
+const INVITE_ROLE_OPTIONS = [
+  { value: "ADMIN", label: "Administrador", description: "Opera y configura toda la empresa." },
+  {
+    value: "ACCOUNTANT",
+    label: "Contadora / Contador",
+    description: "Consulta la empresa y la auditoría. No carga operaciones.",
+  },
+  {
+    value: "SELLER",
+    label: "Vendedor",
+    description: "Carga sus ventas y cobros. Ve sus comisiones.",
+  },
+];
+
+const STATUS = {
+  ACTIVE: { label: "Activo", tone: "success" },
+  INVITED: { label: "Invitado", tone: "info" },
+  SUSPENDED: { label: "Suspendido", tone: "warning" },
+  DEACTIVATED: { label: "Desactivado", tone: "neutral" },
+} as const;
+
 export function UsersPanel() {
   const [csrfToken, setCsrfToken] = useState("");
   const [members, setMembers] = useState<Member[]>([]);
@@ -40,6 +80,9 @@ export function UsersPanel() {
     { partyId: string; displayName: string; userId: string | null }[]
   >([]);
   const [message, setMessage] = useState("");
+  const [confirming, setConfirming] = useState<
+    { kind: "revoke"; invitation: Invitation } | { kind: "suspend"; member: Member } | null
+  >(null);
 
   async function reload() {
     const response = await fetch("/access/users");
@@ -119,140 +162,215 @@ export function UsersPanel() {
     };
   }, [open, role]);
 
+  const setStatus = (member: Member, status: "ACTIVE" | "SUSPENDED") =>
+    write(`/access/users/${member.userId}/status`, "PATCH", { status });
+
   return (
     <div className="grid gap-6">
-      <div className="flex items-center justify-between gap-3">
-        <h2 className="text-lg font-semibold">Usuarios</h2>
-        <Button onClick={() => setOpen(true)}>+ Invitar usuario</Button>
-      </div>
-      {message === "" ? null : <p role="alert">{message}</p>}
-      <Table label="Miembros">
-        <thead>
-          <tr>
-            <Th>Persona</Th>
-            <Th>Rol</Th>
-            <Th>Estado</Th>
-            <Th> </Th>
-          </tr>
-        </thead>
-        <tbody>
-          {members.map((member) => (
-            <tr key={member.userId}>
-              <Td>
-                <div className="font-medium">{member.name || member.email}</div>
-                <div className="text-[#6B6578]">{member.email}</div>
-              </Td>
-              <Td>
-                <Select
-                  aria-label={`Rol de ${member.email}`}
-                  value={member.role}
-                  onChange={(event) =>
-                    void write(`/access/users/${member.userId}/role`, "PATCH", {
-                      role: event.target.value,
-                    })
-                  }
-                >
-                  {member.role === "OPERATOR" || member.role === "OWNER" ? (
-                    <option value={member.role}>{ROLE_LABEL[member.role]}</option>
-                  ) : null}
-                  <option value="ADMIN">Administrador</option>
-                  <option value="ACCOUNTANT">Contadora / Contador</option>
-                  <option value="SELLER">Vendedor</option>
-                </Select>
-              </Td>
-              <Td>
-                <Badge tone={member.status === "ACTIVE" ? "success" : "neutral"}>
-                  {member.status === "ACTIVE" ? "Activo" : "Inactivo"}
-                </Badge>
-              </Td>
-              <Td>
-                {member.status === "ACTIVE" || member.status === "SUSPENDED" ? (
-                  <Button
-                    variant="secondary"
-                    onClick={() =>
-                      void write(`/access/users/${member.userId}/status`, "PATCH", {
-                        status: member.status === "ACTIVE" ? "SUSPENDED" : "ACTIVE",
-                      })
-                    }
-                  >
-                    {member.status === "ACTIVE" ? "Desactivar" : "Activar"}
-                  </Button>
-                ) : null}
-              </Td>
-            </tr>
-          ))}
-        </tbody>
-      </Table>
-      <Table label="Invitaciones pendientes">
-        <thead>
-          <tr>
-            <Th>Email</Th>
-            <Th>Rol</Th>
-            <Th> </Th>
-          </tr>
-        </thead>
-        <tbody>
-          {invitations.map((invitation) => (
-            <tr key={invitation.id}>
-              <Td>{invitation.email}</Td>
-              <Td>{ROLE_LABEL[invitation.role]}</Td>
-              <Td>
-                <Button
-                  variant="danger"
-                  onClick={() => void write(`/access/invitations/${invitation.id}/revoke`, "POST")}
-                >
-                  Revocar
-                </Button>
-              </Td>
-            </tr>
-          ))}
-        </tbody>
-      </Table>
-      <Drawer open={open} title="Invitar usuario" onClose={() => setOpen(false)}>
-        <form className="grid gap-3" onSubmit={(event) => void invite(event)}>
-          <label className="grid gap-1 text-sm">
-            Email
-            <Input
-              type="email"
-              required
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-            />
-          </label>
-          <label className="grid gap-1 text-sm">
-            Nombre
-            <Input value={displayName} onChange={(event) => setDisplayName(event.target.value)} />
-          </label>
-          <label className="grid gap-1 text-sm">
-            Rol
-            <Select
-              aria-label="Rol de la invitación"
-              value={role}
-              onChange={(event) => setRole(event.target.value as InviteRole)}
-            >
-              <option value="ADMIN">Administrador</option>
-              <option value="ACCOUNTANT">Contadora / Contador</option>
-              <option value="SELLER">Vendedor</option>
-            </Select>
-          </label>
-          {role === "SELLER" ? (
-            <label className="grid gap-1 text-sm">
-              Vendedor existente
+      <SectionHeader
+        title="Usuarios"
+        description="Quién entra a la empresa y con qué rol."
+        actions={
+          <Button icon={UserPlus} onClick={() => setOpen(true)}>
+            Invitar usuario
+          </Button>
+        }
+      />
+      {message === "" ? null : (
+        <div role="alert">
+          <Notice tone="danger">{message}</Notice>
+        </div>
+      )}
+      <section aria-label="Miembros" className="grid gap-3">
+        <h3 className="text-micro text-ink-3 uppercase">Miembros</h3>
+        {members.length === 0 ? (
+          <EmptyState icon={Users} title="Todavía no hay miembros." />
+        ) : (
+          <Table label="Miembros">
+            <thead>
+              <tr>
+                <Th>Persona</Th>
+                <Th>Rol</Th>
+                <Th>Estado</Th>
+                <Th className="w-24 !text-right">Acciones</Th>
+              </tr>
+            </thead>
+            <tbody>
+              {members.map((member) => (
+                <tr key={member.userId}>
+                  <Td>
+                    <CellStack primary={member.name || member.email} secondary={member.email} />
+                  </Td>
+                  <Td>
+                    <Select
+                      aria-label={`Rol de ${member.email}`}
+                      size="sm"
+                      className="w-52"
+                      value={member.role}
+                      options={[
+                        ...(member.role === "OPERATOR" || member.role === "OWNER"
+                          ? [{ value: member.role, label: ROLE_LABEL[member.role] }]
+                          : []),
+                        ...INVITE_ROLE_OPTIONS,
+                      ]}
+                      onChange={(next) =>
+                        void write(`/access/users/${member.userId}/role`, "PATCH", { role: next })
+                      }
+                    />
+                  </Td>
+                  <Td>
+                    <Badge tone={STATUS[member.status].tone}>{STATUS[member.status].label}</Badge>
+                  </Td>
+                  <Td>
+                    {member.status === "ACTIVE" || member.status === "SUSPENDED" ? (
+                      <RowActions>
+                        {member.status === "ACTIVE" ? (
+                          <IconButton
+                            label="Desactivar"
+                            icon={UserX}
+                            tone="danger"
+                            onClick={() => setConfirming({ kind: "suspend", member })}
+                          />
+                        ) : (
+                          <IconButton
+                            label="Activar"
+                            icon={UserCheck}
+                            tone="primary"
+                            onClick={() => void setStatus(member, "ACTIVE")}
+                          />
+                        )}
+                      </RowActions>
+                    ) : null}
+                  </Td>
+                </tr>
+              ))}
+            </tbody>
+          </Table>
+        )}
+      </section>
+      <section aria-label="Invitaciones pendientes" className="grid gap-3">
+        <h3 className="text-micro text-ink-3 uppercase">Invitaciones pendientes</h3>
+        {invitations.length === 0 ? (
+          <EmptyState
+            icon={Mail}
+            title="No hay invitaciones pendientes."
+            detail="Las invitaciones enviadas aparecen acá hasta que la persona entra."
+          />
+        ) : (
+          <Table label="Invitaciones pendientes">
+            <thead>
+              <tr>
+                <Th>Email</Th>
+                <Th>Rol</Th>
+                <Th className="w-24 !text-right">Acciones</Th>
+              </tr>
+            </thead>
+            <tbody>
+              {invitations.map((invitation) => (
+                <tr key={invitation.id}>
+                  <Td>
+                    <CellStack
+                      primary={invitation.email}
+                      {...(invitation.displayName === null
+                        ? {}
+                        : { secondary: invitation.displayName })}
+                    />
+                  </Td>
+                  <Td className="text-ink-2">{ROLE_LABEL[invitation.role]}</Td>
+                  <Td>
+                    <RowActions>
+                      <IconButton
+                        label="Revocar"
+                        icon={Trash2}
+                        tone="danger"
+                        onClick={() => setConfirming({ kind: "revoke", invitation })}
+                      />
+                    </RowActions>
+                  </Td>
+                </tr>
+              ))}
+            </tbody>
+          </Table>
+        )}
+      </section>
+      <ConfirmDialog
+        open={confirming !== null}
+        title={
+          confirming?.kind === "revoke" ? "¿Revocar la invitación?" : "¿Desactivar este usuario?"
+        }
+        description={
+          confirming?.kind === "revoke"
+            ? `${confirming.invitation.email} ya no va a poder entrar con este enlace.`
+            : confirming?.kind === "suspend"
+              ? `${confirming.member.email} deja de poder entrar. Lo podés volver a activar después.`
+              : undefined
+        }
+        confirmLabel={confirming?.kind === "revoke" ? "Revocar invitación" : "Desactivar usuario"}
+        onCancel={() => setConfirming(null)}
+        onConfirm={() => {
+          const current = confirming;
+          setConfirming(null);
+          if (current?.kind === "revoke") {
+            void write(`/access/invitations/${current.invitation.id}/revoke`, "POST");
+          } else if (current?.kind === "suspend") {
+            void setStatus(current.member, "SUSPENDED");
+          }
+        }}
+      />
+      <Drawer
+        open={open}
+        title="Invitar usuario"
+        description="Le llega un email para entrar con el rol que elijas."
+        onClose={() => setOpen(false)}
+      >
+        <form className="form" onSubmit={(event) => void invite(event)}>
+          <fieldset>
+            <legend>Invitar usuario</legend>
+            <FormSection title="Persona">
+              <TextInput
+                label="Email"
+                type="email"
+                required
+                value={email}
+                placeholder="nombre@empresa.com"
+                onChange={(event) => setEmail(event.target.value)}
+              />
+              <TextInput
+                label="Nombre"
+                value={displayName}
+                placeholder="Opcional"
+                onChange={(event) => setDisplayName(event.target.value)}
+              />
+            </FormSection>
+            <FormSection title="Acceso">
               <Select
-                aria-label="Vendedor existente"
-                value={sellerPartyId}
-                onChange={(event) => setSellerPartyId(event.target.value)}
-              >
-                <option value="">Crear uno nuevo</option>
-                {sellers.map((seller) => (
-                  <option key={seller.partyId} value={seller.partyId}>
-                    {seller.displayName}
-                  </option>
-                ))}
-              </Select>
-            </label>
-          ) : null}
-          <Button type="submit">Enviar invitación</Button>
+                label="Rol"
+                value={role}
+                options={INVITE_ROLE_OPTIONS}
+                onChange={(next) => setRole(next as InviteRole)}
+              />
+              {role === "SELLER" ? (
+                <Select
+                  label="Vendedor existente"
+                  value={sellerPartyId}
+                  hint="Si ya cargaste al vendedor, vinculalo para que vea sus ventas."
+                  options={[
+                    { value: "", label: "Crear uno nuevo" },
+                    ...sellers.map((seller) => ({
+                      value: seller.partyId,
+                      label: seller.displayName,
+                    })),
+                  ]}
+                  onChange={setSellerPartyId}
+                />
+              ) : null}
+            </FormSection>
+            <FormFooter>
+              <Button type="submit" icon={Mail}>
+                Enviar invitación
+              </Button>
+            </FormFooter>
+          </fieldset>
         </form>
       </Drawer>
     </div>

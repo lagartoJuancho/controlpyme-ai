@@ -39,13 +39,20 @@ describe("Dashboard", () => {
     expect(screen.getByText("No")).toBeInTheDocument();
     expect(ranges).toEqual(["2026-12-01:2026-12-09"]);
 
-    fireEvent.click(screen.getByRole("button", { name: "Hoy" }));
+    expect(screen.getByRole("radio", { name: "Este mes" })).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(screen.getByRole("radio", { name: "Hoy" }));
     expect(await screen.findByText(/del 09\/12\/2026 al 09\/12\/2026/)).toBeInTheDocument();
     expect(ranges).toEqual(["2026-12-01:2026-12-09", "2026-12-09:2026-12-09"]);
+    expect(screen.getByRole("radio", { name: "Hoy" })).toHaveAttribute("aria-checked", "true");
 
     fireEvent.change(screen.getByLabelText("Desde"), { target: { value: "2026-12-05" } });
     expect(await screen.findByText(/del 05\/12\/2026 al 09\/12\/2026/)).toBeInTheDocument();
     expect(ranges.at(-1)).toBe("2026-12-05:2026-12-09");
+    expect(screen.getByRole("radio", { name: "Hoy" })).toHaveAttribute("aria-checked", "false");
+    expect(screen.getByRole("radio", { name: "Este mes" })).toHaveAttribute(
+      "aria-checked",
+      "false",
+    );
   });
 
   it("shows a failed read", async () => {

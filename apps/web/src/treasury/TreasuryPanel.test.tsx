@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { CatalogAccount, CatalogParty, LoadResult } from "../catalog/types.js";
+import { chooseOption, optionNames } from "../testing/ui.js";
 import { TreasuryPanel } from "./TreasuryPanel.js";
 import type {
   OpeningInput,
@@ -85,10 +86,8 @@ describe("treasury panel", () => {
       />,
     );
     const form = await screen.findByRole("group", { name: "Saldo inicial" });
-    expect(within(form).queryByRole("option", { name: "Canje" })).not.toBeInTheDocument();
-    fireEvent.change(within(form).getByRole("combobox", { name: "Cuenta" }), {
-      target: { value: CASH },
-    });
+    expect(optionNames(within(form).getByRole("combobox", { name: "Cuenta" }))).toEqual(["Caja"]);
+    chooseOption(within(form).getByRole("combobox", { name: "Cuenta" }), "Caja");
     fireEvent.change(within(form).getByRole("textbox", { name: "Importe" }), {
       target: { value: "1.000,00" },
     });
@@ -156,12 +155,8 @@ describe("treasury panel", () => {
       }),
     ).toBeInTheDocument();
     const form = screen.getByRole("group", { name: "Retiro de socio" });
-    fireEvent.change(within(form).getByRole("combobox", { name: "Socio" }), {
-      target: { value: PARTNER },
-    });
-    fireEvent.change(within(form).getByRole("combobox", { name: "Cuenta" }), {
-      target: { value: CASH },
-    });
+    chooseOption(within(form).getByRole("combobox", { name: "Socio" }), "Socio Norte");
+    chooseOption(within(form).getByRole("combobox", { name: "Cuenta" }), "Caja");
     fireEvent.change(within(form).getByRole("textbox", { name: "Importe" }), {
       target: { value: "150,00" },
     });
@@ -180,21 +175,15 @@ describe("treasury panel", () => {
       blueRateArsPerUsd: "1450",
     });
     const transfer = screen.getByRole("group", { name: "Transferir" });
-    fireEvent.change(within(transfer).getByRole("combobox", { name: "Desde" }), {
-      target: { value: CASH },
-    });
-    fireEvent.change(within(transfer).getByRole("combobox", { name: "Hacia" }), {
-      target: { value: CASH },
-    });
+    chooseOption(within(transfer).getByRole("combobox", { name: "Desde" }), "Caja");
+    chooseOption(within(transfer).getByRole("combobox", { name: "Hacia" }), "Caja");
     fireEvent.change(within(transfer).getByRole("textbox", { name: "Importe" }), {
       target: { value: "200,00" },
     });
     fireEvent.submit(transfer);
     expect(transfers).toHaveLength(0);
     expect(within(transfer).getByText("Revisá los datos.")).toBeInTheDocument();
-    fireEvent.change(within(transfer).getByRole("combobox", { name: "Hacia" }), {
-      target: { value: BANK },
-    });
+    chooseOption(within(transfer).getByRole("combobox", { name: "Hacia" }), "Banco");
     fireEvent.submit(transfer);
     await waitFor(() => expect(transfers).toHaveLength(1));
     expect(transfers[0]).toMatchObject({

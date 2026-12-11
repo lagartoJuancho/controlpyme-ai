@@ -1,22 +1,25 @@
+import { Plus, Users } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import {
   Badge,
   Button,
   Drawer,
   EmptyState,
-  Input,
+  FormFooter,
   Notice,
   SectionHeader,
   Table,
   Td,
+  TextInput,
   Th,
 } from "../components/ui/index.js";
+import { useToast } from "../components/ui/toast.js";
 import { loadTreasuryPartners } from "../treasury/load.js";
 import { createPartner, loadWriteSession, type WriteSession } from "./load.js";
 import { loadMessage } from "./messages.js";
 import type { CatalogParty, LoadResult } from "./types.js";
 
-/** Read only: the API has no way to create or edit partners yet. */
+/** Partners of the company. Withdrawals are recorded in Socios. */
 export function PartnerList({
   load = loadTreasuryPartners,
 }: {
@@ -26,6 +29,7 @@ export function PartnerList({
   const [write, setWrite] = useState<WriteSession>({ status: "hidden" });
   const [open, setOpen] = useState(false);
   const [version, setVersion] = useState(0);
+  const toast = useToast();
   useEffect(() => {
     let active = true;
     void load().then((next) => {
@@ -45,18 +49,25 @@ export function PartnerList({
 
   return (
     <section aria-label="Socios">
-      <div className="flex items-center justify-between gap-3">
-        <SectionHeader title="Socios" />
-        {write.status === "ready" ? (
-          <Button onClick={() => setOpen(true)}>+ Nuevo socio</Button>
-        ) : null}
-      </div>
+      <SectionHeader
+        title="Socios"
+        description="Personas que pueden retirar dinero de la empresa."
+        {...(write.status === "ready"
+          ? {
+              actions: (
+                <Button icon={Plus} onClick={() => setOpen(true)}>
+                  Nuevo socio
+                </Button>
+              ),
+            }
+          : {})}
+      />
       {partners === undefined ? (
         <Notice>Cargando socios…</Notice>
       ) : partners.status !== "ok" ? (
         <Notice>{loadMessage(partners)}</Notice>
       ) : partners.data.length === 0 ? (
-        <EmptyState title="Todavía no hay socios." />
+        <EmptyState icon={Users} title="Todavía no hay socios." />
       ) : (
         <Table label="Socios">
           <thead>
@@ -69,8 +80,8 @@ export function PartnerList({
           <tbody>
             {partners.data.map((partner) => (
               <tr key={partner.partyId}>
-                <Td>{partner.displayName}</Td>
-                <Td>{partner.taxId ?? "Sin identificación"}</Td>
+                <Td className="font-medium">{partner.displayName}</Td>
+                <Td className="text-ink-2 tabular-nums">{partner.taxId ?? "Sin identificación"}</Td>
                 <Td>
                   <Badge tone={partner.status === "active" ? "success" : "neutral"}>
                     {partner.status === "active" ? "Activo" : "Inactivo"}
@@ -88,6 +99,7 @@ export function PartnerList({
           onClose={() => setOpen(false)}
           onSaved={() => {
             setOpen(false);
+            toast("Socio guardado.");
             setVersion((current) => current + 1);
           }}
         />
@@ -109,37 +121,56 @@ function PartnerForm({
 }) {
   const [name, setName] = useState("");
   const [taxId, setTaxId] = useState("");
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useState<string | undefined>();
+  const [pending, setPending] = useState(false);
   async function submit(event: FormEvent) {
     event.preventDefault();
+    setPending(true);
     const outcome = await createPartner(csrfToken, {
       partyId: crypto.randomUUID(),
       idempotencyKey: crypto.randomUUID(),
       displayName: name.trim(),
       ...(taxId.trim() === "" ? {} : { taxId: taxId.trim() }),
     });
+    setPending(false);
     if (outcome !== "ok") {
       setMessage("No se pudo guardar el socio.");
       return;
     }
     setName("");
     setTaxId("");
-    setMessage("");
+    setMessage(undefined);
     onSaved();
   }
   return (
-    <Drawer open={open} title="Nuevo socio" onClose={onClose}>
-      <form className="grid gap-3" onSubmit={(event) => void submit(event)}>
-        <label className="grid gap-1 text-sm">
-          Nombre
-          <Input required value={name} onChange={(event) => setName(event.target.value)} />
-        </label>
-        <label className="grid gap-1 text-sm">
-          Identificación fiscal
-          <Input value={taxId} onChange={(event) => setTaxId(event.target.value)} />
-        </label>
-        {message === "" ? null : <p role="alert">{message}</p>}
-        <Button type="submit">Guardar socio</Button>
+    <Drawer
+      open={open}
+      title="Nuevo socio"
+      description="Después vas a poder registrar sus retiros en Socios."
+      onClose={onClose}
+    >
+      <form className="form" onSubmit={(event) => void submit(event)}>
+        <fieldset>
+          <legend>Nuevo socio</legend>
+          <TextInput
+            label="Nombre"
+            required
+            value={name}
+            placeholder="Nombre y apellido"
+            onChange={(event) => setName(event.target.value)}
+          />
+          <TextInput
+            label="Identificación fiscal"
+            value={taxId}
+            placeholder="CUIT o DNI (opcional)"
+            onChange={(event) => setTaxId(event.target.value)}
+          />
+          <FormFooter message={message}>
+            <Button type="submit" pending={pending}>
+              Guardar socio
+            </Button>
+          </FormFooter>
+        </fieldset>
       </form>
     </Drawer>
   );

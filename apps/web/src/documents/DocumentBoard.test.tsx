@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { LoadResult } from "../catalog/types.js";
+import { chooseOption } from "../testing/ui.js";
 import { DocumentBoard } from "./DocumentBoard.js";
 import type { DocumentRow, UploadInput } from "./types.js";
 
@@ -74,7 +75,7 @@ describe("DocumentBoard", () => {
     fireEvent.submit(form);
     expect(screen.getByText("Revisá los datos.")).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Archivo"), { target: { files: [file] } });
-    fireEvent.change(screen.getByLabelText("Vincular a"), { target: { value: "sale" } });
+    chooseOption(screen.getByRole("combobox", { name: "Vincular a" }), "Venta");
     fireEvent.submit(form);
     expect(screen.getAllByText("Revisá los datos.").length).toBeGreaterThan(0);
     fireEvent.change(screen.getByLabelText("Identificador"), {

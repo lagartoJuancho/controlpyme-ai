@@ -1,15 +1,28 @@
+import { Check, Percent, Pencil, Wallet, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import {
   Button,
+  DateInput,
   Drawer,
   EmptyState,
+  FormFooter,
+  FormGrid,
+  FormSection,
+  IconButton,
+  Input,
+  KpiCard,
+  MoneyInput,
   Notice,
   PageHeader,
+  RowActions,
   SectionHeader,
+  Select,
   Table,
   Tabs,
   Td,
+  TextInput,
   Th,
+  Truncate,
 } from "../components/ui/index.js";
 import { useToast } from "../components/ui/toast.js";
 import { loadMessage } from "../catalog/messages.js";
@@ -104,11 +117,24 @@ export function CommissionsPanel({
   const reload = () => setVersion((value) => value + 1);
   const payButton =
     mode === "operations" && canWrite && pending.length > 0 ? (
-      <Button onClick={() => setPayOpen(true)}>Registrar pago</Button>
+      <Button icon={Wallet} onClick={() => setPayOpen(true)}>
+        Registrar pago
+      </Button>
     ) : undefined;
+  const totals =
+    commissions?.status === "ok"
+      ? commissions.data.reduce(
+          (sum, row) => ({
+            accrued: sum.accrued + BigInt(row.accruedAmountMinor),
+            paid: sum.paid + BigInt(row.paidAmountMinor),
+            pending: sum.pending + BigInt(row.pendingAmountMinor),
+          }),
+          { accrued: 0n, paid: 0n, pending: 0n },
+        )
+      : undefined;
 
   return (
-    <div className="grid gap-4">
+    <div className="grid gap-5">
       {mode === "rates" ? null : (
         <PageHeader
           title="Comisiones"
@@ -116,6 +142,30 @@ export function CommissionsPanel({
           {...(payButton === undefined ? {} : { actions: payButton })}
         />
       )}
+      {mode === "operations" && totals !== undefined && commissions?.status === "ok" ? (
+        <div className="grid gap-3 sm:grid-cols-3">
+          <KpiCard
+            label="Devengadas"
+            icon={Percent}
+            value={formatArsMinor(totals.accrued.toString())}
+            detail="Sobre ventas confirmadas"
+          />
+          <KpiCard
+            label="Pagadas"
+            icon={Check}
+            tone="positive"
+            value={formatArsMinor(totals.paid.toString())}
+            detail="Ya salieron de la caja"
+          />
+          <KpiCard
+            label="Pendientes"
+            icon={Wallet}
+            tone="pending"
+            value={formatArsMinor(totals.pending.toString())}
+            detail="Por pagar a vendedores"
+          />
+        </div>
+      ) : null}
       {mode === "operations" ? (
         <Tabs
           label="Comisiones"
@@ -137,7 +187,7 @@ export function CommissionsPanel({
       {mode === "operations" && write.status === "ready" && write.role === "ADMIN" ? (
         <p className="hint">
           El porcentaje de cada vendedor se configura en{" "}
-          <a className="font-semibold text-[#5B44DA]" href="/configuracion?seccion=vendedores">
+          <a className="link" href="/configuracion?seccion=vendedores">
             Configuración
           </a>
           .
@@ -145,13 +195,16 @@ export function CommissionsPanel({
       ) : null}
       {mode !== "operations" && rates?.status === "ok" ? (
         <section aria-label="Porcentajes">
-          <SectionHeader title="Porcentaje por vendedor" />
+          <SectionHeader
+            title="Porcentaje por vendedor"
+            description="Se aplica sobre el neto de cada venta confirmada."
+          />
           <Table label="Porcentaje por vendedor">
             <thead>
               <tr>
                 <Th>Vendedor</Th>
-                <Th>Porcentaje</Th>
-                {mode === "rates" && canWrite ? <Th>Acción</Th> : null}
+                <Th numeric>Porcentaje</Th>
+                {mode === "rates" && canWrite ? <Th className="w-24 !text-right">Acción</Th> : null}
               </tr>
             </thead>
             <tbody>
@@ -169,8 +222,8 @@ export function CommissionsPanel({
                   />
                 ) : (
                   <tr key={rate.sellerPartyId}>
-                    <Td>{rate.displayName}</Td>
-                    <Td>{rate.commissionPercent}%</Td>
+                    <Td className="font-medium">{rate.displayName}</Td>
+                    <Td numeric>{rate.commissionPercent}%</Td>
                   </tr>
                 ),
               )}
@@ -200,9 +253,13 @@ export function CommissionsPanel({
         ) : (
           <section aria-label="Devengadas" className="grid gap-4">
             {commissions.data.length === 0 ? (
-              <EmptyState title="No hay comisiones devengadas." />
+              <EmptyState
+                icon={Percent}
+                title="No hay comisiones devengadas."
+                detail="Se generan solas cuando se confirma una venta de un vendedor con porcentaje."
+              />
             ) : (
-              <Table label="Devengadas">
+              <Table label="Devengadas" compact>
                 <thead>
                   <tr>
                     <Th>Fecha</Th>
@@ -219,13 +276,30 @@ export function CommissionsPanel({
                   {commissions.data.map((row) => (
                     <tr key={row.saleCommissionId}>
                       <Td className="whitespace-nowrap">{formatDay(row.saleDate)}</Td>
-                      <Td className="min-w-40">{row.description}</Td>
-                      <Td>{row.sellerName}</Td>
+                      <Td>
+                        <Truncate
+                          text={row.description}
+                          className="max-w-24 min-[1440px]:max-w-48 2xl:max-w-72"
+                        />
+                      </Td>
+                      <Td>
+                        <Truncate
+                          text={row.sellerName}
+                          className="max-w-20 min-[1440px]:max-w-36"
+                        />
+                      </Td>
                       <Td numeric>{formatArsMinor(row.netAmountMinor)}</Td>
                       <Td numeric>{row.commissionPercent}%</Td>
-                      <Td numeric>{formatArsMinor(row.accruedAmountMinor)}</Td>
+                      <Td numeric className="font-semibold">
+                        {formatArsMinor(row.accruedAmountMinor)}
+                      </Td>
                       <Td numeric>{formatArsMinor(row.paidAmountMinor)}</Td>
-                      <Td numeric>{formatArsMinor(row.pendingAmountMinor)}</Td>
+                      <Td
+                        numeric
+                        className={row.pendingAmountMinor === "0" ? "text-ink-3" : "text-pending"}
+                      >
+                        {formatArsMinor(row.pendingAmountMinor)}
+                      </Td>
                     </tr>
                   ))}
                 </tbody>
@@ -243,7 +317,12 @@ export function CommissionsPanel({
           </section>
         )
       ) : null}
-      <Drawer open={payOpen} title="Registrar pago" onClose={() => setPayOpen(false)}>
+      <Drawer
+        open={payOpen}
+        title="Registrar pago"
+        description="Pago de comisión a un vendedor. Sale de la caja y no genera crédito fiscal."
+        onClose={() => setPayOpen(false)}
+      >
         {canWrite && write.status === "ready" && pending.length > 0 ? (
           <PaymentForm
             commissions={pending}
@@ -266,11 +345,11 @@ export function CommissionsPanel({
 function PaidCommissions({ rows }: { rows: readonly SaleCommission[] }) {
   const paid = rows.filter((row) => row.paidAmountMinor !== "0");
   if (paid.length === 0) {
-    return <EmptyState title="Todavía no hay comisiones pagadas." />;
+    return <EmptyState icon={Wallet} title="Todavía no hay comisiones pagadas." />;
   }
   return (
-    <section aria-label="Pagos" className="grid gap-2">
-      <Table label="Pagado por comisión">
+    <section aria-label="Pagos" className="grid gap-5">
+      <Table label="Pagado por comisión" compact>
         <thead>
           <tr>
             <Th>Fecha de venta</Th>
@@ -284,8 +363,15 @@ function PaidCommissions({ rows }: { rows: readonly SaleCommission[] }) {
           {paid.map((row) => (
             <tr key={row.saleCommissionId}>
               <Td className="whitespace-nowrap">{formatDay(row.saleDate)}</Td>
-              <Td className="min-w-40">{row.description}</Td>
-              <Td>{row.sellerName}</Td>
+              <Td>
+                <Truncate
+                  text={row.description}
+                  className="max-w-48 min-[1440px]:max-w-64 2xl:max-w-96"
+                />
+              </Td>
+              <Td>
+                <Truncate text={row.sellerName} className="max-w-40 2xl:max-w-56" />
+              </Td>
               <Td numeric>{formatArsMinor(row.paidAmountMinor)}</Td>
               <Td numeric>{formatArsMinor(row.pendingAmountMinor)}</Td>
             </tr>
@@ -320,7 +406,7 @@ function CommissionPaymentTable() {
     return <EmptyState title="Todavía no hay pagos de comisión registrados." />;
   }
   return (
-    <Table label="Pagos de comisión">
+    <Table label="Pagos de comisión" compact>
       <thead>
         <tr>
           <Th>Fecha</Th>
@@ -334,9 +420,18 @@ function CommissionPaymentTable() {
         {rows.data.map((row) => (
           <tr key={row.paymentId}>
             <Td className="whitespace-nowrap">{formatDay(row.paymentDate)}</Td>
-            <Td>{row.sellerName}</Td>
-            <Td className="min-w-40">{row.saleLabel}</Td>
-            <Td>{row.accountName}</Td>
+            <Td>
+              <Truncate text={row.sellerName} className="max-w-40 2xl:max-w-56" />
+            </Td>
+            <Td>
+              <Truncate
+                text={row.saleLabel}
+                className="max-w-48 min-[1440px]:max-w-64 2xl:max-w-96"
+              />
+            </Td>
+            <Td>
+              <Truncate text={row.accountName} className="max-w-40 2xl:max-w-56" />
+            </Td>
             <Td numeric>{formatArsMinor(row.amountMinor)}</Td>
           </tr>
         ))}
@@ -390,14 +485,14 @@ function EditableRate({
 
   return (
     <tr>
-      <Td>{rate.displayName}</Td>
-      <Td>
+      <Td className="font-medium">{rate.displayName}</Td>
+      <Td numeric>
         {editing ? (
           <>
-            <input
+            <Input
               aria-label={`Porcentaje de ${rate.displayName}`}
               inputMode="decimal"
-              className="w-24 rounded-lg border border-[#D6D0C8] px-2 py-1"
+              className="ml-auto w-24 text-right"
               value={percent}
               onChange={(event) => {
                 setPercent(event.target.value);
@@ -410,7 +505,7 @@ function EditableRate({
               }}
             />
             {message === undefined ? null : (
-              <p className="mt-1 text-xs text-[#C81E45]">{message}</p>
+              <p className="mt-1 text-caption whitespace-normal text-negative">{message}</p>
             )}
           </>
         ) : (
@@ -418,34 +513,37 @@ function EditableRate({
         )}
       </Td>
       <Td>
-        {editing ? (
-          <div className="flex gap-2">
-            <Button disabled={pending} onClick={submit}>
-              Guardar
-            </Button>
-            <Button
-              variant="secondary"
+        <RowActions>
+          {editing ? (
+            <>
+              <IconButton
+                label="Guardar"
+                icon={Check}
+                tone="primary"
+                disabled={pending}
+                onClick={submit}
+              />
+              <IconButton
+                label="Cancelar"
+                icon={X}
+                onClick={() => {
+                  setEditing(false);
+                  setPercent(rate.commissionPercent);
+                  setMessage(undefined);
+                }}
+              />
+            </>
+          ) : (
+            <IconButton
+              label={`Editar porcentaje de ${rate.displayName}`}
+              icon={Pencil}
               onClick={() => {
-                setEditing(false);
                 setPercent(rate.commissionPercent);
-                setMessage(undefined);
+                setEditing(true);
               }}
-            >
-              Cancelar
-            </Button>
-          </div>
-        ) : (
-          <Button
-            variant="ghost"
-            aria-label={`Editar porcentaje de ${rate.displayName}`}
-            onClick={() => {
-              setPercent(rate.commissionPercent);
-              setEditing(true);
-            }}
-          >
-            Editar
-          </Button>
-        )}
+            />
+          )}
+        </RowActions>
       </Td>
     </tr>
   );
@@ -501,34 +599,33 @@ function RateForm({
     >
       <fieldset>
         <legend>Configurar porcentaje</legend>
-        <label>
-          Vendedor
-          <select
-            name="sellerPartyId"
-            value={sellerPartyId}
-            onChange={(event) => setSellerPartyId(event.target.value)}
-          >
-            {rates.map((rate) => (
-              <option key={rate.sellerPartyId} value={rate.sellerPartyId}>
-                {rate.displayName}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Porcentaje
-          <input
-            name="commissionPercent"
-            inputMode="decimal"
-            value={percent}
-            required
-            onChange={(event) => setPercent(event.target.value)}
-          />
-        </label>
-        <Button type="submit" disabled={pending}>
-          Guardar porcentaje
-        </Button>
-        {message === undefined ? null : <p className="form-message">{message}</p>}
+        <Select
+          label="Vendedor"
+          name="sellerPartyId"
+          value={sellerPartyId}
+          searchable={rates.length > 5}
+          options={rates.map((rate) => ({
+            value: rate.sellerPartyId,
+            label: rate.displayName,
+            description: `Hoy ${rate.commissionPercent}%`,
+          }))}
+          onChange={setSellerPartyId}
+        />
+        <TextInput
+          label="Porcentaje"
+          name="commissionPercent"
+          inputMode="decimal"
+          value={percent}
+          required
+          placeholder="Ej.: 10.5"
+          hint="Usá punto para los decimales."
+          onChange={(event) => setPercent(event.target.value)}
+        />
+        <FormFooter message={message}>
+          <Button type="submit" pending={pending}>
+            Guardar porcentaje
+          </Button>
+        </FormFooter>
       </fieldset>
     </form>
   );
@@ -601,61 +698,58 @@ function PaymentForm({
     >
       <fieldset>
         <legend>Registrar pago</legend>
-        <label>
-          Comisión
-          <select
+        <FormSection title="Qué se paga">
+          <Select
+            label="Comisión"
             name="saleCommissionId"
             value={saleCommissionId}
-            onChange={(event) => setSaleCommissionId(event.target.value)}
-          >
-            {commissions.map((row) => (
-              <option key={row.saleCommissionId} value={row.saleCommissionId}>
-                {row.sellerName} · {row.description} · pendiente{" "}
-                {formatArsMinor(row.pendingAmountMinor)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Cuenta
-          <select
+            searchable={commissions.length > 5}
+            searchPlaceholder="Buscar vendedor o venta…"
+            options={commissions.map((row) => ({
+              value: row.saleCommissionId,
+              label: `${row.sellerName} · ${row.description}`,
+              description: `Pendiente ${formatArsMinor(row.pendingAmountMinor)}`,
+            }))}
+            onChange={setSaleCommissionId}
+          />
+          <Select
+            label="Cuenta"
             name="financialAccountId"
             value={financialAccountId}
-            onChange={(event) => setFinancialAccountId(event.target.value)}
-          >
-            {accounts.map((account) => (
-              <option key={account.accountId} value={account.accountId}>
-                {account.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Importe
-          <input
-            name="amount"
-            inputMode="decimal"
-            value={amount}
-            required
-            onChange={(event) => setAmount(event.target.value)}
+            emptyMessage="No hay cuentas en pesos de banco o efectivo."
+            options={accounts.map((account) => ({
+              value: account.accountId,
+              label: account.name,
+              description: account.kind === "bank" ? "Banco" : "Efectivo",
+              icon: Wallet,
+            }))}
+            onChange={setFinancialAccountId}
           />
-        </label>
-        <label>
-          Fecha
-          <input
-            name="paymentDate"
-            type="date"
-            value={paymentDate}
-            required
-            onChange={(event) => setPaymentDate(event.target.value)}
-          />
-        </label>
-        <div className="form-footer">
-          <Button type="submit" disabled={pending || accounts.length === 0}>
+        </FormSection>
+        <FormSection title="Importe">
+          <FormGrid>
+            <MoneyInput
+              label="Importe"
+              name="amount"
+              value={amount}
+              required
+              placeholder="0,00"
+              onChange={(event) => setAmount(event.target.value)}
+            />
+            <DateInput
+              label="Fecha"
+              name="paymentDate"
+              value={paymentDate}
+              required
+              onChange={(event) => setPaymentDate(event.target.value)}
+            />
+          </FormGrid>
+        </FormSection>
+        <FormFooter message={message}>
+          <Button type="submit" pending={pending} disabled={accounts.length === 0}>
             Registrar pago
           </Button>
-          {message === undefined ? null : <p className="form-message">{message}</p>}
-        </div>
+        </FormFooter>
       </fieldset>
     </form>
   );

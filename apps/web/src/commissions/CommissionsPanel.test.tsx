@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { CatalogAccount, LoadResult } from "../catalog/types.js";
+import { optionNames } from "../testing/ui.js";
 import { CommissionsPanel } from "./CommissionsPanel.js";
 import type {
   CommissionSession,
@@ -97,6 +98,9 @@ describe("commissions panel", () => {
       /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/,
     );
 
+    expect(screen.getByRole("combobox", { name: "Comisión" })).toHaveTextContent("Ada · Mesada");
+    expect(optionNames(screen.getByRole("combobox", { name: "Cuenta" }))).toEqual(["Caja"]);
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Importe"), { target: { value: "40,00" } });
     fireEvent.change(screen.getByLabelText("Fecha"), { target: { value: "2026-12-09" } });
     fireEvent.click(screen.getByRole("button", { name: "Registrar pago" }));

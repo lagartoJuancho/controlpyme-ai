@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import type { CatalogAccount, CatalogParty, CatalogSeller, LoadResult } from "../catalog/types.js";
+import { chooseOption, optionNames } from "../testing/ui.js";
 import { SalesBoard } from "./SalesBoard.js";
 import type {
   CollectionInput,
@@ -111,12 +112,9 @@ describe("sales board", () => {
       />,
     );
     const form = await screen.findByRole("group", { name: "Confirmar venta" });
-    fireEvent.change(within(form).getByRole("combobox", { name: "Cliente" }), {
-      target: { value: CUSTOMER },
-    });
-    fireEvent.change(within(form).getByRole("combobox", { name: "Vendedor" }), {
-      target: { value: SELLER },
-    });
+    chooseOption(within(form).getByRole("combobox", { name: "Cliente" }), "Ana");
+    chooseOption(within(form).getByRole("combobox", { name: "Vendedor" }), "Luis");
+    expect(within(form).getByRole("combobox", { name: "Cliente" })).toHaveTextContent("Ana");
     fireEvent.change(within(form).getByRole("textbox", { name: "Descripción" }), {
       target: { value: "Mesada" },
     });
@@ -155,12 +153,9 @@ describe("sales board", () => {
     expect(
       within(form).queryByRole("textbox", { name: "Aplicar a la venta" }),
     ).not.toBeInTheDocument();
-    fireEvent.change(within(form).getByRole("combobox", { name: "Venta" }), {
-      target: { value: SALE },
-    });
-    fireEvent.change(within(form).getByRole("combobox", { name: "Cuenta" }), {
-      target: { value: CASH },
-    });
+    chooseOption(within(form).getByRole("combobox", { name: "Venta" }), "Mesada");
+    expect(optionNames(within(form).getByRole("combobox", { name: "Cuenta" }))).toEqual(["Caja"]);
+    chooseOption(within(form).getByRole("combobox", { name: "Cuenta" }), "Caja");
     fireEvent.change(within(form).getByRole("textbox", { name: "Importe" }), {
       target: { value: "1.210,00" },
     });
@@ -193,27 +188,31 @@ describe("sales board", () => {
       />,
     );
     const form = await screen.findByRole("group", { name: "Cobrar" });
-    fireEvent.change(within(form).getByRole("combobox", { name: "Medio" }), {
-      target: { value: "canje" },
-    });
-    fireEvent.change(within(form).getByRole("combobox", { name: "Cuenta" }), {
-      target: { value: CANJE },
-    });
+    const medium = within(form).getByRole("radiogroup", { name: "Medio" });
+    expect(within(medium).getByRole("radio", { name: "Efectivo" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    fireEvent.click(within(medium).getByRole("radio", { name: "Canje" }));
+    expect(within(medium).getByRole("radio", { name: "Canje" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    chooseOption(within(form).getByRole("combobox", { name: "Cuenta" }), "Canje clientes");
     expect(
       within(form).getByText("El canje cancela la deuda y no entra en la caja."),
     ).toBeInTheDocument();
     expect(
       within(form).queryByRole("textbox", { name: "Aplicar a la venta" }),
     ).not.toBeInTheDocument();
-    fireEvent.change(within(form).getByRole("combobox", { name: "Venta" }), {
-      target: { value: SALE },
-    });
+    chooseOption(within(form).getByRole("combobox", { name: "Venta" }), "Mesada");
     fireEvent.change(within(form).getByRole("textbox", { name: "Importe" }), {
       target: { value: "1210,00" },
     });
     fireEvent.submit(form);
     await waitFor(() => expect(saved).toHaveLength(1));
     expect(saved[0]?.allocations[0]?.amountMinor).toBe(saved[0]?.amountMinor);
+    expect(saved[0]?.financialAccountId).toBe(CANJE);
   });
 
   it("lets a seller load a sale and an admin confirm or reject the pending draft", async () => {
@@ -235,9 +234,7 @@ describe("sales board", () => {
     const form = await screen.findByRole("group", { name: "Cargar venta" });
     expect(within(form).queryByRole("combobox", { name: "Vendedor" })).not.toBeInTheDocument();
     expect(within(form).getByText("Vendedor: Luis")).toBeInTheDocument();
-    fireEvent.change(within(form).getByRole("combobox", { name: "Cliente" }), {
-      target: { value: CUSTOMER },
-    });
+    chooseOption(within(form).getByRole("combobox", { name: "Cliente" }), "Ana");
     fireEvent.change(within(form).getByRole("textbox", { name: "Descripción" }), {
       target: { value: "Portón" },
     });
@@ -285,6 +282,13 @@ describe("sales board", () => {
     expect(confirmed[0]).toEqual({ proposalId: PROPOSAL, expectedVersion: 2 });
     expect(confirmed[1]).toEqual(confirmed[0]);
     fireEvent.click(screen.getByRole("button", { name: "Eliminar" }));
+    const dialog = screen.getByRole("alertdialog", { name: "¿Eliminar este borrador?" });
+    expect(rejected).toHaveLength(0);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancelar" }));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(rejected).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "Eliminar" }));
+    fireEvent.click(screen.getByRole("button", { name: "Eliminar borrador" }));
     await waitFor(() => expect(rejected).toHaveLength(1));
   });
 
@@ -372,14 +376,15 @@ describe("sales board", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cobrar" }));
     const collection = await screen.findByRole("group", { name: "Cobrar" });
     expect(within(collection).getByRole("group", { name: "Retenciones" })).toBeInTheDocument();
-    fireEvent.change(within(collection).getByRole("combobox", { name: "Medio" }), {
-      target: { value: "check" },
-    });
+    expect(within(collection).getByRole("combobox", { name: "Venta" })).toHaveTextContent("Mesada");
+    fireEvent.click(within(collection).getByRole("radio", { name: "Cheque" }));
+    expect(within(collection).queryByRole("combobox", { name: "Cuenta" })).not.toBeInTheDocument();
     expect(within(collection).getByRole("textbox", { name: "Número" })).toBeInTheDocument();
     fireEvent.change(within(collection).getByRole("textbox", { name: "Importe" }), {
       target: { value: "100,00" },
     });
-    expect(within(collection).getByText(/Cancela/)).toBeInTheDocument();
+    expect(within(collection).getByText(/^Cancela \$/)).toBeInTheDocument();
+    expect(within(collection).getByRole("button", { name: "Cancelar" })).toBeInTheDocument();
     expect(within(collection).getByText(/Queda en cartera/)).toBeInTheDocument();
   });
 });
