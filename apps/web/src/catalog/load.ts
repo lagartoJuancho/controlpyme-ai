@@ -55,6 +55,43 @@ export async function loadWriteSession(): Promise<WriteSession> {
   }
 }
 
+export type CompanyProfileView = {
+  legalName: string;
+  taxId: string | null;
+};
+
+export type CompanyLoad =
+  | { status: "ok"; data: CompanyProfileView }
+  | { status: "missing" }
+  | { status: "forbidden" }
+  | { status: "error" };
+
+export async function loadCompanyProfile(): Promise<CompanyLoad> {
+  try {
+    const response = await fetch("/catalog/company", { credentials: "same-origin" });
+    if (response.status === 401 || response.status === 403) {
+      return { status: "forbidden" };
+    }
+    if (response.status === 404) {
+      return { status: "missing" };
+    }
+    if (!response.ok) {
+      return { status: "error" };
+    }
+    return { status: "ok", data: (await response.json()) as CompanyProfileView };
+  } catch {
+    return { status: "error" };
+  }
+}
+
+export function updateCompanyProfile(
+  csrfToken: string,
+  input: { idempotencyKey: string; legalName: string; taxId: string | null },
+): Promise<CreateOutcome> {
+  const { idempotencyKey, ...body } = input;
+  return postCommand("/catalog/company", csrfToken, idempotencyKey, body, "PATCH");
+}
+
 export function createParty(
   csrfToken: string,
   input: {
@@ -99,10 +136,11 @@ async function postCommand(
   csrfToken: string,
   idempotencyKey: string,
   body: unknown,
+  method: "POST" | "PATCH" = "POST",
 ): Promise<CreateOutcome> {
   try {
     const response = await fetch(path, {
-      method: "POST",
+      method,
       credentials: "same-origin",
       headers: {
         "content-type": "application/json",

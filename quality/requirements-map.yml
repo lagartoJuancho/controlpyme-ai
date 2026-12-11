@@ -3164,11 +3164,15 @@ requirements:
     verification:
       - type: unit-test
         ref: packages/persistence/src/document-extraction.test.ts
+      - type: unit-test
+        ref: packages/persistence/src/document-extraction-store.test.ts
     status: IMPLEMENTED_UNVERIFIED
     notes: >
       When net, VAT and total are present and net plus VAT is not the total,
       the amounts stay as extracted and the mismatch is a conflict. A CUIT
-      suggests an existing party and never creates one. Not COVERED.
+      suggests an existing party and never creates one. The company CUIT sets
+      direction to issued or received when it matches exactly one side, and
+      the suggestion then uses the counterparty CUIT. Not COVERED.
 
   - id: D-ARCH-196
     source: CPY-MASTER-SOURCE

@@ -2,7 +2,12 @@ import { readFileSync } from "node:fs";
 import type pg from "pg";
 import { describe, expect, it } from "vitest";
 import { CommandInputError } from "./command-runtime.js";
-import { openFinancialAccount, registerCompany, registerParty } from "./master-data.js";
+import {
+  openFinancialAccount,
+  registerCompany,
+  registerParty,
+  updateCompanyProfile,
+} from "./master-data.js";
 
 const migration = readFileSync(
   new URL("../migrations/0008_master_data.sql", import.meta.url),
@@ -35,6 +40,13 @@ describe("master data input", () => {
     await expect(registerCompany(pool, { ...identity, legalName: "  " })).rejects.toBeInstanceOf(
       CommandInputError,
     );
+    await expect(
+      updateCompanyProfile(pool, {
+        ...identity,
+        legalName: "Taller Norte SRL",
+        taxId: "123",
+      }),
+    ).rejects.toBeInstanceOf(CommandInputError);
     await expect(
       registerParty(pool, {
         ...identity,

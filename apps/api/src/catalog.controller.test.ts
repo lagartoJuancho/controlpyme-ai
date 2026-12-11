@@ -332,6 +332,71 @@ describe("catalog HTTP", () => {
     expect(response.statusCode).toBe(400);
     expect(response.json()).toEqual({ error: "Revisá los datos." });
   });
+
+  it("lets an admin read and update the company CUIT", async () => {
+    const profile = {
+      workspaceId: WORKSPACE,
+      legalName: "Taller Norte SRL",
+      taxId: null as string | null,
+      legalForm: "srl" as const,
+      taxCondition: "responsable_inscripto" as const,
+      salesVatRate: "0.21" as const,
+      issuesInvoiceA: true as const,
+      issuesInvoiceB: true as const,
+      receivesInvoiceType: "C" as const,
+      supplierVatComputable: false as const,
+    };
+    const catalog = sampleCatalog();
+    catalog.readCompanyProfile = async () => profile;
+    catalog.updateCompanyProfile = async (input) => {
+      profile.legalName = input.legalName;
+      profile.taxId = input.taxId;
+      return {
+        replayed: false,
+        commandId: "77777777-7777-4777-8777-777777777777",
+        result: profile,
+      };
+    };
+    const operator = await boot("OPERATOR", catalog);
+    const refused = await operator.http.inject({
+      method: "GET",
+      url: "/catalog/company",
+      headers: { cookie: `${SESSION_COOKIE_NAME}=${operator.session}` },
+    });
+    expect(refused.statusCode).toBe(403);
+    if (app !== undefined) {
+      await app.close();
+      app = undefined;
+    }
+    if (observability !== undefined) {
+      await observability.shutdown();
+      observability = undefined;
+    }
+
+    const admin = await boot("ADMIN", catalog);
+    const read = await admin.http.inject({
+      method: "GET",
+      url: "/catalog/company",
+      headers: { cookie: `${SESSION_COOKIE_NAME}=${admin.session}` },
+    });
+    expect(read.statusCode).toBe(200);
+    expect(read.json()).toEqual({ legalName: "Taller Norte SRL", taxId: null });
+
+    const updated = await admin.http.inject({
+      method: "PATCH",
+      url: "/catalog/company",
+      headers: {
+        cookie: `${SESSION_COOKIE_NAME}=${admin.session}; ${CSRF_COOKIE_NAME}=${admin.csrf}`,
+        [CSRF_HEADER]: admin.csrf,
+        "idempotency-key": "company-1",
+      },
+      payload: { legalName: "Taller Norte SRL", taxId: "30-71234567-8" },
+    });
+    expect(updated.statusCode).toBe(200);
+    expect(updated.json()).toMatchObject({
+      company: { legalName: "Taller Norte SRL", taxId: "30-71234567-8" },
+    });
+  });
 });
 
 function sampleCatalog(): CatalogRead {
@@ -340,6 +405,10 @@ function sampleCatalog(): CatalogRead {
     listSellers: async () => [{ ...customer, displayName: "Luis", userId: null }],
     listSuppliers: async () => [],
     listPartners: async () => [],
+    readCompanyProfile: async () => null,
+    updateCompanyProfile: async () => {
+      throw new Error("not used");
+    },
     listAccounts: async () => [account],
     listBalances: async () => [{ accountId: ACCOUNT, balanceMinor: "100000" }],
     readConsolidatedCash: async () => "100000",

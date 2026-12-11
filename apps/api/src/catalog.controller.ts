@@ -16,6 +16,8 @@ import {
   HttpException,
   Inject,
   InternalServerErrorException,
+  NotFoundException,
+  Patch,
   Post,
   Req,
   UnprocessableEntityException,
@@ -36,12 +38,15 @@ import {
   catalogBalancesSchema,
   catalogPartiesSchema,
   catalogSellersSchema,
+  companyProfileSchema,
   consolidatedCashSchema,
   openAccountBodySchema,
   openAccountResponseSchema,
   registerPartnerBodySchema,
   registerPartyBodySchema,
   registerPartyResponseSchema,
+  updateCompanyBodySchema,
+  updateCompanyResponseSchema,
 } from "./catalog.schema.js";
 import { CapabilityGuard, RequireCapability } from "./authorization.guard.js";
 import { CsrfGuard } from "./csrf.guard.js";
@@ -208,6 +213,47 @@ export class CatalogController {
       });
       return { replayed: saved.replayed, commandId: saved.commandId, account: saved.result };
     }, openAccountResponseSchema);
+  }
+
+  @Get("company")
+  @RequireCapability("session.use")
+  @RequireRole("ADMIN")
+  async company(@Actor() actor: ActorContext) {
+    return this.read(async () => {
+      const profile = await this.catalog.readCompanyProfile(actor.workspaceId);
+      if (profile === null) {
+        throw new NotFoundException({ error: "No hay una empresa cargada." });
+      }
+      return { legalName: profile.legalName, taxId: profile.taxId };
+    }, companyProfileSchema);
+  }
+
+  @Patch("company")
+  @HttpCode(200)
+  @UseGuards(...WRITE_GUARDS)
+  @RequireCapability("session.use")
+  @RequireRole("ADMIN")
+  async updateCompany(@Actor() actor: ActorContext, @Req() request: FastifyRequest) {
+    const body = updateCompanyBodySchema.safeParse(request.body);
+    if (!body.success) {
+      throw new BadRequestException(INVALID);
+    }
+    return this.command(async () => {
+      const saved = await this.catalog.updateCompanyProfile({
+        workspaceId: actor.workspaceId,
+        actorId: actor.userId,
+        idempotencyKey: idempotencyKey(request),
+        commandId: randomUUID(),
+        correlationId: randomUUID(),
+        legalName: body.data.legalName,
+        taxId: body.data.taxId,
+      });
+      return {
+        replayed: saved.replayed,
+        commandId: saved.commandId,
+        company: { legalName: saved.result.legalName, taxId: saved.result.taxId },
+      };
+    }, updateCompanyResponseSchema);
   }
 
   private async read<T>(load: () => Promise<T>, schema: ZodType<T>): Promise<T> {

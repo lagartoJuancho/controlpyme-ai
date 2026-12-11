@@ -33,6 +33,7 @@ export const company = organizationSchema
     {
       workspaceId: uuid("workspace_id").primaryKey().notNull(),
       legalName: text("legal_name").notNull(),
+      taxId: text("tax_id"),
       legalForm: text("legal_form").notNull(),
       taxCondition: text("tax_condition").notNull(),
       salesVatRate: exactRateColumn("sales_vat_rate"),
@@ -57,6 +58,10 @@ export const company = organizationSchema
       check("company_issues_invoice_b", sql`${table.issuesInvoiceB} = true`),
       check("company_receives_invoice_c", sql`${table.receivesInvoiceType} = 'C'`),
       check("company_supplier_vat_not_computable", sql`${table.supplierVatComputable} = false`),
+      check(
+        "company_tax_id_format",
+        sql`${table.taxId} IS NULL OR ${table.taxId} ~ '^[0-9]{2}-[0-9]{8}-[0-9]$'`,
+      ),
       tenantWorkspacePolicy("company_workspace"),
     ],
   )

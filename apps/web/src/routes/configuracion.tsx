@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { CashPosition } from "../catalog/CashPosition.js";
+import { CompanyPanel } from "../catalog/CompanyPanel.js";
 import { PartnerList } from "../catalog/PartnerList.js";
 import { PartyLists } from "../catalog/PartyLists.js";
 import { CommissionsPanel } from "../commissions/CommissionsPanel.js";
@@ -19,6 +20,7 @@ function ConfiguracionPage() {
   const section = isConfigSection(requested) ? requested : "cuentas";
   return (
     <div className="min-w-0">
+      {section === "empresa" ? <CompanyPanel /> : null}
       {section === "cuentas" ? (
         <CashPosition
           showCreate

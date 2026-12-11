@@ -5,8 +5,10 @@ import {
   arithmeticConflicts,
   emptyExtractedFields,
   extractPdfText,
+  inferDirectionFromCompany,
   parseAfipInvoiceText,
   suggestParty,
+  type ExtractedDocumentFields,
 } from "./document-extraction.js";
 
 const migration = readFileSync(
@@ -188,6 +190,69 @@ describe("deterministic extraction checks", () => {
     ).toEqual({ suggestedPartyId: null, conflicts: [{ code: "ambiguous_party" }] });
     expect(suggestParty(fields, [{ partyId: "party-3", taxId: "27-00000000-4" }])).toEqual({
       suggestedPartyId: null,
+      conflicts: [],
+    });
+  });
+
+  it("treats the company CUIT as the issuer of a sale and suggests the customer", () => {
+    const fields: ExtractedDocumentFields = {
+      ...emptyExtractedFields(),
+      issuerCuit: "30-71234567-8",
+      recipientCuit: "20-12345678-6",
+      direction: null,
+    };
+    const company = { taxId: "30712345678" };
+    expect(inferDirectionFromCompany(fields, company)).toBe("issued");
+    expect(
+      suggestParty(
+        { ...fields, direction: "issued" },
+        [
+          { partyId: "company", taxId: "30-71234567-8", customer: true },
+          { partyId: "customer", taxId: "20123456786", customer: true },
+          { partyId: "other", taxId: "20123456786", supplier: true },
+        ],
+        company,
+      ),
+    ).toEqual({ suggestedPartyId: "customer", conflicts: [] });
+  });
+
+  it("treats the company CUIT as the recipient of an expense and suggests the supplier", () => {
+    const fields: ExtractedDocumentFields = {
+      ...emptyExtractedFields(),
+      issuerCuit: "27-00000000-4",
+      recipientCuit: "30-71234567-8",
+      direction: "issued",
+    };
+    const company = { taxId: "30-71234567-8" };
+    expect(inferDirectionFromCompany(fields, company)).toBe("received");
+    expect(
+      suggestParty(
+        { ...fields, direction: "received" },
+        [
+          { partyId: "company", taxId: "30712345678", supplier: true },
+          { partyId: "supplier", taxId: "27000000004", supplier: true },
+          { partyId: "customer-same", taxId: "27-00000000-4", customer: true },
+        ],
+        company,
+      ),
+    ).toEqual({ suggestedPartyId: "supplier", conflicts: [] });
+  });
+
+  it("keeps the incoming direction when the company CUIT is missing or matches neither side", () => {
+    const fields: ExtractedDocumentFields = {
+      ...emptyExtractedFields(),
+      issuerCuit: "27-00000000-4",
+      recipientCuit: "20-12345678-6",
+      direction: null,
+    };
+    expect(inferDirectionFromCompany(fields, null)).toBeNull();
+    expect(inferDirectionFromCompany(fields, { taxId: null })).toBeNull();
+    expect(inferDirectionFromCompany(fields, { taxId: "30-71234567-8" })).toBeNull();
+    expect(
+      inferDirectionFromCompany({ ...fields, direction: "issued" }, { taxId: "30-71234567-8" }),
+    ).toBe("issued");
+    expect(suggestParty(fields, [{ partyId: "party-1", taxId: "27000000004" }])).toEqual({
+      suggestedPartyId: "party-1",
       conflicts: [],
     });
   });

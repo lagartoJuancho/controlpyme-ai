@@ -176,6 +176,13 @@
       "when": 1796988788484,
       "tag": "0024_messaging_telegram",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1797014400000,
+      "tag": "0025_company_tax_id",
+      "breakpoints": true
     }
   ]
 }

@@ -43,6 +43,10 @@ import type {
   ReviewExtraction,
 } from "./types.js";
 
+function detectedDirection(review: PendingReview): "issued" | "received" | null {
+  return review.extraction?.status === "succeeded" ? review.extraction.fields.direction : null;
+}
+
 const CLASSIFICATION_LABEL = {
   invoice: "Factura",
   transfer_receipt: "Transferencia",
@@ -372,8 +376,11 @@ function ReviewItem({
   reprocess: (documentId: string, idempotencyKey: string) => Promise<string>;
   onChanged: () => void;
 }) {
+  const direction = detectedDirection(review);
   const suggestion = suggestedSubject(review.classification, admin);
-  const [subjectType, setSubjectType] = useState<DocumentSubjectType>(suggestion);
+  const [subjectType, setSubjectType] = useState<DocumentSubjectType>(
+    direction === "issued" ? "sale" : direction === "received" ? "expense" : suggestion,
+  );
   const [subjectId, setSubjectId] = useState("");
   const [linkCommand, setLinkCommand] = useState(newLinkCommand);
   const [discardKey, setDiscardKey] = useState(() => crypto.randomUUID());
@@ -548,7 +555,13 @@ function ReviewItem({
         </form>
         <MovementForm
           admin={admin}
-          initialKind={suggestion}
+          initialKind={
+            direction === "issued" && admin
+              ? "sale"
+              : direction === "received"
+                ? "expense"
+                : suggestion
+          }
           customers={customers.filter((party) => party.status === "active")}
           sellers={sellers.filter((party) => party.status === "active")}
           suppliers={suppliers.filter((party) => party.status === "active")}
@@ -677,6 +690,8 @@ function MovementForm({
       <fieldset>
         <legend>Crear desde el comprobante</legend>
         <p className="hint -mt-2">La operación todavía no existe: se crea y queda vinculada.</p>
+        {fields?.direction === "issued" ? <Badge tone="info">Venta detectada</Badge> : null}
+        {fields?.direction === "received" ? <Badge tone="info">Gasto detectado</Badge> : null}
         <Select
           label="Operación"
           value={kind}

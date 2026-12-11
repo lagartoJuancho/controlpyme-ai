@@ -42,6 +42,12 @@ export type ExtractionConflict = {
 export type PartyTaxId = {
   readonly partyId: string;
   readonly taxId: string | null;
+  readonly customer?: boolean;
+  readonly supplier?: boolean;
+};
+
+export type CompanyTaxIdentity = {
+  readonly taxId: string | null;
 };
 
 const VOUCHER_CODES: Readonly<Record<string, string>> = {
@@ -216,19 +222,62 @@ export function arithmeticConflicts(fields: ExtractedDocumentFields): Extraction
   ];
 }
 
+/**
+ * The company CUIT decides the direction when it matches exactly one side.
+ * A missing or ambiguous CUIT keeps the direction already on the fields.
+ */
+export function inferDirectionFromCompany(
+  fields: ExtractedDocumentFields,
+  company: CompanyTaxIdentity | null,
+): "issued" | "received" | null {
+  const companyCuit = normalizeCuit(company?.taxId);
+  if (companyCuit === null) {
+    return fields.direction;
+  }
+  const issuerIsCompany = normalizeCuit(fields.issuerCuit) === companyCuit;
+  const recipientIsCompany = normalizeCuit(fields.recipientCuit) === companyCuit;
+  if (issuerIsCompany && !recipientIsCompany) {
+    return "issued";
+  }
+  if (recipientIsCompany && !issuerIsCompany) {
+    return "received";
+  }
+  return fields.direction;
+}
+
 export function suggestParty(
   fields: ExtractedDocumentFields,
   parties: readonly PartyTaxId[],
+  company?: CompanyTaxIdentity | null,
 ): { readonly suggestedPartyId: string | null; readonly conflicts: ExtractionConflict[] } {
+  const companyCuit = normalizeCuit(company?.taxId);
+  const focus =
+    fields.direction === "issued"
+      ? fields.recipientCuit
+      : fields.direction === "received"
+        ? fields.issuerCuit
+        : null;
   const wanted = new Set(
-    [fields.issuerCuit, fields.recipientCuit]
+    (focus === null ? [fields.issuerCuit, fields.recipientCuit] : [focus])
       .map((value) => normalizeCuit(value))
-      .filter((value): value is string => value !== null),
+      .filter((value): value is string => value !== null && value !== companyCuit),
   );
-  const matches = parties.filter((party) => {
+  let matches = parties.filter((party) => {
     const taxId = normalizeCuit(party.taxId);
     return taxId !== null && wanted.has(taxId);
   });
+  if (fields.direction === "issued") {
+    const customers = matches.filter((party) => party.customer === true);
+    if (customers.length > 0) {
+      matches = customers;
+    }
+  }
+  if (fields.direction === "received") {
+    const suppliers = matches.filter((party) => party.supplier === true);
+    if (suppliers.length > 0) {
+      matches = suppliers;
+    }
+  }
   const ids = [...new Set(matches.map((party) => party.partyId))];
   if (ids.length === 1) {
     return { suggestedPartyId: ids[0] ?? null, conflicts: [] };

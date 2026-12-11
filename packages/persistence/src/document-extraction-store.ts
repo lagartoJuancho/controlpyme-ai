@@ -11,6 +11,7 @@ import type pg from "pg";
 import { CommandInputError, executeCommand, type CommandSuccess } from "./command-runtime.js";
 import {
   arithmeticConflicts,
+  inferDirectionFromCompany,
   suggestParty,
   EXTRACTION_SCHEMA_VERSION,
   type ExtractedDocumentFields,
@@ -104,16 +105,45 @@ export async function saveDocumentExtraction(
     pool,
     { tenantContext: { workspaceId: input.workspaceId } },
     async (client) => {
-      const parties = await client.query<{ party_id: string; tax_id: string | null }>(
-        `SELECT id::text AS party_id, tax_id
-       FROM parties.party
-       WHERE workspace_id = $1 AND tax_id IS NOT NULL`,
+      const company = await client.query<{ tax_id: string | null }>(
+        `SELECT tax_id
+       FROM organization.company
+       WHERE workspace_id = $1`,
         [input.workspaceId],
       );
-      const arithmetic = arithmeticConflicts(draft.fields);
+      const parties = await client.query<{
+        party_id: string;
+        tax_id: string | null;
+        customer: boolean;
+        supplier: boolean;
+      }>(
+        `SELECT party.id::text AS party_id,
+              party.tax_id,
+              (customer.party_id IS NOT NULL) AS customer,
+              (supplier.party_id IS NOT NULL) AS supplier
+       FROM parties.party AS party
+       LEFT JOIN parties.customer AS customer
+         ON customer.workspace_id = party.workspace_id AND customer.party_id = party.id
+       LEFT JOIN parties.supplier AS supplier
+         ON supplier.workspace_id = party.workspace_id AND supplier.party_id = party.id
+       WHERE party.workspace_id = $1 AND party.tax_id IS NOT NULL`,
+        [input.workspaceId],
+      );
+      const companyTax = { taxId: company.rows[0]?.tax_id ?? null };
+      const fields = {
+        ...draft.fields,
+        direction: inferDirectionFromCompany(draft.fields, companyTax),
+      };
+      const arithmetic = arithmeticConflicts(fields);
       const party = suggestParty(
-        draft.fields,
-        parties.rows.map((row) => ({ partyId: row.party_id, taxId: row.tax_id })),
+        fields,
+        parties.rows.map((row) => ({
+          partyId: row.party_id,
+          taxId: row.tax_id,
+          customer: row.customer,
+          supplier: row.supplier,
+        })),
+        companyTax,
       );
       const conflicts = [...arithmetic, ...party.conflicts];
       const processingStatus = draft.status === "failed" ? "failed" : "processed";
@@ -143,7 +173,7 @@ export async function saveDocumentExtraction(
           draft.pipelineVersion,
           draft.schemaVersion,
           draft.documentKind,
-          JSON.stringify(draft.fields),
+          JSON.stringify(fields),
           JSON.stringify(conflicts),
           party.suggestedPartyId,
           draft.inputTokens,

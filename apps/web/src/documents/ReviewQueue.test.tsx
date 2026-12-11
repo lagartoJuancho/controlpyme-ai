@@ -351,4 +351,75 @@ describe("ReviewQueue", () => {
     fireEvent.click(screen.getByRole("button", { name: "Reintentar extracción" }));
     await waitFor(() => expect(retried).toEqual([DOCUMENT]));
   });
+
+  it("preselects a sale when the company issued the invoice", async () => {
+    render(
+      <ReviewQueue
+        session={async () => ({ status: "ready", role: "ADMIN", csrfToken: "csrf" })}
+        loadReviews={async () => ({ status: "ok", data: [detectedReview("issued")] })}
+        loadCustomers={async () => ({ status: "ok", data: [] })}
+        loadSellers={async () => ({ status: "ok", data: [] })}
+        loadSuppliers={async () => ({ status: "ok", data: [] })}
+        loadAccounts={async () => ({ status: "ok", data: [] })}
+      />,
+    );
+    expect(await screen.findByText("Venta detectada")).toBeInTheDocument();
+    const form = screen.getByRole("group", { name: "Crear desde el comprobante" });
+    expect(within(form).getByRole("combobox", { name: "Operación" })).toHaveTextContent(
+      "Venta confirmada",
+    );
+    chooseOption(within(form).getByRole("combobox", { name: "Operación" }), "Gasto");
+    expect(within(form).getByRole("combobox", { name: "Operación" })).toHaveTextContent("Gasto");
+    expect(screen.getByText("Venta detectada")).toBeInTheDocument();
+  });
+
+  it("preselects an expense when the company received the invoice", async () => {
+    render(
+      <ReviewQueue
+        session={async () => ({ status: "ready", role: "ADMIN", csrfToken: "csrf" })}
+        loadReviews={async () => ({ status: "ok", data: [detectedReview("received")] })}
+        loadCustomers={async () => ({ status: "ok", data: [] })}
+        loadSellers={async () => ({ status: "ok", data: [] })}
+        loadSuppliers={async () => ({ status: "ok", data: [] })}
+        loadAccounts={async () => ({ status: "ok", data: [] })}
+      />,
+    );
+    expect(await screen.findByText("Gasto detectado")).toBeInTheDocument();
+    const form = screen.getByRole("group", { name: "Crear desde el comprobante" });
+    expect(within(form).getByRole("combobox", { name: "Operación" })).toHaveTextContent("Gasto");
+  });
 });
+
+function detectedReview(direction: "issued" | "received"): PendingReview {
+  return {
+    ...review,
+    processingStatus: "processed",
+    extraction: {
+      extractorKind: "afip_pdf_local",
+      modelName: null,
+      documentKind: "invoice",
+      status: "succeeded",
+      errorCode: null,
+      suggestedPartyId: null,
+      fields: {
+        voucherType: "A",
+        pointOfSale: "00001",
+        voucherNumber: "00000817",
+        issueDate: "2026-12-11",
+        issuerName: null,
+        issuerCuit: null,
+        recipientName: null,
+        recipientCuit: null,
+        currency: "ARS",
+        netAmountMinor: null,
+        vatAmountMinor: null,
+        totalAmountMinor: null,
+        cae: null,
+        caeDueDate: null,
+        concept: null,
+        direction,
+      },
+      conflicts: [],
+    },
+  };
+}
