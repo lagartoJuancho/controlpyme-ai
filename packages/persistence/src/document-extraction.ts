@@ -164,6 +164,9 @@ export function parseAfipInvoiceText(text: string): ExtractedDocumentFields | nu
   ) {
     return null;
   }
+  const pairedNumbers = folded.match(
+    /PUNTO DE VENTA:?\s*COMP\.?\s*NRO\.?:?\s*(\d{4,5})\s+(\d{1,8})/,
+  );
   const salePoint = folded.match(/PUNTO DE VENTA:?\s*(\d{1,5})/);
   const number = folded.match(/COMP\.?\s*NRO\.?:?\s*(\d{1,8})/);
   const combined = folded.match(/\b(\d{4,5})\s*-\s*(\d{8})\b/);
@@ -172,8 +175,8 @@ export function parseAfipInvoiceText(text: string): ExtractedDocumentFields | nu
   return {
     ...emptyExtractedFields(),
     voucherType,
-    pointOfSale: salePoint?.[1] ?? combined?.[1] ?? null,
-    voucherNumber: number?.[1] ?? combined?.[2] ?? null,
+    pointOfSale: pairedNumbers?.[1] ?? salePoint?.[1] ?? combined?.[1] ?? null,
+    voucherNumber: pairedNumbers?.[2] ?? number?.[1] ?? combined?.[2] ?? null,
     issueDate,
     issuerName: names[0] ?? null,
     issuerCuit: cuits[0] ?? null,

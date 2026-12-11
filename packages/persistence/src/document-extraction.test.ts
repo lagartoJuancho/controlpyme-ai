@@ -130,6 +130,25 @@ describe("AFIP PDF parser", () => {
     });
     expect(parseAfipInvoiceText("FACTURA\nmenu del dia")).toBeNull();
   });
+
+  it("reads both numbers when the labels sit together and the values follow", () => {
+    const base = [
+      "FACTURA A",
+      "Fecha de Emision: 11/12/2026",
+      "CUIT: 30-71234567-8",
+      "Razon Social: Taller Norte SA",
+      "CUIT: 20-30111222-3",
+      "Razon Social: Cliente Demo SRL",
+      "Importe Total: 1923900,00",
+      "CAE: 71234567890123",
+    ];
+    expect(
+      parseAfipInvoiceText(["Punto de Venta: Comp. Nro: 00001 00000817", ...base].join("\n")),
+    ).toMatchObject({ pointOfSale: "00001", voucherNumber: "00000817" });
+    expect(
+      parseAfipInvoiceText(["Punto de Venta: 00001 Comp. Nro: 00000817", ...base].join("\n")),
+    ).toMatchObject({ pointOfSale: "00001", voucherNumber: "00000817" });
+  });
 });
 
 describe("deterministic extraction checks", () => {
