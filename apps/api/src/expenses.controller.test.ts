@@ -3,6 +3,7 @@ import { FakeWorkOSClient } from "@controlpyme/access";
 import { parseRuntimeConfig } from "@controlpyme/config";
 import { startObservability, type ObservabilityRuntime } from "@controlpyme/observability";
 import {
+  ExpenseRuleError,
   IdempotencyConflictError,
   PaymentError,
   createInMemoryPreTenantAccess,
@@ -10,6 +11,7 @@ import {
   type ConfirmedExpense,
   type ExpenseConfirmation,
   type InMemoryPreTenantAccess,
+  type RecurringExpenseTemplate,
 } from "@controlpyme/persistence";
 import type { NestFastifyApplication } from "@nestjs/platform-fastify";
 import { createApiApp } from "./server.js";
@@ -33,6 +35,8 @@ const COMMAND = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const PAYABLE = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 const PAYMENT = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
 const MOVEMENT = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+const TEMPLATE = "12121212-1212-4121-8121-121212121212";
+const PAYABLE_EXPENSE = "13131313-1313-4131-8131-131313131313";
 
 let app: NestFastifyApplication | undefined;
 let observability: ObservabilityRuntime | undefined;
@@ -269,6 +273,239 @@ describe("expense HTTP", () => {
   });
 });
 
+describe("fixed expense HTTP", () => {
+  afterEach(async () => {
+    if (app !== undefined) {
+      await app.close();
+      app = undefined;
+    }
+    if (observability !== undefined) {
+      await observability.shutdown();
+      observability = undefined;
+    }
+  });
+
+  it("filters expenses by cost type and rejects an unknown filter", async () => {
+    const admin = await boot(
+      "ADMIN",
+      catalog({
+        listConfirmedExpenses: async () => [
+          confirmedExpense({
+            expenseId: EXPENSE,
+            costType: "fixed",
+            recurringTemplateId: TEMPLATE,
+          }),
+          confirmedExpense({ expenseId: PAYABLE_EXPENSE, costType: "variable" }),
+        ],
+      }),
+    );
+    const headers = { cookie: `${SESSION_COOKIE_NAME}=${admin.session}` };
+    const fixed = await admin.http.inject({
+      method: "GET",
+      url: "/expenses?costType=fixed",
+      headers,
+    });
+    expect(fixed.json().map((item: { expenseId: string }) => item.expenseId)).toEqual([EXPENSE]);
+    const unknown = await admin.http.inject({
+      method: "GET",
+      url: "/expenses?costType=monthly",
+      headers,
+    });
+    expect(unknown.statusCode).toBe(400);
+  });
+
+  it("confirms a fixed expense that names its template and maps a rule violation to 422", async () => {
+    const seen: ExpenseConfirmation[] = [];
+    const operator = await boot(
+      "OPERATOR",
+      catalog({
+        confirmExpense: async (input) => {
+          seen.push(input);
+          return {
+            replayed: false,
+            commandId: COMMAND,
+            result: confirmedExpense({
+              costType: input.costType ?? "variable",
+              recurringTemplateId: input.recurringTemplateId ?? null,
+            }),
+          };
+        },
+      }),
+    );
+    const headers = { ...writeHeaders(operator), "idempotency-key": "fixed-1" };
+    const created = await operator.http.inject({
+      method: "POST",
+      url: "/expenses",
+      headers,
+      payload: { ...expenseC(), costType: "fixed", recurringTemplateId: TEMPLATE },
+    });
+    expect(created.statusCode).toBe(200);
+    expect(created.json()).toMatchObject({
+      expense: { costType: "fixed", recurringTemplateId: TEMPLATE },
+    });
+    expect(seen[0]).toMatchObject({ costType: "fixed", recurringTemplateId: TEMPLATE });
+
+    const inactive = await boot(
+      "OPERATOR",
+      catalog({
+        confirmExpense: async () => {
+          throw new ExpenseRuleError("La plantilla de gasto fijo no existe o está inactiva.");
+        },
+      }),
+    );
+    const rejected = await inactive.http.inject({
+      method: "POST",
+      url: "/expenses",
+      headers: { ...writeHeaders(inactive), "idempotency-key": "fixed-2" },
+      payload: { ...expenseC(), costType: "fixed", recurringTemplateId: TEMPLATE },
+    });
+    expect(rejected.statusCode).toBe(422);
+    expect(rejected.json()).toEqual({
+      error: "La plantilla de gasto fijo no existe o está inactiva.",
+    });
+  });
+
+  it("lists templates and the monthly view, and validates the month", async () => {
+    const admin = await boot(
+      "ADMIN",
+      catalog({
+        listRecurringExpenseTemplates: async () => [template()],
+        readMonthlyRecurringExpenses: async (_workspace, range) => ({
+          year: range.year,
+          month: range.month,
+          rows: [
+            {
+              ...template(),
+              status: "missing",
+              loadedAmountMinor: "0",
+              expenses: [],
+            },
+          ],
+        }),
+      }),
+    );
+    const headers = { cookie: `${SESSION_COOKIE_NAME}=${admin.session}` };
+    const list = await admin.http.inject({
+      method: "GET",
+      url: "/expenses/fixed-templates",
+      headers,
+    });
+    expect(list.statusCode).toBe(200);
+    expect(list.json()).toEqual([template()]);
+
+    const monthly = await admin.http.inject({
+      method: "GET",
+      url: "/expenses/fixed-templates/monthly?year=2026&month=12",
+      headers,
+    });
+    expect(monthly.statusCode).toBe(200);
+    expect(monthly.json()).toMatchObject({
+      year: 2026,
+      month: 12,
+      rows: [{ templateId: TEMPLATE, status: "missing", loadedAmountMinor: "0" }],
+    });
+    const missingMonth = await admin.http.inject({
+      method: "GET",
+      url: "/expenses/fixed-templates/monthly?year=2026",
+      headers,
+    });
+    expect(missingMonth.statusCode).toBe(400);
+    const thirteenth = await admin.http.inject({
+      method: "GET",
+      url: "/expenses/fixed-templates/monthly?year=2026&month=13",
+      headers,
+    });
+    expect(thirteenth.statusCode).toBe(400);
+  });
+
+  it("creates and updates templates with an idempotency key and a client template id", async () => {
+    const created: RecurringExpenseTemplate[] = [];
+    const admin = await boot(
+      "ADMIN",
+      catalog({
+        createRecurringExpenseTemplate: async (input) => {
+          const result = { ...template(), templateId: input.templateId, name: input.name };
+          created.push(result);
+          return { replayed: false, commandId: COMMAND, result };
+        },
+        updateRecurringExpenseTemplate: async (input) => ({
+          replayed: false,
+          commandId: COMMAND,
+          result: { ...template(), templateId: input.templateId, active: input.active ?? true },
+        }),
+      }),
+    );
+    const headers = writeHeaders(admin);
+    const body = { name: "Luz", category: "Servicios", expectedAmountMinor: "45000" };
+    const create = await admin.http.inject({
+      method: "POST",
+      url: "/expenses/fixed-templates",
+      headers: { ...headers, "idempotency-key": "template-create-1" },
+      payload: { ...body, templateId: TEMPLATE },
+    });
+    expect(create.statusCode).toBe(200);
+    expect(create.json()).toMatchObject({ template: { templateId: TEMPLATE, name: "Luz" } });
+    expect(created[0]).toMatchObject({ templateId: TEMPLATE });
+
+    const withoutId = await admin.http.inject({
+      method: "POST",
+      url: "/expenses/fixed-templates",
+      headers: { ...headers, "idempotency-key": "template-create-2" },
+      payload: body,
+    });
+    expect(withoutId.statusCode).toBe(400);
+
+    const badAmount = await admin.http.inject({
+      method: "POST",
+      url: "/expenses/fixed-templates",
+      headers: { ...headers, "idempotency-key": "template-create-3" },
+      payload: { ...body, templateId: TEMPLATE, expectedAmountMinor: "-1" },
+    });
+    expect(badAmount.statusCode).toBe(400);
+
+    const deactivate = await admin.http.inject({
+      method: "PATCH",
+      url: `/expenses/fixed-templates/${TEMPLATE}`,
+      headers: { ...headers, "idempotency-key": "template-patch-1" },
+      payload: { name: "Luz", active: false },
+    });
+    expect(deactivate.statusCode).toBe(200);
+    expect(deactivate.json()).toMatchObject({ template: { active: false } });
+
+    const badId = await admin.http.inject({
+      method: "PATCH",
+      url: "/expenses/fixed-templates/not-a-template",
+      headers: { ...headers, "idempotency-key": "template-patch-2" },
+      payload: { name: "Luz" },
+    });
+    expect(badId.statusCode).toBe(400);
+  });
+
+  it("does not let a seller create or change a template", async () => {
+    const seller = await boot("SELLER", catalog());
+    const denied = await seller.http.inject({
+      method: "POST",
+      url: "/expenses/fixed-templates",
+      headers: { ...writeHeaders(seller), "idempotency-key": "template-seller" },
+      payload: { name: "Luz", templateId: TEMPLATE },
+    });
+    expect(denied.statusCode).toBe(403);
+  });
+});
+
+function template(overrides: Partial<RecurringExpenseTemplate> = {}): RecurringExpenseTemplate {
+  return {
+    templateId: TEMPLATE,
+    name: "Alquiler oficina",
+    category: "Alquiler",
+    defaultSupplierPartyId: SUPPLIER,
+    defaultSupplierName: "Inmobiliaria Sur",
+    expectedAmountMinor: "150000",
+    active: true,
+    ...overrides,
+  };
+}
+
 function recordExpense(seen: ExpenseConfirmation[]): CatalogRead["confirmExpense"] {
   return async (input) => {
     const previous = seen.find((item) => item.idempotencyKey === input.idempotencyKey);
@@ -314,6 +551,8 @@ function confirmedExpense(overrides: Partial<ConfirmedExpense> = {}): ConfirmedE
     payableId: PAYABLE,
     payableOpenAmountMinor: "121000",
     cashMoved: false,
+    costType: "variable",
+    recurringTemplateId: null,
     ...overrides,
   };
 }

@@ -48,12 +48,25 @@ import {
 import {
   confirmSale as confirmSaleCommand,
   correctConfirmedSale as correctConfirmedSaleCommand,
+  invoiceConfirmedSale as invoiceConfirmedSaleCommand,
   listConfirmedSales as listConfirmedSalesQuery,
   voidConfirmedSale as voidConfirmedSaleCommand,
   type ConfirmedSale,
   type SaleChange,
   type SaleConfirmation,
+  type SaleCorrection,
+  type SaleInvoicing,
 } from "./confirmed-sale.js";
+import {
+  createRecurringExpenseTemplate as createRecurringExpenseTemplateCommand,
+  listRecurringExpenseTemplates as listRecurringExpenseTemplatesQuery,
+  readMonthlyRecurringExpenses as readMonthlyRecurringExpensesQuery,
+  updateRecurringExpenseTemplate as updateRecurringExpenseTemplateCommand,
+  type MonthlyRecurringExpenses,
+  type RecurringExpenseTemplate,
+  type RecurringExpenseTemplateCreation,
+  type RecurringExpenseTemplateUpdate,
+} from "./recurring-expense.js";
 import {
   confirmSaleProposal as confirmSaleProposalCommand,
   correctSaleProposal as correctSaleProposalCommand,
@@ -214,7 +227,23 @@ export type CatalogRead = {
     range?: { year: number | null; month: number | null },
   ): Promise<readonly ConfirmedSale[]>;
   confirmSale(input: SaleConfirmation): Promise<CommandSuccess<ConfirmedSale>>;
-  correctConfirmedSale(input: SaleConfirmation): Promise<CommandSuccess<SaleChange>>;
+  correctConfirmedSale(input: SaleCorrection): Promise<CommandSuccess<SaleChange>>;
+  invoiceConfirmedSale(input: SaleInvoicing): Promise<CommandSuccess<ConfirmedSale>>;
+  listRecurringExpenseTemplates(
+    workspaceId: string,
+    actorId?: string,
+  ): Promise<readonly RecurringExpenseTemplate[]>;
+  createRecurringExpenseTemplate(
+    input: RecurringExpenseTemplateCreation,
+  ): Promise<CommandSuccess<RecurringExpenseTemplate>>;
+  updateRecurringExpenseTemplate(
+    input: RecurringExpenseTemplateUpdate,
+  ): Promise<CommandSuccess<RecurringExpenseTemplate>>;
+  readMonthlyRecurringExpenses(
+    workspaceId: string,
+    range: { year: number; month: number },
+    actorId?: string,
+  ): Promise<MonthlyRecurringExpenses>;
   voidConfirmedSale(input: {
     readonly workspaceId: string;
     readonly actorId?: string;
@@ -500,6 +529,13 @@ export function openCatalogRead(connectionString: string, storage?: BlobStore): 
       listConfirmedSalesQuery(pool, workspaceId, actorId, range),
     confirmSale: (input) => confirmSaleCommand(pool, input),
     correctConfirmedSale: (input) => correctConfirmedSaleCommand(pool, input),
+    invoiceConfirmedSale: (input) => invoiceConfirmedSaleCommand(pool, input),
+    listRecurringExpenseTemplates: (workspaceId, actorId) =>
+      listRecurringExpenseTemplatesQuery(pool, workspaceId, actorId),
+    createRecurringExpenseTemplate: (input) => createRecurringExpenseTemplateCommand(pool, input),
+    updateRecurringExpenseTemplate: (input) => updateRecurringExpenseTemplateCommand(pool, input),
+    readMonthlyRecurringExpenses: (workspaceId, range, actorId) =>
+      readMonthlyRecurringExpensesQuery(pool, workspaceId, range, actorId),
     voidConfirmedSale: (input) => voidConfirmedSaleCommand(pool, input),
     recordCollection: (input) => recordCollectionCommand(pool, input),
     listCollections: (workspaceId, sellerPartyId, range) =>

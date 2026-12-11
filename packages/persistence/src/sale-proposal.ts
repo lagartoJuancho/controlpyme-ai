@@ -200,6 +200,8 @@ export async function confirmSaleProposal(
         expectedCashDate: version.expectedCashDate,
         currency: version.currency,
         net: version.net,
+        billingStatus: "pending_invoice",
+        invoice: null,
       });
       const status: SaleProposalStatus =
         current.currentVersion === 1 ? "accepted" : "corrected_and_accepted";

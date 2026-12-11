@@ -7,6 +7,7 @@ import { SalesBoard } from "./SalesBoard.js";
 import type {
   CollectionInput,
   ConfirmedSaleRow,
+  InvoiceRegistrationInput,
   ProposalInput,
   SaleProposalRow,
   SalesSession,
@@ -18,6 +19,8 @@ const SALE = "88888888-8888-4888-8888-888888888888";
 const PROPOSAL = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
 const CASH = "66666666-6666-4666-8666-666666666666";
 const CANJE = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const PENDING_SALE = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+const INFORMAL_SALE = "ffffffff-ffff-4fff-8fff-ffffffffffff";
 
 const customer: CatalogParty = {
   partyId: CUSTOMER,
@@ -56,8 +59,39 @@ const sale: ConfirmedSaleRow = {
   netAmountMinor: "100000",
   vatAmountMinor: "21000",
   totalAmountMinor: "121000",
+  billingStatus: "invoiced",
+  invoiceType: "A",
+  invoicePointOfSale: 3,
+  invoiceNumber: 1234,
+  invoiceCae: null,
   collectionState: "pending",
   receivableOpenAmountMinor: "121000",
+};
+
+const pendingSale: ConfirmedSaleRow = {
+  ...sale,
+  saleId: PENDING_SALE,
+  description: "Portón de chapa",
+  billingStatus: "pending_invoice",
+  invoiceType: null,
+  invoicePointOfSale: null,
+  invoiceNumber: null,
+  invoiceCae: null,
+};
+
+const informalSale: ConfirmedSaleRow = {
+  ...sale,
+  saleId: INFORMAL_SALE,
+  description: "Reparación sin factura",
+  netAmountMinor: "50000",
+  vatAmountMinor: "0",
+  totalAmountMinor: "50000",
+  receivableOpenAmountMinor: "50000",
+  billingStatus: "no_invoice",
+  invoiceType: null,
+  invoicePointOfSale: null,
+  invoiceNumber: null,
+  invoiceCae: null,
 };
 
 const ok = async <T,>(data: T): Promise<LoadResult<T>> => ({ status: "ok", data });
@@ -386,5 +420,135 @@ describe("sales board", () => {
     expect(within(collection).getByText(/^Cancela \$/)).toBeInTheDocument();
     expect(within(collection).getByRole("button", { name: "Cancelar" })).toBeInTheDocument();
     expect(within(collection).getByText(/Queda en cartera/)).toBeInTheDocument();
+  });
+  it("shows the billing status next to the collection and filters by it", async () => {
+    render(
+      <SalesBoard
+        layout="drawers"
+        loadSales={() => ok([sale, pendingSale, informalSale])}
+        loadProposals={() => ok([])}
+        loadCustomers={() => ok([customer])}
+        loadSellers={() => ok([seller])}
+        loadAccounts={() => ok([cash])}
+        session={session("ADMIN")}
+      />,
+    );
+    const table = await screen.findByRole("table", { name: "Ventas confirmadas" });
+    expect(within(table).getByText("Facturada")).toBeInTheDocument();
+    expect(within(table).getByText("Pendiente de factura")).toBeInTheDocument();
+    expect(within(table).getByText("Sin factura")).toBeInTheDocument();
+    expect(within(table).getByText("Factura A 0003-00001234")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Registrar factura" })).toBeInTheDocument();
+
+    chooseOption(screen.getByRole("combobox", { name: "Facturación" }), "Sin factura");
+    expect(await screen.findByText("Reparación sin factura")).toBeInTheDocument();
+    expect(screen.queryByText("Portón de chapa")).not.toBeInTheDocument();
+    expect(screen.queryByText("Mesada")).not.toBeInTheDocument();
+
+    chooseOption(screen.getByRole("combobox", { name: "Facturación" }), "Toda la facturación");
+    chooseOption(screen.getByRole("combobox", { name: "Cobro" }), "Cobrada");
+    expect(await screen.findByText("No hay ventas con esos filtros.")).toBeInTheDocument();
+  });
+
+  it("registers an invoice for a pending sale without touching its collection", async () => {
+    const sent: InvoiceRegistrationInput[] = [];
+    render(
+      <SalesBoard
+        layout="drawers"
+        loadSales={() => ok([pendingSale])}
+        loadProposals={() => ok([])}
+        loadCustomers={() => ok([customer])}
+        loadSellers={() => ok([seller])}
+        loadAccounts={() => ok([cash])}
+        session={session("ADMIN")}
+        registerInvoice={async (_csrf, input) => {
+          sent.push(input);
+          return { outcome: "ok" };
+        }}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Registrar factura" }));
+    const dialog = await screen.findByRole("dialog", { name: "Registrar factura" });
+    const invoice = within(dialog);
+    fireEvent.change(invoice.getByRole("textbox", { name: "Punto de venta" }), {
+      target: { value: "3" },
+    });
+    fireEvent.change(invoice.getByRole("textbox", { name: "Número" }), {
+      target: { value: "1234" },
+    });
+    fireEvent.change(invoice.getByRole("textbox", { name: "CAE" }), {
+      target: { value: "123" },
+    });
+    fireEvent.submit(invoice.getByRole("group", { name: "Registrar factura" }).closest("form")!);
+    expect(await invoice.findByText("Revisá los datos.")).toBeInTheDocument();
+    expect(sent).toHaveLength(0);
+
+    fireEvent.change(invoice.getByRole("textbox", { name: "CAE" }), {
+      target: { value: "12345678901234" },
+    });
+    fireEvent.submit(invoice.getByRole("group", { name: "Registrar factura" }).closest("form")!);
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).toMatchObject({
+      saleId: PENDING_SALE,
+      invoice: { invoiceType: "A", pointOfSale: 3, invoiceNumber: 1234, cae: "12345678901234" },
+    });
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Registrar factura" })).not.toBeInTheDocument(),
+    );
+  });
+
+  it("shows the server reason when an invoice transition is refused", async () => {
+    render(
+      <SalesBoard
+        layout="drawers"
+        loadSales={() => ok([pendingSale])}
+        loadProposals={() => ok([])}
+        loadCustomers={() => ok([customer])}
+        loadSellers={() => ok([seller])}
+        loadAccounts={() => ok([cash])}
+        session={session("ADMIN")}
+        registerInvoice={async () => ({
+          outcome: "conflict",
+          message: "La venta ya está facturada.",
+        })}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Registrar factura" }));
+    const invoice = within(await screen.findByRole("dialog", { name: "Registrar factura" }));
+    fireEvent.change(invoice.getByRole("textbox", { name: "Punto de venta" }), {
+      target: { value: "3" },
+    });
+    fireEvent.change(invoice.getByRole("textbox", { name: "Número" }), {
+      target: { value: "1234" },
+    });
+    fireEvent.submit(invoice.getByRole("group", { name: "Registrar factura" }).closest("form")!);
+    expect(await invoice.findByText("La venta ya está facturada.")).toBeInTheDocument();
+  });
+
+  it("previews a sale without invoice with no VAT and explains it", async () => {
+    render(
+      <SalesBoard
+        layout="drawers"
+        loadSales={() => ok([])}
+        loadProposals={() => ok([])}
+        loadCustomers={() => ok([customer])}
+        loadSellers={() => ok([seller])}
+        loadAccounts={() => ok([])}
+        session={session("ADMIN")}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Nueva venta" }));
+    const dialog = await screen.findByRole("dialog", { name: "Nueva venta" });
+    const form = within(dialog).getByRole("group", { name: "Confirmar venta" });
+    expect(within(form).getByRole("button", { name: /no suma IVA estimado/ })).toBeInTheDocument();
+    fireEvent.click(within(form).getByRole("radio", { name: "Sin factura" }));
+    expect(within(form).queryByRole("textbox", { name: "Punto de venta" })).not.toBeInTheDocument();
+    fireEvent.change(within(form).getByRole("textbox", { name: "Neto" }), {
+      target: { value: "1.000,00" },
+    });
+    expect(within(form).getByText("$ 0,00")).toBeInTheDocument();
+    // Neto and total are the same amount: the sale carries no VAT.
+    expect(within(form).getAllByText("$ 1.000,00")).toHaveLength(2);
+    expect(within(form).queryByText("$ 1.210,00")).not.toBeInTheDocument();
   });
 });

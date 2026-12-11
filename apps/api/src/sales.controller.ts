@@ -34,7 +34,9 @@ import {
   SaleError,
   SaleLockedError,
   SaleProposalError,
+  SaleTransitionError,
   type CatalogRead,
+  type ConfirmedSale,
 } from "@controlpyme/persistence";
 import type { FastifyRequest } from "fastify";
 import { ZodError, type ZodType } from "zod";
@@ -49,7 +51,10 @@ import {
   confirmSaleBodySchema,
   confirmSaleResponseSchema,
   correctSaleBodySchema,
+  registerInvoiceBodySchema,
   saleChangeResponseSchema,
+  saleInvoiceResponseSchema,
+  salesListQuerySchema,
   salesPeriodQuerySchema,
   voidSaleBodySchema,
   listedCollectionsSchema,
@@ -74,6 +79,7 @@ const READ_ROLES = [
 ] as const satisfies readonly MembershipRole[];
 const COLLECT_ROLES = ["ADMIN", "OPERATOR", "SELLER"] as const satisfies readonly MembershipRole[];
 const PROPOSE_ROLES = ["ADMIN", "SELLER"] as const satisfies readonly MembershipRole[];
+const INVOICE_ROLES = ["ADMIN", "OPERATOR"] as const satisfies readonly MembershipRole[];
 const UNREADABLE = { error: "No pudimos leer las ventas." };
 const INVALID = { error: "Revisá los datos." };
 const CONFLICT = { error: "Esa clave ya se usó con otros datos." };
@@ -90,17 +96,23 @@ export class SalesController {
   @RequireCapability("session.use")
   @RequireRole(...READ_ROLES)
   async sales(@Actor() actor: ActorContext, @Query() query: unknown) {
-    const range = periodRange(query);
+    const filters = salesListFilters(query);
     return this.read(async () => {
-      const rows = await this.catalog.listConfirmedSales(actor.workspaceId, actor.userId, range);
-      if (actor.role !== "SELLER") {
-        return rows;
-      }
-      const sellerId = sellerPartyId(actor);
-      if (sellerId === undefined) {
-        throw new ForbiddenException(CATALOG_FORBIDDEN);
-      }
-      return rows.filter((sale) => sale.sellerPartyId === sellerId);
+      const rows = await this.catalog.listConfirmedSales(
+        actor.workspaceId,
+        actor.userId,
+        filters.range,
+      );
+      const scoped =
+        actor.role !== "SELLER"
+          ? rows
+          : rows.filter((sale) => sale.sellerPartyId === requiredSellerPartyId(actor));
+      return scoped.filter(
+        (sale) =>
+          (filters.billingStatus === undefined || sale.billingStatus === filters.billingStatus) &&
+          (filters.collectionStatus === undefined ||
+            sale.collectionState === filters.collectionStatus),
+      );
     }, confirmedSalesSchema);
   }
 
@@ -147,6 +159,8 @@ export class SalesController {
         expectedCashDate: input.expectedCashDate,
         currency: input.currency,
         netAmountMinor: input.netAmountMinor,
+        billingStatus: input.billingStatus ?? "pending_invoice",
+        ...(input.invoice === undefined ? {} : { invoice: input.invoice }),
       });
       return { replayed: saved.replayed, commandId: saved.commandId, sale: saved.result };
     }, confirmSaleResponseSchema);
@@ -195,6 +209,43 @@ export class SalesController {
         after: saved.result.after,
       };
     }, saleChangeResponseSchema);
+  }
+
+  @Post(":saleId/invoice")
+  @HttpCode(200)
+  @UseGuards(...WRITE_GUARDS)
+  @RequireCapability("session.use")
+  @RequireRole(...INVOICE_ROLES)
+  async registerInvoice(
+    @Actor() actor: ActorContext,
+    @Param("saleId") saleId: string,
+    @Req() request: FastifyRequest,
+  ) {
+    if (!zUuid(saleId)) {
+      throw new BadRequestException(INVALID);
+    }
+    const body = registerInvoiceBodySchema.safeParse(request.body);
+    if (!body.success) {
+      throw new BadRequestException(INVALID);
+    }
+    const input = body.data;
+    return this.command(async () => {
+      const saved = await this.catalog.invoiceConfirmedSale({
+        workspaceId: actor.workspaceId,
+        actorId: actor.userId,
+        idempotencyKey: idempotencyKey(request),
+        commandId: randomUUID(),
+        correlationId: randomUUID(),
+        saleId,
+        invoice: {
+          invoiceType: input.invoiceType,
+          pointOfSale: input.pointOfSale,
+          invoiceNumber: input.invoiceNumber,
+          ...(input.cae === undefined ? {} : { cae: input.cae }),
+        },
+      });
+      return { replayed: saved.replayed, commandId: saved.commandId, sale: saved.result };
+    }, saleInvoiceResponseSchema);
   }
 
   @Post(":saleId/void")
@@ -460,7 +511,7 @@ export class SalesController {
       if (error instanceof CommandInputError || error instanceof ZodError) {
         throw new BadRequestException(INVALID);
       }
-      if (error instanceof SaleLockedError) {
+      if (error instanceof SaleLockedError || error instanceof SaleTransitionError) {
         throw new ConflictException({ error: error.message });
       }
       if (error instanceof IdempotencyConflictError) {
@@ -490,6 +541,33 @@ function periodRange(query: unknown): { year: number | null; month: number | nul
     year: parsed.data.year === undefined ? null : Number(parsed.data.year),
     month: parsed.data.month === undefined ? null : Number(parsed.data.month),
   };
+}
+
+function salesListFilters(query: unknown): {
+  range: { year: number | null; month: number | null };
+  billingStatus: ConfirmedSale["billingStatus"] | undefined;
+  collectionStatus: ConfirmedSale["collectionState"] | undefined;
+} {
+  const parsed = salesListQuerySchema.safeParse(query);
+  if (!parsed.success) {
+    throw new BadRequestException(INVALID);
+  }
+  return {
+    range: {
+      year: parsed.data.year === undefined ? null : Number(parsed.data.year),
+      month: parsed.data.month === undefined ? null : Number(parsed.data.month),
+    },
+    billingStatus: parsed.data.billingStatus,
+    collectionStatus: parsed.data.collectionStatus,
+  };
+}
+
+function requiredSellerPartyId(actor: ActorContext): string {
+  const sellerId = sellerPartyId(actor);
+  if (sellerId === undefined) {
+    throw new ForbiddenException(CATALOG_FORBIDDEN);
+  }
+  return sellerId;
 }
 
 function sellerPartyId(actor: ActorContext): string | undefined {

@@ -183,12 +183,26 @@ export {
 } from "./received-check.js";
 export {
   confirmExpense,
+  COST_TYPES,
   ExpenseError,
+  ExpenseRuleError,
+  type CostType,
   listConfirmedExpenses,
   readConfirmedExpense,
   type ConfirmedExpense,
   type ExpenseConfirmation,
 } from "./expense.js";
+export {
+  createRecurringExpenseTemplate,
+  listRecurringExpenseTemplates,
+  readMonthlyRecurringExpenses,
+  updateRecurringExpenseTemplate,
+  type MonthlyRecurringExpense,
+  type MonthlyRecurringExpenses,
+  type RecurringExpenseTemplate,
+  type RecurringExpenseTemplateCreation,
+  type RecurringExpenseTemplateUpdate,
+} from "./recurring-expense.js";
 export {
   PaymentError,
   recordPayment,
@@ -298,17 +312,26 @@ export {
 } from "./commission.js";
 export { commissionMinorFromNet, parseCommissionPercent } from "./commission-math.js";
 export {
+  BILLING_STATUSES,
+  INVOICE_TYPES,
   confirmSale,
   correctConfirmedSale,
+  invoiceConfirmedSale,
   listConfirmedSales,
   readConfirmedSale,
   SaleError,
   SaleLockedError,
+  SaleTransitionError,
   voidConfirmedSale,
   writeConfirmedSale,
+  type BillingStatus,
   type ConfirmedSale,
+  type InvoiceDraft,
+  type InvoiceType,
   type SaleChange,
   type SaleConfirmation,
+  type SaleCorrection,
+  type SaleInvoicing,
   type SaleSnapshot,
 } from "./confirmed-sale.js";
 export {

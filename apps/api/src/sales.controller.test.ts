@@ -8,12 +8,14 @@ import {
   SaleError,
   SaleLockedError,
   SaleProposalError,
+  SaleTransitionError,
   createInMemoryPreTenantAccess,
   type CatalogRead,
   type CollectionRecording,
   type ConfirmedSale,
   type InMemoryPreTenantAccess,
   type SaleConfirmation,
+  type SaleInvoicing,
   type SaleProposal,
   type SaleProposalSubmission,
 } from "@controlpyme/persistence";
@@ -543,7 +545,11 @@ describe("sales HTTP", () => {
     expect(confirmed.statusCode).toBe(200);
     expect(confirmed.json()).toMatchObject({
       proposal: { status: "accepted", confirmedSaleId: SALE },
-      sale: { vatAmountMinor: "21000", totalAmountMinor: "121000", invoicingState: "not_invoiced" },
+      sale: {
+        vatAmountMinor: "21000",
+        totalAmountMinor: "121000",
+        billingStatus: "pending_invoice",
+      },
     });
     const stale = await admin.http.inject({
       method: "POST",
@@ -660,7 +666,11 @@ function confirmedSale(overrides: Partial<ConfirmedSale> & { saleId: string }): 
     salesVatRate: "0.21",
     commissionRateSnapshot: null,
     commissionAmountMinor: "0",
-    invoicingState: "not_invoiced",
+    billingStatus: "pending_invoice",
+    invoiceType: null,
+    invoicePointOfSale: null,
+    invoiceNumber: null,
+    invoiceCae: null,
     collectionState: "pending",
     receivableId: RECEIVABLE,
     receivableOpenAmountMinor: total.toString(),
@@ -715,6 +725,237 @@ function proposalBody() {
     netAmountMinor: "100000",
   };
 }
+
+describe("sales billing axis HTTP", () => {
+  afterEach(async () => {
+    if (app !== undefined) {
+      await app.close();
+      app = undefined;
+    }
+    if (observability !== undefined) {
+      await observability.shutdown();
+      observability = undefined;
+    }
+  });
+
+  it("creates a sale with its billing status and waits for an invoice by default", async () => {
+    const seen: SaleConfirmation[] = [];
+    const admin = await boot(
+      "ADMIN",
+      catalog({
+        confirmSale: async (input) => {
+          seen.push(input);
+          const net = BigInt(input.netAmountMinor);
+          const noInvoice = input.billingStatus === "no_invoice";
+          const vat = noInvoice ? 0n : (net * 21n + 50n) / 100n;
+          return {
+            replayed: false,
+            commandId: COMMAND,
+            result: {
+              ...confirmedSale({ saleId: input.saleId, netAmountMinor: input.netAmountMinor }),
+              vatAmountMinor: vat.toString(),
+              totalAmountMinor: (net + vat).toString(),
+              receivableOpenAmountMinor: (net + vat).toString(),
+              billingStatus: input.billingStatus ?? "pending_invoice",
+            },
+          };
+        },
+      }),
+    );
+    const headers = writeHeaders(admin);
+    const noInvoice = await admin.http.inject({
+      method: "POST",
+      url: "/sales",
+      headers: { ...headers, "idempotency-key": "sale-no-invoice" },
+      payload: { ...saleBody(), billingStatus: "no_invoice" },
+    });
+    expect(noInvoice.statusCode).toBe(200);
+    expect(noInvoice.json()).toMatchObject({
+      sale: { billingStatus: "no_invoice", vatAmountMinor: "0", totalAmountMinor: "100000" },
+    });
+    const byDefault = await admin.http.inject({
+      method: "POST",
+      url: "/sales",
+      headers: { ...headers, "idempotency-key": "sale-default" },
+      payload: saleBody(),
+    });
+    expect(byDefault.json()).toMatchObject({ sale: { billingStatus: "pending_invoice" } });
+    expect(seen.map((input) => input.billingStatus)).toEqual(["no_invoice", "pending_invoice"]);
+  });
+
+  it("forwards an invoice reference only with an invoiced sale and rejects a malformed CAE", async () => {
+    const seen: SaleConfirmation[] = [];
+    const admin = await boot("ADMIN", catalog({ confirmSale: recordSale(seen) }));
+    const headers = writeHeaders(admin);
+    const badCae = await admin.http.inject({
+      method: "POST",
+      url: "/sales",
+      headers: { ...headers, "idempotency-key": "sale-bad-cae" },
+      payload: {
+        ...saleBody(),
+        billingStatus: "invoiced",
+        invoice: { invoiceType: "A", pointOfSale: 3, invoiceNumber: 1234, cae: "123" },
+      },
+    });
+    expect(badCae.statusCode).toBe(400);
+    const valid = await admin.http.inject({
+      method: "POST",
+      url: "/sales",
+      headers: { ...headers, "idempotency-key": "sale-invoiced" },
+      payload: {
+        ...saleBody(),
+        billingStatus: "invoiced",
+        invoice: { invoiceType: "A", pointOfSale: 3, invoiceNumber: 1234 },
+      },
+    });
+    expect(valid.statusCode).toBe(200);
+    expect(seen[0]).toMatchObject({
+      billingStatus: "invoiced",
+      invoice: { invoiceType: "A", pointOfSale: 3, invoiceNumber: 1234 },
+    });
+  });
+
+  it("filters the list by billing status and by collection status", async () => {
+    const admin = await boot(
+      "ADMIN",
+      catalog({
+        listConfirmedSales: async () => [
+          confirmedSale({ saleId: SALE }),
+          {
+            ...confirmedSale({ saleId: OTHER_SALE }),
+            billingStatus: "no_invoice",
+            vatAmountMinor: "0",
+            totalAmountMinor: "100000",
+            collectionState: "collected",
+            receivableOpenAmountMinor: "0",
+          },
+        ],
+      }),
+    );
+    const headers = { cookie: `${SESSION_COOKIE_NAME}=${admin.session}` };
+    const informal = await admin.http.inject({
+      method: "GET",
+      url: "/sales?billingStatus=no_invoice",
+      headers,
+    });
+    expect(informal.json().map((sale: { saleId: string }) => sale.saleId)).toEqual([OTHER_SALE]);
+    const pending = await admin.http.inject({
+      method: "GET",
+      url: "/sales?collectionStatus=pending&year=2026",
+      headers,
+    });
+    expect(pending.json().map((sale: { saleId: string }) => sale.saleId)).toEqual([SALE]);
+    const unknown = await admin.http.inject({
+      method: "GET",
+      url: "/sales?billingStatus=paid",
+      headers,
+    });
+    expect(unknown.statusCode).toBe(400);
+  });
+
+  it("registers an invoice for an admin or operator, refuses others, and maps a transition to 409", async () => {
+    const seen: SaleInvoicing[] = [];
+    const operator = await boot(
+      "OPERATOR",
+      catalog({
+        invoiceConfirmedSale: async (input) => {
+          seen.push(input);
+          return {
+            replayed: false,
+            commandId: COMMAND,
+            result: {
+              ...confirmedSale({ saleId: input.saleId }),
+              billingStatus: "invoiced",
+              invoiceType: input.invoice.invoiceType,
+              invoicePointOfSale: input.invoice.pointOfSale,
+              invoiceNumber: input.invoice.invoiceNumber,
+              invoiceCae: input.invoice.cae ?? null,
+            },
+          };
+        },
+      }),
+    );
+    const headers = writeHeaders(operator);
+    const invoice = {
+      invoiceType: "A",
+      pointOfSale: 3,
+      invoiceNumber: 1234,
+      cae: "12345678901234",
+    };
+    const saved = await operator.http.inject({
+      method: "POST",
+      url: `/sales/${SALE}/invoice`,
+      headers: { ...headers, "idempotency-key": "invoice-1" },
+      payload: invoice,
+    });
+    expect(saved.statusCode).toBe(200);
+    expect(saved.json()).toMatchObject({
+      sale: {
+        billingStatus: "invoiced",
+        invoiceType: "A",
+        invoicePointOfSale: 3,
+        invoiceNumber: 1234,
+        invoiceCae: "12345678901234",
+        collectionState: "pending",
+      },
+    });
+    expect(seen[0]).toMatchObject({ saleId: SALE, invoice });
+
+    const badPos = await operator.http.inject({
+      method: "POST",
+      url: `/sales/${SALE}/invoice`,
+      headers: { ...headers, "idempotency-key": "invoice-2" },
+      payload: { ...invoice, pointOfSale: 0 },
+    });
+    expect(badPos.statusCode).toBe(400);
+
+    const notUuid = await operator.http.inject({
+      method: "POST",
+      url: "/sales/not-a-sale/invoice",
+      headers: { ...headers, "idempotency-key": "invoice-3" },
+      payload: invoice,
+    });
+    expect(notUuid.statusCode).toBe(400);
+
+    const noCsrf = await operator.http.inject({
+      method: "POST",
+      url: `/sales/${SALE}/invoice`,
+      headers: {
+        cookie: `${SESSION_COOKIE_NAME}=${operator.session}`,
+        "idempotency-key": "invoice-5",
+      },
+      payload: invoice,
+    });
+    expect(noCsrf.statusCode).toBe(403);
+
+    // boot() closes the previous app, so each role is booted only when it is used.
+    const seller = await boot("SELLER", catalog());
+    const denied = await seller.http.inject({
+      method: "POST",
+      url: `/sales/${SALE}/invoice`,
+      headers: { ...writeHeaders(seller), "idempotency-key": "invoice-4" },
+      payload: invoice,
+    });
+    expect(denied.statusCode).toBe(403);
+
+    const transition = await boot(
+      "ADMIN",
+      catalog({
+        invoiceConfirmedSale: async () => {
+          throw new SaleTransitionError("La venta ya está facturada.");
+        },
+      }),
+    );
+    const conflict = await transition.http.inject({
+      method: "POST",
+      url: `/sales/${SALE}/invoice`,
+      headers: { ...writeHeaders(transition), "idempotency-key": "invoice-6" },
+      payload: invoice,
+    });
+    expect(conflict.statusCode).toBe(409);
+    expect(conflict.json()).toEqual({ error: "La venta ya está facturada." });
+  });
+});
 
 describe("collection body", () => {
   it("requires a kind only when there is a withholding, and an account only without a check", () => {

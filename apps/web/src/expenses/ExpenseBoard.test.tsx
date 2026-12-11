@@ -4,10 +4,21 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { CatalogAccount, CatalogParty, LoadResult } from "../catalog/types.js";
 import { chooseOption, optionNames } from "../testing/ui.js";
 import { ExpenseBoard } from "./ExpenseBoard.js";
-import type { ExpenseInput, ExpenseRow, ExpenseSession, PaymentInput } from "./types.js";
+import type {
+  ExpenseInput,
+  ExpenseRow,
+  ExpenseSession,
+  MonthlyRecurring,
+  PaymentInput,
+  RecurringTemplate,
+  RecurringTemplateInput,
+} from "./types.js";
 
 const SUPPLIER = "55555555-5555-4555-8555-555555555555";
 const EXPENSE = "88888888-8888-4888-8888-888888888888";
+const TEMPLATE = "12121212-1212-4121-8121-121212121212";
+const INTERNET = "13131313-1313-4131-8131-131313131313";
+const FIXED_EXPENSE = "14141414-1414-4141-8141-141414141414";
 const CASH = "66666666-6666-4666-8666-666666666666";
 const CANJE = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 
@@ -50,6 +61,53 @@ const expense: ExpenseRow = {
   economicAmountMinor: "100000",
   paymentState: "pending",
   payableOpenAmountMinor: "121000",
+  costType: "variable",
+  recurringTemplateId: null,
+};
+const fixedExpense: ExpenseRow = {
+  ...expense,
+  expenseId: FIXED_EXPENSE,
+  description: "Alquiler diciembre",
+  costType: "fixed",
+  recurringTemplateId: TEMPLATE,
+};
+const rentTemplate: RecurringTemplate = {
+  templateId: TEMPLATE,
+  name: "Alquiler oficina",
+  category: "Alquiler",
+  defaultSupplierPartyId: SUPPLIER,
+  defaultSupplierName: "Proveedor Sur",
+  expectedAmountMinor: "150000",
+  active: true,
+};
+const internetTemplate: RecurringTemplate = {
+  templateId: INTERNET,
+  name: "Internet",
+  category: null,
+  defaultSupplierPartyId: null,
+  defaultSupplierName: null,
+  expectedAmountMinor: null,
+  active: true,
+};
+const december: MonthlyRecurring = {
+  year: 2026,
+  month: 12,
+  rows: [
+    { ...rentTemplate, status: "missing", loadedAmountMinor: "0", expenses: [] },
+    {
+      ...internetTemplate,
+      status: "loaded",
+      loadedAmountMinor: "9000",
+      expenses: [
+        {
+          expenseId: EXPENSE,
+          expenseDate: "2026-12-03",
+          description: "Internet diciembre",
+          totalAmountMinor: "9000",
+        },
+      ],
+    },
+  ],
 };
 
 const ok = async <T,>(data: T): Promise<LoadResult<T>> => ({ status: "ok", data });
@@ -72,7 +130,7 @@ describe("expense board", () => {
         session={session("OPERATOR")}
         confirmExpense={async (_csrf, input) => {
           seen.push(input);
-          return "error";
+          return { outcome: "error" };
         }}
         recordPayment={async () => "error"}
       />,
@@ -116,7 +174,7 @@ describe("expense board", () => {
         session={session("ADMIN")}
         confirmExpense={async (_csrf, input) => {
           expenses.push(input);
-          return "ok";
+          return { outcome: "ok" };
         }}
         recordPayment={async (_csrf, input) => {
           payments.push(input);
@@ -177,12 +235,151 @@ describe("expense board", () => {
         loadSuppliers={() => ok([supplier])}
         loadAccounts={() => ok([cash])}
         session={session("SELLER")}
-        confirmExpense={async () => "error"}
+        confirmExpense={async () => ({ outcome: "error" })}
         recordPayment={async () => "error"}
       />,
     );
     expect(await screen.findByText("Repuesto")).toBeInTheDocument();
     expect(screen.queryByRole("group", { name: "Cargar gasto" })).not.toBeInTheDocument();
     expect(screen.queryByRole("group", { name: "Pagar" })).not.toBeInTheDocument();
+  });
+
+  it("sends a fixed expense with its template and fills the supplier from the template", async () => {
+    const seen: ExpenseInput[] = [];
+    render(
+      <ExpenseBoard
+        loadExpenses={() => ok([])}
+        loadSuppliers={() => ok([supplier])}
+        loadAccounts={() => ok([cash])}
+        loadTemplates={() => ok([rentTemplate, internetTemplate])}
+        loadMonthly={async () => ok(december)}
+        session={session("ADMIN")}
+        confirmExpense={async (_csrf, input) => {
+          seen.push(input);
+          return { outcome: "ok" };
+        }}
+        recordPayment={async () => "error"}
+      />,
+    );
+    const form = await screen.findByRole("group", { name: "Cargar gasto" });
+    fireEvent.click(within(form).getByRole("radio", { name: "Fijo" }));
+    chooseOption(
+      within(form).getByRole("combobox", { name: "Plantilla de gasto fijo" }),
+      "Alquiler oficina",
+    );
+    expect(within(form).getByRole("combobox", { name: "Proveedor" })).toHaveTextContent(
+      "Proveedor Sur",
+    );
+    expect(within(form).getByRole("textbox", { name: "Descripción" })).toHaveValue(
+      "Alquiler oficina",
+    );
+    fireEvent.click(within(form).getByRole("radio", { name: "C" }));
+    fireEvent.change(within(form).getByRole("textbox", { name: "Total" }), {
+      target: { value: "1.500,00" },
+    });
+    fireEvent.submit(form);
+    await waitFor(() => expect(seen).toHaveLength(1));
+    expect(seen[0]).toMatchObject({
+      costType: "fixed",
+      recurringTemplateId: TEMPLATE,
+      supplierPartyId: SUPPLIER,
+      invoiceKind: "C",
+      totalAmountMinor: "150000",
+    });
+  });
+
+  it("filters the expenses by cost type", async () => {
+    render(
+      <ExpenseBoard
+        layout="drawers"
+        loadExpenses={() => ok([expense, fixedExpense])}
+        loadSuppliers={() => ok([supplier])}
+        loadAccounts={() => ok([cash])}
+        loadTemplates={() => ok([rentTemplate])}
+        loadMonthly={async () => ok(december)}
+        session={session("ADMIN")}
+      />,
+    );
+    const table = await screen.findByRole("table", { name: "Gastos" });
+    expect(within(table).getByText("Repuesto")).toBeInTheDocument();
+    expect(within(table).getByText("Alquiler diciembre")).toBeInTheDocument();
+    chooseOption(screen.getByRole("combobox", { name: "Tipo de costo" }), "Fijos");
+    expect(within(table).queryByText("Repuesto")).not.toBeInTheDocument();
+    expect(within(table).getByText("Alquiler diciembre")).toBeInTheDocument();
+    expect(within(table).getByText("Fijo")).toBeInTheDocument();
+  });
+
+  it("shows the monthly checklist and opens the expense form already set to a missing template", async () => {
+    render(
+      <ExpenseBoard
+        layout="drawers"
+        loadExpenses={() => ok([])}
+        loadSuppliers={() => ok([supplier])}
+        loadAccounts={() => ok([cash])}
+        loadTemplates={() => ok([rentTemplate, internetTemplate])}
+        loadMonthly={async () => ok(december)}
+        session={session("ADMIN")}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("tab", { name: "Fijos del mes" }));
+    const checklist = await screen.findByRole("table", { name: "Gastos fijos del mes" });
+    const rows = within(checklist.querySelector("tbody") as HTMLElement);
+    expect(rows.getByText("Falta cargar")).toBeInTheDocument();
+    expect(rows.getByText("Cargado")).toBeInTheDocument();
+    fireEvent.click(rows.getByRole("button", { name: "Cargar gasto" }));
+    const dialog = await screen.findByRole("dialog", { name: "Nuevo gasto" });
+    expect(within(dialog).getByRole("textbox", { name: "Descripción" })).toHaveValue(
+      "Alquiler oficina",
+    );
+    expect(within(dialog).getByRole("radio", { name: "Fijo" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    expect(
+      within(dialog).getByRole("combobox", { name: "Plantilla de gasto fijo" }),
+    ).toHaveTextContent("Alquiler oficina");
+    expect(within(dialog).getByRole("combobox", { name: "Proveedor" })).toHaveTextContent(
+      "Proveedor Sur",
+    );
+  });
+
+  it("creates a template with a client id and shows the reason the server gives when it refuses", async () => {
+    const sent: Array<{ input: RecurringTemplateInput; mode: "create" | "update" }> = [];
+    render(
+      <ExpenseBoard
+        layout="drawers"
+        loadExpenses={() => ok([])}
+        loadSuppliers={() => ok([supplier])}
+        loadAccounts={() => ok([cash])}
+        loadTemplates={() => ok([])}
+        loadMonthly={async () => ok({ year: 2026, month: 12, rows: [] })}
+        session={session("OPERATOR")}
+        saveTemplate={async (_csrf, input, mode) => {
+          sent.push({ input, mode });
+          return {
+            outcome: "error",
+            message: "El proveedor predeterminado debe ser un proveedor activo.",
+          };
+        }}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("tab", { name: "Fijos del mes" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Nueva plantilla" }));
+    const dialog = await screen.findByRole("dialog", { name: "Nueva plantilla" });
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "Nombre" }), {
+      target: { value: "Internet" },
+    });
+    fireEvent.submit(
+      within(dialog).getByRole("group", { name: "Nueva plantilla" }).closest("form")!,
+    );
+    expect(
+      await within(dialog).findByText("El proveedor predeterminado debe ser un proveedor activo."),
+    ).toBeInTheDocument();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({
+      mode: "create",
+      input: { name: "Internet", active: true },
+    });
+    expect(sent[0]?.input.templateId).toMatch(/^[0-9a-f-]{36}$/);
   });
 });

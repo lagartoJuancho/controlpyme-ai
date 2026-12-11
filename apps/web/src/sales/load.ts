@@ -2,6 +2,7 @@ import type { CatalogAccount, CatalogParty, CatalogSeller, LoadResult } from "..
 import type {
   CollectionInput,
   ConfirmedSaleRow,
+  InvoiceRegistrationInput,
   ProposalCorrectionInput,
   ProposalInput,
   ProposalResolutionInput,
@@ -12,6 +13,9 @@ import type {
 } from "./types.js";
 
 export type SalesOutcome = "ok" | "invalid" | "conflict" | "locked" | "forbidden" | "error";
+
+/** A command outcome and, for a rejected transition, the message the server explains. */
+export type SalesCommandResult = { outcome: SalesOutcome; message?: string };
 
 export type SalesPeriod = { year: string; month: string };
 
@@ -134,6 +138,20 @@ export function rejectSaleProposal(
   });
 }
 
+/** Attaches the invoice to a pending sale. The collection does not change. */
+export function registerSaleInvoice(
+  csrfToken: string,
+  input: InvoiceRegistrationInput,
+): Promise<SalesCommandResult> {
+  return sendCommand(
+    `/sales/${input.saleId}/invoice`,
+    csrfToken,
+    input.idempotencyKey,
+    input.invoice,
+    "POST",
+  );
+}
+
 export function recordCollection(csrfToken: string, input: CollectionInput): Promise<SalesOutcome> {
   const { idempotencyKey, ...body } = input;
   return postCommand("/sales/collections", csrfToken, idempotencyKey, body);
@@ -204,6 +222,16 @@ async function postCommand(
   body: unknown,
   method: "POST" | "PATCH" = "POST",
 ): Promise<SalesOutcome> {
+  return (await sendCommand(path, csrfToken, idempotencyKey, body, method)).outcome;
+}
+
+async function sendCommand(
+  path: string,
+  csrfToken: string,
+  idempotencyKey: string,
+  body: unknown,
+  method: "POST" | "PATCH" = "POST",
+): Promise<SalesCommandResult> {
   try {
     const response = await fetch(path, {
       method,
@@ -216,24 +244,27 @@ async function postCommand(
       body: JSON.stringify(body),
     });
     if (response.status === 200) {
-      return "ok";
+      return { outcome: "ok" };
     }
     if (response.status === 400) {
-      return "invalid";
+      return { outcome: "invalid" };
     }
     if (response.status === 409) {
       const payload = (await response.json().catch(() => null)) as { error?: unknown } | null;
       const error = typeof payload?.error === "string" ? payload.error : "";
       if (error.includes("cobros") || error.includes("cheques")) {
-        return "locked";
+        return { outcome: "locked" };
       }
-      return "conflict";
+      if (error !== "" && !error.includes("clave")) {
+        return { outcome: "conflict", message: error };
+      }
+      return { outcome: "conflict" };
     }
     if (response.status === 401 || response.status === 403) {
-      return "forbidden";
+      return { outcome: "forbidden" };
     }
-    return "error";
+    return { outcome: "error" };
   } catch {
-    return "error";
+    return { outcome: "error" };
   }
 }

@@ -15,7 +15,10 @@ import {
   Inject,
   InternalServerErrorException,
   Get,
+  Param,
+  Patch,
   Post,
+  Query,
   Req,
   UnprocessableEntityException,
   UseGuards,
@@ -24,6 +27,7 @@ import type { ActorContext, MembershipRole } from "@controlpyme/access";
 import {
   CommandInputError,
   ExpenseError,
+  ExpenseRuleError,
   IdempotencyConflictError,
   PaymentError,
   type CatalogRead,
@@ -38,10 +42,17 @@ import { RequireRole, RoleGuard } from "./role.guard.js";
 import {
   confirmedExpensesSchema,
   confirmExpenseBodySchema,
+  expensesListQuerySchema,
   listedExpensePaymentsSchema,
   confirmExpenseResponseSchema,
+  monthlyRecurringExpensesSchema,
+  monthlyRecurringQuerySchema,
   recordPaymentBodySchema,
   recordPaymentResponseSchema,
+  recurringTemplateBodySchema,
+  recurringTemplateCreateBodySchema,
+  recurringTemplateResponseSchema,
+  recurringTemplatesSchema,
 } from "./expenses.schema.js";
 import { SessionGuard } from "./session.guard.js";
 
@@ -76,11 +87,101 @@ export class ExpensesController {
   @UseGuards(...READ_GUARDS)
   @RequireCapability("session.use")
   @RequireRole(...READ_ROLES)
-  async expenses(@Actor() actor: ActorContext) {
+  async expenses(@Actor() actor: ActorContext, @Query() query: unknown) {
+    const filter = expensesListQuerySchema.safeParse(query);
+    if (!filter.success) {
+      throw new BadRequestException(INVALID);
+    }
+    return this.read(async () => {
+      const rows = await this.catalog.listConfirmedExpenses(actor.workspaceId, actor.userId);
+      return filter.data.costType === undefined
+        ? rows
+        : rows.filter((expense) => expense.costType === filter.data.costType);
+    }, confirmedExpensesSchema);
+  }
+
+  @Get("fixed-templates")
+  @UseGuards(...READ_GUARDS)
+  @RequireCapability("session.use")
+  @RequireRole(...READ_ROLES)
+  async fixedTemplates(@Actor() actor: ActorContext) {
     return this.read(
-      () => this.catalog.listConfirmedExpenses(actor.workspaceId, actor.userId),
-      confirmedExpensesSchema,
+      () => this.catalog.listRecurringExpenseTemplates(actor.workspaceId, actor.userId),
+      recurringTemplatesSchema,
     );
+  }
+
+  @Get("fixed-templates/monthly")
+  @UseGuards(...READ_GUARDS)
+  @RequireCapability("session.use")
+  @RequireRole(...READ_ROLES)
+  async monthlyFixed(@Actor() actor: ActorContext, @Query() query: unknown) {
+    const period = monthlyRecurringQuerySchema.safeParse(query);
+    if (!period.success) {
+      throw new BadRequestException(INVALID);
+    }
+    const range = { year: Number(period.data.year), month: Number(period.data.month) };
+    return this.read(
+      () => this.catalog.readMonthlyRecurringExpenses(actor.workspaceId, range, actor.userId),
+      monthlyRecurringExpensesSchema,
+    );
+  }
+
+  @Post("fixed-templates")
+  @HttpCode(200)
+  @UseGuards(...WRITE_GUARDS)
+  @RequireCapability("session.use")
+  @RequireRole(...WRITE_ROLES)
+  async createFixedTemplate(@Actor() actor: ActorContext, @Req() request: FastifyRequest) {
+    const body = recurringTemplateCreateBodySchema.safeParse(request.body);
+    if (!body.success) {
+      throw new BadRequestException(INVALID);
+    }
+    const input = body.data;
+    return this.command(async () => {
+      const saved = await this.catalog.createRecurringExpenseTemplate({
+        workspaceId: actor.workspaceId,
+        actorId: actor.userId,
+        idempotencyKey: idempotencyKey(request),
+        commandId: randomUUID(),
+        correlationId: randomUUID(),
+        templateId: input.templateId,
+        ...templateFields(input),
+      });
+      return { replayed: saved.replayed, commandId: saved.commandId, template: saved.result };
+    }, recurringTemplateResponseSchema);
+  }
+
+  @Patch("fixed-templates/:templateId")
+  @HttpCode(200)
+  @UseGuards(...WRITE_GUARDS)
+  @RequireCapability("session.use")
+  @RequireRole(...WRITE_ROLES)
+  async updateFixedTemplate(
+    @Actor() actor: ActorContext,
+    @Param("templateId") templateId: string,
+    @Req() request: FastifyRequest,
+  ) {
+    if (!zUuid(templateId)) {
+      throw new BadRequestException(INVALID);
+    }
+    const body = recurringTemplateBodySchema.safeParse(request.body);
+    if (!body.success) {
+      throw new BadRequestException(INVALID);
+    }
+    const input = body.data;
+    return this.command(async () => {
+      const saved = await this.catalog.updateRecurringExpenseTemplate({
+        workspaceId: actor.workspaceId,
+        actorId: actor.userId,
+        idempotencyKey: idempotencyKey(request),
+        commandId: randomUUID(),
+        correlationId: randomUUID(),
+        templateId,
+        ...templateFields(input),
+      });
+      return { replayed: saved.replayed, commandId: saved.commandId, template: saved.result };
+    }, recurringTemplateResponseSchema);
   }
 
   @Get("payments")
@@ -121,6 +222,10 @@ export class ExpensesController {
         expectedPaymentDate: input.expectedPaymentDate,
         currency: input.currency,
         invoiceKind: input.invoiceKind,
+        ...(input.costType === undefined ? {} : { costType: input.costType }),
+        ...(input.recurringTemplateId === undefined
+          ? {}
+          : { recurringTemplateId: input.recurringTemplateId }),
         ...(input.invoiceKind === "A"
           ? { netAmountMinor: input.netAmountMinor, vatAmountMinor: input.vatAmountMinor }
           : { totalAmountMinor: input.totalAmountMinor }),
@@ -184,6 +289,9 @@ export class ExpensesController {
       if (error instanceof IdempotencyConflictError) {
         throw new ConflictException(CONFLICT);
       }
+      if (error instanceof ExpenseRuleError) {
+        throw new UnprocessableEntityException({ error: error.message });
+      }
       if (error instanceof ExpenseError || error instanceof PaymentError) {
         throw new UnprocessableEntityException(UNPROCESSABLE);
       }
@@ -193,6 +301,30 @@ export class ExpensesController {
       throw new InternalServerErrorException(FAILED);
     }
   }
+}
+
+function templateFields(input: {
+  name: string;
+  category?: string;
+  defaultSupplierPartyId?: string;
+  expectedAmountMinor?: string;
+  active?: boolean;
+}) {
+  return {
+    name: input.name,
+    ...(input.category === undefined ? {} : { category: input.category }),
+    ...(input.defaultSupplierPartyId === undefined
+      ? {}
+      : { defaultSupplierPartyId: input.defaultSupplierPartyId }),
+    ...(input.expectedAmountMinor === undefined
+      ? {}
+      : { expectedAmountMinor: input.expectedAmountMinor }),
+    ...(input.active === undefined ? {} : { active: input.active }),
+  };
+}
+
+function zUuid(value: string): boolean {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 }
 
 function idempotencyKey(request: FastifyRequest): string {

@@ -1,5 +1,8 @@
 export type PaymentState = "pending" | "partial" | "paid";
 
+/** Fixed costs repeat every month. Variable ones do not. */
+export type CostType = "fixed" | "variable";
+
 export type ExpenseRow = {
   expenseId: string;
   supplierPartyId: string;
@@ -15,6 +18,8 @@ export type ExpenseRow = {
   economicAmountMinor: string;
   paymentState: PaymentState;
   payableOpenAmountMinor: string;
+  costType: CostType;
+  recurringTemplateId: string | null;
 };
 
 export type ExpenseInput = {
@@ -31,6 +36,46 @@ export type ExpenseInput = {
   netAmountMinor?: string;
   vatAmountMinor?: string;
   totalAmountMinor?: string;
+  costType: CostType;
+  recurringTemplateId?: string;
+};
+
+/** A fixed expense the company expects every month. It is a forecast, not a payable. */
+export type RecurringTemplate = {
+  templateId: string;
+  name: string;
+  category: string | null;
+  defaultSupplierPartyId: string | null;
+  defaultSupplierName: string | null;
+  expectedAmountMinor: string | null;
+  active: boolean;
+};
+
+export type RecurringTemplateInput = {
+  templateId: string;
+  idempotencyKey: string;
+  name: string;
+  category?: string;
+  defaultSupplierPartyId?: string;
+  expectedAmountMinor?: string;
+  active: boolean;
+};
+
+export type MonthlyRecurringRow = RecurringTemplate & {
+  status: "loaded" | "missing";
+  loadedAmountMinor: string;
+  expenses: Array<{
+    expenseId: string;
+    expenseDate: string;
+    description: string;
+    totalAmountMinor: string;
+  }>;
+};
+
+export type MonthlyRecurring = {
+  year: number;
+  month: number;
+  rows: MonthlyRecurringRow[];
 };
 
 export type PaymentInput = {

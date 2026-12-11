@@ -223,7 +223,7 @@ describe("sale proposal", () => {
       netAmountMinor: "100000",
       vatAmountMinor: "21000",
       totalAmountMinor: "121000",
-      invoicingState: "not_invoiced",
+      billingStatus: "pending_invoice",
       cashMoved: false,
       commissionGenerated: false,
       commissionRateSnapshot: "0",

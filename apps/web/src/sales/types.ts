@@ -1,5 +1,17 @@
 export type CollectionState = "pending" | "partial" | "collected" | "voided";
 
+/** The billing axis. It is independent of the collection axis. */
+export type BillingStatus = "pending_invoice" | "invoiced" | "no_invoice";
+
+export type InvoiceType = "A" | "B" | "C";
+
+export type InvoiceInput = {
+  invoiceType: InvoiceType;
+  pointOfSale: number;
+  invoiceNumber: number;
+  cae?: string;
+};
+
 export type ConfirmedSaleRow = {
   saleId: string;
   customerPartyId: string;
@@ -12,6 +24,11 @@ export type ConfirmedSaleRow = {
   netAmountMinor: string;
   vatAmountMinor: string;
   totalAmountMinor: string;
+  billingStatus: BillingStatus;
+  invoiceType: InvoiceType | null;
+  invoicePointOfSale: number | null;
+  invoiceNumber: number | null;
+  invoiceCae: string | null;
   collectionState: CollectionState;
   receivableOpenAmountMinor: string;
 };
@@ -27,6 +44,14 @@ export type SaleInput = {
   expectedCashDate: string;
   currency: string;
   netAmountMinor: string;
+  billingStatus?: BillingStatus;
+  invoice?: InvoiceInput;
+};
+
+export type InvoiceRegistrationInput = {
+  saleId: string;
+  idempotencyKey: string;
+  invoice: InvoiceInput;
 };
 
 export type WithholdingKind = "iibb" | "ganancias" | "suss" | "iva" | "otra";
