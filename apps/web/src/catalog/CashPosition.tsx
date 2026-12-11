@@ -13,12 +13,15 @@ import {
   Th,
 } from "../components/ui/index.js";
 import { useToast } from "../components/ui/toast.js";
+import { ChecksReceivableLoader } from "../checks/ChecksReceivableBox.js";
+import { loadChecks } from "../checks/load.js";
+import type { ReceivedCheckRow } from "../checks/types.js";
 import { formatArsMinor } from "../money/format-ars.js";
 import { TreasuryPanel } from "../treasury/TreasuryPanel.js";
 import { AccountCreateForm } from "./CreateForms.js";
 import { createAccount, loadCashPosition, loadWriteSession, type WriteSession } from "./load.js";
 import { loadMessage } from "./messages.js";
-import type { CashView, CatalogAccount, CatalogBalance } from "./types.js";
+import type { CashView, CatalogAccount, CatalogBalance, LoadResult } from "./types.js";
 
 const KIND_LABEL = {
   bank: "Banco",
@@ -41,6 +44,7 @@ interface CashPositionProps {
   showMovements?: boolean;
   heading?: string;
   lead?: string;
+  loadChecks?: () => Promise<LoadResult<ReceivedCheckRow[]>>;
 }
 
 export function CashPosition({
@@ -52,6 +56,7 @@ export function CashPosition({
   showMovements = true,
   heading = "Caja",
   lead = "Dinero en las cuentas de la empresa.",
+  loadChecks: readChecks = () => loadChecks("in_portfolio"),
 }: CashPositionProps) {
   const [view, setView] = useState<CashView | undefined>();
   const [write, setWrite] = useState<WriteSession>({ status: "hidden" });
@@ -109,6 +114,7 @@ export function CashPosition({
       />
       {view === undefined ? <Notice>Cargando caja…</Notice> : null}
       {view !== undefined ? <CashTotal cash={view.cash} /> : null}
+      <ChecksReceivableLoader load={readChecks} />
       {createInDrawer ? null : form(reload)}
       {view !== undefined ? (
         <section aria-label="Cuentas">

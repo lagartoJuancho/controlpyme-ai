@@ -59,7 +59,9 @@ const opening: OpeningRow = {
 const ok = async <T,>(data: T): Promise<LoadResult<T>> => ({ status: "ok", data });
 const empty = async () => ok([]);
 const session =
-  (role: "ADMIN" | "OPERATOR" | "OWNER" | "SELLER"): (() => Promise<TreasurySession>) =>
+  (
+    role: "ADMIN" | "OPERATOR" | "OWNER" | "SELLER" | "ACCOUNTANT",
+  ): (() => Promise<TreasurySession>) =>
   async () => ({ status: "ready", role, csrfToken: "csrf" });
 
 describe("treasury panel", () => {
@@ -211,5 +213,48 @@ describe("treasury panel", () => {
     expect(screen.queryByRole("group", { name: "Saldo inicial" })).not.toBeInTheDocument();
     expect(screen.queryByRole("group", { name: "Retiro de socio" })).not.toBeInTheDocument();
     expect(screen.queryByRole("group", { name: "Transferir" })).not.toBeInTheDocument();
+  });
+
+  it("shows portfolio checks as their own box and does not add them to a cash total", async () => {
+    render(
+      <TreasuryPanel
+        focus="movements"
+        loadOpenings={empty}
+        loadWithdrawals={empty}
+        loadTransfers={empty}
+        loadPartners={() => ok([])}
+        loadAccounts={() => ok([cash])}
+        session={session("ACCOUNTANT")}
+        loadChecks={async () =>
+          ok([
+            {
+              checkId: "cheque",
+              collectionId: "cobro",
+              customerName: "Ana",
+              sellerName: "Luis",
+              saleLabel: "Mesada",
+              checkNumber: "100",
+              issuerBank: "Nación",
+              dueDate: "2026-12-20",
+              amountMinor: "25000",
+              withholdingAmountMinor: "0",
+              withholdingKind: null,
+              receivableAppliedAmountMinor: "25000",
+              status: "in_portfolio" as const,
+              clearedFinancialAccountId: null,
+            },
+          ])
+        }
+      />,
+    );
+    const checks = await screen.findByRole("region", { name: "Cheques por cobrar" });
+    expect(within(checks).getByText("$ 250,00")).toBeInTheDocument();
+    expect(within(checks).getByText("En cartera · no suma a Caja total")).toBeInTheDocument();
+    expect(within(checks).getByRole("link", { name: "Ver cheques" })).toHaveAttribute(
+      "href",
+      "/tesoreria?tab=cheques",
+    );
+    expect(screen.queryByText("Caja total")).not.toBeInTheDocument();
+    expect(screen.queryByText("$ 1.250,00")).not.toBeInTheDocument();
   });
 });
