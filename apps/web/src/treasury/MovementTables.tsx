@@ -4,13 +4,15 @@ import type { CatalogAccount, CatalogParty, LoadResult } from "../catalog/types.
 import {
   Badge,
   EmptyState,
-  Input,
+  FilterBar,
+  FilterInput,
+  FilterSelect,
   Notice,
   SectionHeader,
-  Select,
   Table,
   Td,
   Th,
+  Truncate,
 } from "../components/ui/index.js";
 import { formatDay } from "../dashboard/range.js";
 import { formatArsMinor, formatUsdMinor } from "../money/format-ars.js";
@@ -51,7 +53,9 @@ export function OpeningTable({
               <tr key={row.openingBalanceId}>
                 <Td className="whitespace-nowrap">{formatDay(row.balanceDate)}</Td>
                 <Td>{accountName(accounts, row.financialAccountId)}</Td>
-                <Td>{row.provenance}</Td>
+                <Td>
+                  <Truncate text={row.provenance} className="max-w-72" />
+                </Td>
                 <Td numeric>{formatArsMinor(row.amountMinor)}</Td>
               </tr>
             ))}
@@ -75,7 +79,7 @@ export function WithdrawalTable({
   return (
     <Section title="Retiros de socios" rows={rows} empty="Todavía no hay retiros.">
       {(data) => (
-        <Table label="Retiros de socios">
+        <Table label="Retiros de socios" compact>
           <thead>
             <tr>
               <Th>Fecha</Th>
@@ -92,7 +96,12 @@ export function WithdrawalTable({
                 <Td className="whitespace-nowrap">{formatDay(row.withdrawalDate)}</Td>
                 <Td>{partnerName(partners, row.partnerPartyId)}</Td>
                 <Td>{accountName(accounts, row.financialAccountId)}</Td>
-                <Td>{row.reference ?? "—"}</Td>
+                <Td>
+                  <Truncate
+                    text={row.reference ?? "—"}
+                    className="max-w-28 min-[1440px]:max-w-48 2xl:max-w-72"
+                  />
+                </Td>
                 <Td numeric>{formatArsMinor(row.amountMinor)}</Td>
                 <Td numeric>
                   {row.blueRateArsPerUsd === null || row.usdAmountMinor === null
@@ -135,7 +144,9 @@ export function TransferTable({
                 <Td className="whitespace-nowrap">{formatDay(row.transferDate)}</Td>
                 <Td>{accountName(accounts, row.sourceAccountId)}</Td>
                 <Td>{accountName(accounts, row.destinationAccountId)}</Td>
-                <Td>{row.reference ?? "—"}</Td>
+                <Td>
+                  <Truncate text={row.reference ?? "—"} className="max-w-48 2xl:max-w-72" />
+                </Td>
                 <Td numeric>{formatArsMinor(row.amountMinor)}</Td>
               </tr>
             ))}
@@ -166,41 +177,32 @@ export function Ledger({ accounts }: { accounts: CatalogAccount[] }) {
 
   return (
     <div className="grid gap-3">
-      <div className="grid gap-3 sm:grid-cols-3">
-        <label className="text-xs font-semibold text-[#6B6578]">
-          Cuenta
-          <Select
-            className="mt-1"
-            value={accountId}
-            onChange={(event) => setAccountId(event.target.value)}
-          >
-            <option value="">Caja consolidada</option>
-            {accounts.map((account) => (
-              <option key={account.accountId} value={account.accountId}>
-                {account.name}
-              </option>
-            ))}
-          </Select>
-        </label>
-        <label className="text-xs font-semibold text-[#6B6578]">
-          Desde
-          <Input
-            className="mt-1"
-            type="date"
-            value={from}
-            onChange={(event) => setFrom(event.target.value)}
-          />
-        </label>
-        <label className="text-xs font-semibold text-[#6B6578]">
-          Hasta
-          <Input
-            className="mt-1"
-            type="date"
-            value={to}
-            onChange={(event) => setTo(event.target.value)}
-          />
-        </label>
-      </div>
+      <FilterBar>
+        <FilterSelect
+          label="Cuenta"
+          value={accountId}
+          onChange={(event) => setAccountId(event.target.value)}
+        >
+          <option value="">Caja consolidada</option>
+          {accounts.map((account) => (
+            <option key={account.accountId} value={account.accountId}>
+              {account.name}
+            </option>
+          ))}
+        </FilterSelect>
+        <FilterInput
+          label="Desde"
+          type="date"
+          value={from}
+          onChange={(event) => setFrom(event.target.value)}
+        />
+        <FilterInput
+          label="Hasta"
+          type="date"
+          value={to}
+          onChange={(event) => setTo(event.target.value)}
+        />
+      </FilterBar>
       {rows === undefined ? (
         <Notice>Cargando movimientos…</Notice>
       ) : rows.status !== "ok" ? (
@@ -208,7 +210,7 @@ export function Ledger({ accounts }: { accounts: CatalogAccount[] }) {
       ) : rows.data.length === 0 ? (
         <EmptyState title="No hay movimientos para mostrar." />
       ) : (
-        <Table label="Movimientos">
+        <Table label="Movimientos" compact>
           <thead>
             <tr>
               <Th>Fecha</Th>
@@ -230,10 +232,18 @@ export function Ledger({ accounts }: { accounts: CatalogAccount[] }) {
                   </Badge>
                 </Td>
                 <Td>
-                  {row.description}
-                  {row.counterparty === "" ? "" : ` · ${row.counterparty}`}
+                  <Truncate
+                    text={
+                      row.counterparty === ""
+                        ? row.description
+                        : `${row.description} · ${row.counterparty}`
+                    }
+                    className="max-w-36 min-[1440px]:max-w-64 2xl:max-w-96"
+                  />
                 </Td>
-                <Td>{row.accountName}</Td>
+                <Td>
+                  <Truncate text={row.accountName} className="max-w-24 min-[1440px]:max-w-40" />
+                </Td>
                 <Td numeric>{row.direction === "in" ? formatArsMinor(row.amountMinor) : ""}</Td>
                 <Td numeric>{row.direction === "out" ? formatArsMinor(row.amountMinor) : ""}</Td>
                 <Td numeric>{formatArsMinor(row.balanceMinor)}</Td>

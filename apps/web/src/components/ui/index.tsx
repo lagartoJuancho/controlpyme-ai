@@ -8,6 +8,7 @@ import {
   type TdHTMLAttributes,
   type ThHTMLAttributes,
 } from "react";
+import type { LucideIcon } from "lucide-react";
 
 const buttonClass = {
   primary: "bg-[#6A4DFF] text-white hover:bg-[#5B44DA] active:bg-[#4B39B1] disabled:opacity-50",
@@ -30,6 +31,40 @@ export function Button({
       {...props}
     />
   );
+}
+
+const iconButtonClass = {
+  default: "text-[#4E4859] hover:bg-[#EBEAFF] hover:text-[#4B39B1]",
+  primary: "text-[#5B44DA] hover:bg-[#EBEAFF] hover:text-[#4B39B1]",
+  danger: "text-[#4E4859] hover:bg-[#FFE9EB] hover:text-[#C81E45]",
+} as const;
+
+/** Icon-only row action. The label is both the accessible name and the tooltip. */
+export function IconButton({
+  label,
+  icon: Icon,
+  tone = "default",
+  ...props
+}: Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children" | "className" | "type"> & {
+  label: string;
+  icon: LucideIcon;
+  tone?: keyof typeof iconButtonClass;
+}) {
+  return (
+    <button
+      {...props}
+      type="button"
+      aria-label={label}
+      title={label}
+      className={`inline-flex size-8 shrink-0 items-center justify-center rounded-lg focus-visible:ring-2 focus-visible:ring-[#6A4DFF] focus-visible:outline-none disabled:opacity-50 ${iconButtonClass[tone]}`}
+    >
+      <Icon size={16} aria-hidden="true" />
+    </button>
+  );
+}
+
+export function RowActions({ children }: { children: ReactNode }) {
+  return <div className="flex items-center justify-end gap-1 whitespace-nowrap">{children}</div>;
 }
 
 const badgeClass = {
@@ -205,10 +240,26 @@ export function Drawer({
   );
 }
 
-export function Table({ children, label }: { children: ReactNode; label: string }) {
+/** `compact` is for tables with many columns, so they fit next to the sidebar at 1280px. */
+export function Table({
+  children,
+  label,
+  compact = false,
+}: {
+  children: ReactNode;
+  label: string;
+  compact?: boolean;
+}) {
   return (
     <div className="overflow-x-auto rounded-2xl border border-[#E5E0D8] bg-white">
-      <table className="amount w-full border-collapse text-sm" aria-label={label}>
+      <table
+        className={`amount w-full border-collapse ${
+          compact
+            ? "text-[13px] [&_td]:px-1.5 [&_td]:align-middle [&_th]:px-1.5 [&_th]:tracking-normal [&_tr>*:first-child]:pl-3 [&_tr>*:last-child]:pr-3"
+            : "text-sm"
+        }`}
+        aria-label={label}
+      >
         {children}
       </table>
     </div>
@@ -240,6 +291,15 @@ export function Td({
       {...props}
       className={`border-b border-[#E5E0D8] px-3 py-2.5 align-top ${numeric ? "text-right whitespace-nowrap" : "text-left"} ${className}`}
     />
+  );
+}
+
+/** One-line text cell. The full value stays available as a tooltip. */
+export function Truncate({ text, className = "max-w-40" }: { text: string; className?: string }) {
+  return (
+    <span title={text} className={`block truncate ${className}`}>
+      {text}
+    </span>
   );
 }
 
@@ -311,6 +371,38 @@ export function Select(props: SelectHTMLAttributes<HTMLSelectElement>) {
       {...props}
       className={`w-full rounded-lg border border-[#D6D0C8] bg-white px-3 py-2 text-sm ${props.className ?? ""}`}
     />
+  );
+}
+
+const filterLabelClass = "grid min-w-36 gap-1 text-xs font-semibold text-[#6B6578]";
+const filterControlClass =
+  "h-9 w-full rounded-lg border border-[#D6D0C8] bg-white px-3 text-sm font-normal text-[#1B1726] hover:border-[#6A4DFF] focus-visible:border-[#6A4DFF] focus-visible:ring-2 focus-visible:ring-[#6A4DFF]/30 focus-visible:outline-none";
+
+export function FilterBar({ children }: { children: ReactNode }) {
+  return <div className="flex flex-wrap items-end gap-3">{children}</div>;
+}
+
+export function FilterSelect({
+  label,
+  ...props
+}: Omit<SelectHTMLAttributes<HTMLSelectElement>, "className"> & { label: string }) {
+  return (
+    <label className={filterLabelClass}>
+      {label}
+      <select {...props} className={filterControlClass} />
+    </label>
+  );
+}
+
+export function FilterInput({
+  label,
+  ...props
+}: Omit<InputHTMLAttributes<HTMLInputElement>, "className"> & { label: string }) {
+  return (
+    <label className={filterLabelClass}>
+      {label}
+      <input {...props} className={filterControlClass} />
+    </label>
   );
 }
 

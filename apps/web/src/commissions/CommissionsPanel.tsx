@@ -1,15 +1,19 @@
+import { Check, Pencil, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import {
   Button,
   Drawer,
   EmptyState,
+  IconButton,
   Notice,
   PageHeader,
+  RowActions,
   SectionHeader,
   Table,
   Tabs,
   Td,
   Th,
+  Truncate,
 } from "../components/ui/index.js";
 import { useToast } from "../components/ui/toast.js";
 import { loadMessage } from "../catalog/messages.js";
@@ -151,7 +155,7 @@ export function CommissionsPanel({
               <tr>
                 <Th>Vendedor</Th>
                 <Th>Porcentaje</Th>
-                {mode === "rates" && canWrite ? <Th>Acción</Th> : null}
+                {mode === "rates" && canWrite ? <Th className="w-24 !text-right">Acción</Th> : null}
               </tr>
             </thead>
             <tbody>
@@ -202,7 +206,7 @@ export function CommissionsPanel({
             {commissions.data.length === 0 ? (
               <EmptyState title="No hay comisiones devengadas." />
             ) : (
-              <Table label="Devengadas">
+              <Table label="Devengadas" compact>
                 <thead>
                   <tr>
                     <Th>Fecha</Th>
@@ -219,8 +223,18 @@ export function CommissionsPanel({
                   {commissions.data.map((row) => (
                     <tr key={row.saleCommissionId}>
                       <Td className="whitespace-nowrap">{formatDay(row.saleDate)}</Td>
-                      <Td className="min-w-40">{row.description}</Td>
-                      <Td>{row.sellerName}</Td>
+                      <Td>
+                        <Truncate
+                          text={row.description}
+                          className="max-w-24 min-[1440px]:max-w-48 2xl:max-w-72"
+                        />
+                      </Td>
+                      <Td>
+                        <Truncate
+                          text={row.sellerName}
+                          className="max-w-20 min-[1440px]:max-w-36"
+                        />
+                      </Td>
                       <Td numeric>{formatArsMinor(row.netAmountMinor)}</Td>
                       <Td numeric>{row.commissionPercent}%</Td>
                       <Td numeric>{formatArsMinor(row.accruedAmountMinor)}</Td>
@@ -270,7 +284,7 @@ function PaidCommissions({ rows }: { rows: readonly SaleCommission[] }) {
   }
   return (
     <section aria-label="Pagos" className="grid gap-2">
-      <Table label="Pagado por comisión">
+      <Table label="Pagado por comisión" compact>
         <thead>
           <tr>
             <Th>Fecha de venta</Th>
@@ -284,8 +298,15 @@ function PaidCommissions({ rows }: { rows: readonly SaleCommission[] }) {
           {paid.map((row) => (
             <tr key={row.saleCommissionId}>
               <Td className="whitespace-nowrap">{formatDay(row.saleDate)}</Td>
-              <Td className="min-w-40">{row.description}</Td>
-              <Td>{row.sellerName}</Td>
+              <Td>
+                <Truncate
+                  text={row.description}
+                  className="max-w-48 min-[1440px]:max-w-64 2xl:max-w-96"
+                />
+              </Td>
+              <Td>
+                <Truncate text={row.sellerName} className="max-w-40 2xl:max-w-56" />
+              </Td>
               <Td numeric>{formatArsMinor(row.paidAmountMinor)}</Td>
               <Td numeric>{formatArsMinor(row.pendingAmountMinor)}</Td>
             </tr>
@@ -320,7 +341,7 @@ function CommissionPaymentTable() {
     return <EmptyState title="Todavía no hay pagos de comisión registrados." />;
   }
   return (
-    <Table label="Pagos de comisión">
+    <Table label="Pagos de comisión" compact>
       <thead>
         <tr>
           <Th>Fecha</Th>
@@ -334,9 +355,18 @@ function CommissionPaymentTable() {
         {rows.data.map((row) => (
           <tr key={row.paymentId}>
             <Td className="whitespace-nowrap">{formatDay(row.paymentDate)}</Td>
-            <Td>{row.sellerName}</Td>
-            <Td className="min-w-40">{row.saleLabel}</Td>
-            <Td>{row.accountName}</Td>
+            <Td>
+              <Truncate text={row.sellerName} className="max-w-40 2xl:max-w-56" />
+            </Td>
+            <Td>
+              <Truncate
+                text={row.saleLabel}
+                className="max-w-48 min-[1440px]:max-w-64 2xl:max-w-96"
+              />
+            </Td>
+            <Td>
+              <Truncate text={row.accountName} className="max-w-40 2xl:max-w-56" />
+            </Td>
             <Td numeric>{formatArsMinor(row.amountMinor)}</Td>
           </tr>
         ))}
@@ -418,34 +448,37 @@ function EditableRate({
         )}
       </Td>
       <Td>
-        {editing ? (
-          <div className="flex gap-2">
-            <Button disabled={pending} onClick={submit}>
-              Guardar
-            </Button>
-            <Button
-              variant="secondary"
+        <RowActions>
+          {editing ? (
+            <>
+              <IconButton
+                label="Guardar"
+                icon={Check}
+                tone="primary"
+                disabled={pending}
+                onClick={submit}
+              />
+              <IconButton
+                label="Cancelar"
+                icon={X}
+                onClick={() => {
+                  setEditing(false);
+                  setPercent(rate.commissionPercent);
+                  setMessage(undefined);
+                }}
+              />
+            </>
+          ) : (
+            <IconButton
+              label={`Editar porcentaje de ${rate.displayName}`}
+              icon={Pencil}
               onClick={() => {
-                setEditing(false);
                 setPercent(rate.commissionPercent);
-                setMessage(undefined);
+                setEditing(true);
               }}
-            >
-              Cancelar
-            </Button>
-          </div>
-        ) : (
-          <Button
-            variant="ghost"
-            aria-label={`Editar porcentaje de ${rate.displayName}`}
-            onClick={() => {
-              setPercent(rate.commissionPercent);
-              setEditing(true);
-            }}
-          >
-            Editar
-          </Button>
-        )}
+            />
+          )}
+        </RowActions>
       </Td>
     </tr>
   );

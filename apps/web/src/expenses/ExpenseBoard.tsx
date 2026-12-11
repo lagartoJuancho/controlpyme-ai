@@ -12,6 +12,7 @@ import {
   Tabs,
   Td,
   Th,
+  Truncate,
 } from "../components/ui/index.js";
 import { useToast } from "../components/ui/toast.js";
 import { loadMessage } from "../catalog/messages.js";
@@ -621,7 +622,7 @@ function ExpenseTable({
     return <EmptyState title="Todavía no hay gastos." />;
   }
   return (
-    <Table label="Gastos">
+    <Table label="Gastos" compact>
       <thead>
         <tr>
           <Th>Fecha</Th>
@@ -639,8 +640,18 @@ function ExpenseTable({
         {expenses.data.map((expense) => (
           <tr key={expense.expenseId}>
             <Td className="whitespace-nowrap">{formatDay(expense.expenseDate)}</Td>
-            <Td>{supplierName(suppliers, expense.supplierPartyId)}</Td>
-            <Td className="min-w-40">{expense.description}</Td>
+            <Td>
+              <Truncate
+                text={supplierName(suppliers, expense.supplierPartyId)}
+                className="max-w-24 min-[1440px]:max-w-40 2xl:max-w-56"
+              />
+            </Td>
+            <Td>
+              <Truncate
+                text={expense.description}
+                className="max-w-24 min-[1440px]:max-w-48 2xl:max-w-72"
+              />
+            </Td>
             <Td>{expense.invoiceKind}</Td>
             <Td numeric>{formatArsMinor(expense.economicAmountMinor)}</Td>
             <Td numeric>{formatArsMinor(expense.vatAmountMinor)}</Td>
@@ -678,7 +689,7 @@ function PaidTable({
   }
   return (
     <div className="grid gap-2">
-      <Table label="Pagado por gasto">
+      <Table label="Pagado por gasto" compact>
         <thead>
           <tr>
             <Th>Fecha del gasto</Th>
@@ -693,8 +704,18 @@ function PaidTable({
           {paid.map((expense) => (
             <tr key={expense.expenseId}>
               <Td className="whitespace-nowrap">{formatDay(expense.expenseDate)}</Td>
-              <Td>{supplierName(suppliers, expense.supplierPartyId)}</Td>
-              <Td className="min-w-40">{expense.description}</Td>
+              <Td>
+                <Truncate
+                  text={supplierName(suppliers, expense.supplierPartyId)}
+                  className="max-w-28 min-[1440px]:max-w-40 2xl:max-w-56"
+                />
+              </Td>
+              <Td>
+                <Truncate
+                  text={expense.description}
+                  className="max-w-32 min-[1440px]:max-w-48 2xl:max-w-72"
+                />
+              </Td>
               <Td numeric>{formatArsMinor(expense.totalAmountMinor)}</Td>
               <Td numeric>
                 {formatArsMinor(
@@ -736,7 +757,7 @@ function ExpensePaymentTable() {
     return <EmptyState title="Todavía no hay pagos registrados." />;
   }
   return (
-    <Table label="Pagos registrados">
+    <Table label="Pagos registrados" compact>
       <thead>
         <tr>
           <Th>Fecha</Th>
@@ -750,9 +771,18 @@ function ExpensePaymentTable() {
         {rows.data.map((row) => (
           <tr key={row.paymentId}>
             <Td className="whitespace-nowrap">{formatDay(row.paymentDate)}</Td>
-            <Td className="min-w-40">{row.expenseLabel}</Td>
-            <Td>{row.supplierName}</Td>
-            <Td>{row.accountName}</Td>
+            <Td>
+              <Truncate
+                text={row.expenseLabel}
+                className="max-w-48 min-[1440px]:max-w-64 2xl:max-w-96"
+              />
+            </Td>
+            <Td>
+              <Truncate text={row.supplierName} className="max-w-40 2xl:max-w-56" />
+            </Td>
+            <Td>
+              <Truncate text={row.accountName} className="max-w-40 2xl:max-w-56" />
+            </Td>
             <Td numeric>{formatArsMinor(row.amountMinor)}</Td>
           </tr>
         ))}

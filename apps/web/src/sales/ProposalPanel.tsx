@@ -1,3 +1,4 @@
+import { Check, Pencil, Trash2 } from "lucide-react";
 import { useState } from "react";
 import type { CatalogParty, CatalogSeller, LoadResult } from "../catalog/types.js";
 import { loadMessage } from "../catalog/messages.js";
@@ -9,7 +10,9 @@ import {
   CurrencyField,
   Drawer,
   EmptyState,
+  IconButton,
   Notice,
+  RowActions,
   SectionHeader,
 } from "../components/ui/index.js";
 import { useToast } from "../components/ui/toast.js";
@@ -375,8 +378,11 @@ function ResolutionButtons({
 
   return (
     <div className="mt-3 grid gap-2 border-t border-[#E5E0D8] pt-3">
-      <div className="flex flex-wrap gap-2">
-        <Button
+      <RowActions>
+        <IconButton
+          label="Confirmar"
+          icon={Check}
+          tone="primary"
           disabled={pending}
           onClick={() =>
             run(
@@ -385,22 +391,18 @@ function ResolutionButtons({
               "Borrador confirmado. El IVA y la cuenta por cobrar se calculan ahora, sin emitir factura.",
             )
           }
-        >
-          Confirmar
-        </Button>
-        <Button variant="secondary" disabled={pending} onClick={onEdit}>
-          Editar
-        </Button>
-        <Button
-          variant="danger"
+        />
+        <IconButton label="Editar" icon={Pencil} disabled={pending} onClick={onEdit} />
+        <IconButton
+          label="Eliminar"
+          icon={Trash2}
+          tone="danger"
           disabled={pending}
           onClick={() =>
             run(rejectCommand, rejectProposal, "Borrador rechazado. No se generó una venta.")
           }
-        >
-          Eliminar
-        </Button>
-      </div>
+        />
+      </RowActions>
       {message === undefined ? null : <p className="text-sm text-[#4E4859]">{message}</p>}
     </div>
   );

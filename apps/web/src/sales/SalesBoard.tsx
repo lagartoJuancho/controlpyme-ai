@@ -1,3 +1,4 @@
+import { Ban, HandCoins, Lock, Pencil } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import {
   Badge,
@@ -6,12 +7,17 @@ import {
   CurrencyField,
   Drawer,
   EmptyState,
+  FilterBar,
+  FilterSelect,
+  IconButton,
   Notice,
   PageHeader,
+  RowActions,
   Table,
   Tabs,
   Td,
   Th,
+  Truncate,
 } from "../components/ui/index.js";
 import { useToast } from "../components/ui/toast.js";
 import { loadMessage } from "../catalog/messages.js";
@@ -67,6 +73,8 @@ const STATE_TONE = {
   collected: "success",
   voided: "neutral",
 } as const;
+
+const LOCKED_REASON = "No se puede editar ni anular porque ya tiene cobros o cheques";
 
 const loadAllChecks = () => loadChecks("");
 
@@ -944,7 +952,7 @@ function SaleTable({
     return <EmptyState title="Todavía no hay ventas confirmadas." />;
   }
   return (
-    <Table label="Ventas confirmadas">
+    <Table label="Ventas confirmadas" compact>
       <thead>
         <tr>
           <Th>Fecha</Th>
@@ -956,16 +964,31 @@ function SaleTable({
           <Th numeric>Total</Th>
           <Th numeric>Pendiente</Th>
           <Th>Estado</Th>
-          {canCollect || canChange ? <Th>Acciones</Th> : null}
+          {canCollect || canChange ? <Th className="w-28 min-w-28 !text-right">Acciones</Th> : null}
         </tr>
       </thead>
       <tbody>
         {sales.data.map((sale) => (
           <tr key={sale.saleId}>
             <Td className="whitespace-nowrap">{formatDay(sale.saleDate)}</Td>
-            <Td>{customerName.get(sale.customerPartyId) ?? sale.customerPartyId}</Td>
-            <Td>{sellerName.get(sale.sellerPartyId) ?? sale.sellerPartyId}</Td>
-            <Td className="min-w-40">{sale.description}</Td>
+            <Td>
+              <Truncate
+                text={customerName.get(sale.customerPartyId) ?? sale.customerPartyId}
+                className="max-w-18 min-[1440px]:max-w-28 2xl:max-w-44"
+              />
+            </Td>
+            <Td>
+              <Truncate
+                text={sellerName.get(sale.sellerPartyId) ?? sale.sellerPartyId}
+                className="max-w-18 min-[1440px]:max-w-28 2xl:max-w-44"
+              />
+            </Td>
+            <Td>
+              <Truncate
+                text={sale.description}
+                className="max-w-24 min-[1440px]:max-w-40 2xl:max-w-64"
+              />
+            </Td>
             <Td numeric>{formatArsMinor(sale.netAmountMinor)}</Td>
             <Td numeric>{formatArsMinor(sale.vatAmountMinor)}</Td>
             <Td numeric>{formatArsMinor(sale.totalAmountMinor)}</Td>
@@ -1055,26 +1078,32 @@ function SaleActions({
   const clean =
     sale.collectionState === "pending" && sale.receivableOpenAmountMinor === sale.totalAmountMinor;
   return (
-    <div className="flex flex-wrap gap-1.5">
+    <RowActions>
       {canCollect && open && sale.collectionState !== "voided" && onCollect !== undefined ? (
-        <Button variant="secondary" onClick={() => onCollect(sale)}>
-          Cobrar
-        </Button>
+        <IconButton
+          label="Cobrar"
+          icon={HandCoins}
+          tone="primary"
+          onClick={() => onCollect(sale)}
+        />
       ) : null}
       {canChange && clean && onEdit !== undefined && onVoid !== undefined ? (
         <>
-          <Button variant="secondary" onClick={() => onEdit(sale)}>
-            Editar
-          </Button>
-          <Button variant="danger" onClick={() => onVoid(sale)}>
-            Anular
-          </Button>
+          <IconButton label="Editar" icon={Pencil} onClick={() => onEdit(sale)} />
+          <IconButton label="Anular" icon={Ban} tone="danger" onClick={() => onVoid(sale)} />
         </>
       ) : null}
       {canChange && !clean && sale.collectionState !== "voided" ? (
-        <span className="text-xs text-[#6C6575]">Tiene cobros o cheques</span>
+        <span
+          role="img"
+          aria-label={LOCKED_REASON}
+          title={LOCKED_REASON}
+          className="inline-flex size-8 shrink-0 items-center justify-center text-[#6B6578]"
+        >
+          <Lock size={16} aria-hidden="true" />
+        </span>
       ) : null}
-    </div>
+    </RowActions>
   );
 }
 
@@ -1153,29 +1182,23 @@ function PeriodFilter({
   const current = Number(argentinaToday().slice(0, 4));
   const years = [current - 1, current, current + 1];
   return (
-    <div className="flex flex-wrap gap-3">
-      <label>
-        Año
-        <select value={year} onChange={(event) => onYear(event.target.value)}>
-          {years.map((item) => (
-            <option key={item} value={String(item)}>
-              {item}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label>
-        Mes
-        <select value={month} onChange={(event) => onMonth(event.target.value)}>
-          <option value="all">Todos</option>
-          {MONTHS.map((label, index) => (
-            <option key={label} value={String(index + 1)}>
-              {label}
-            </option>
-          ))}
-        </select>
-      </label>
-    </div>
+    <FilterBar>
+      <FilterSelect label="Año" value={year} onChange={(event) => onYear(event.target.value)}>
+        {years.map((item) => (
+          <option key={item} value={String(item)}>
+            {item}
+          </option>
+        ))}
+      </FilterSelect>
+      <FilterSelect label="Mes" value={month} onChange={(event) => onMonth(event.target.value)}>
+        <option value="all">Todos</option>
+        {MONTHS.map((label, index) => (
+          <option key={label} value={String(index + 1)}>
+            {label}
+          </option>
+        ))}
+      </FilterSelect>
+    </FilterBar>
   );
 }
 

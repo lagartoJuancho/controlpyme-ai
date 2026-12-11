@@ -1,5 +1,17 @@
+import { Trash2, UserCheck, UserX } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
-import { Badge, Button, Drawer, Input, Select, Table, Td, Th } from "../components/ui/index.js";
+import {
+  Badge,
+  Button,
+  Drawer,
+  IconButton,
+  Input,
+  RowActions,
+  Select,
+  Table,
+  Td,
+  Th,
+} from "../components/ui/index.js";
 
 type MemberRole = "ADMIN" | "OPERATOR" | "SELLER" | "OWNER" | "ACCOUNTANT";
 type InviteRole = "ADMIN" | "ACCOUNTANT" | "SELLER";
@@ -132,7 +144,7 @@ export function UsersPanel() {
             <Th>Persona</Th>
             <Th>Rol</Th>
             <Th>Estado</Th>
-            <Th> </Th>
+            <Th className="w-24 !text-right">Acciones</Th>
           </tr>
         </thead>
         <tbody>
@@ -167,16 +179,18 @@ export function UsersPanel() {
               </Td>
               <Td>
                 {member.status === "ACTIVE" || member.status === "SUSPENDED" ? (
-                  <Button
-                    variant="secondary"
-                    onClick={() =>
-                      void write(`/access/users/${member.userId}/status`, "PATCH", {
-                        status: member.status === "ACTIVE" ? "SUSPENDED" : "ACTIVE",
-                      })
-                    }
-                  >
-                    {member.status === "ACTIVE" ? "Desactivar" : "Activar"}
-                  </Button>
+                  <RowActions>
+                    <IconButton
+                      label={member.status === "ACTIVE" ? "Desactivar" : "Activar"}
+                      icon={member.status === "ACTIVE" ? UserX : UserCheck}
+                      tone={member.status === "ACTIVE" ? "danger" : "primary"}
+                      onClick={() =>
+                        void write(`/access/users/${member.userId}/status`, "PATCH", {
+                          status: member.status === "ACTIVE" ? "SUSPENDED" : "ACTIVE",
+                        })
+                      }
+                    />
+                  </RowActions>
                 ) : null}
               </Td>
             </tr>
@@ -188,7 +202,7 @@ export function UsersPanel() {
           <tr>
             <Th>Email</Th>
             <Th>Rol</Th>
-            <Th> </Th>
+            <Th className="w-24 !text-right">Acciones</Th>
           </tr>
         </thead>
         <tbody>
@@ -197,12 +211,16 @@ export function UsersPanel() {
               <Td>{invitation.email}</Td>
               <Td>{ROLE_LABEL[invitation.role]}</Td>
               <Td>
-                <Button
-                  variant="danger"
-                  onClick={() => void write(`/access/invitations/${invitation.id}/revoke`, "POST")}
-                >
-                  Revocar
-                </Button>
+                <RowActions>
+                  <IconButton
+                    label="Revocar"
+                    icon={Trash2}
+                    tone="danger"
+                    onClick={() =>
+                      void write(`/access/invitations/${invitation.id}/revoke`, "POST")
+                    }
+                  />
+                </RowActions>
               </Td>
             </tr>
           ))}
