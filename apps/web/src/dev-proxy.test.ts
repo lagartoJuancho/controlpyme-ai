@@ -12,6 +12,8 @@ describe("vite api proxy", () => {
     });
     expect(proxy["/sales"]).toMatchObject({ target: "http://127.0.0.1:3999" });
     expect(proxy["/checks"]).toBeDefined();
+    expect(proxy["/documents"]).toBeDefined();
+    expect(proxy["/messaging"]).toBeDefined();
     expect(proxy["/dashboard"]).toBeDefined();
   });
 

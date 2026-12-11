@@ -1,7 +1,7 @@
 :80 {
 	encode zstd gzip
 
-	@api path /auth* /api* /health* /ready* /catalog* /sales* /expenses* /treasury* /commissions* /checks* /documents* /dashboard* /access*
+	@api path /auth* /api* /health* /ready* /catalog* /sales* /expenses* /treasury* /commissions* /checks* /documents* /messaging* /dashboard* /access*
 	handle @api {
 		reverse_proxy api:3001 {
 			header_up X-Forwarded-Proto https

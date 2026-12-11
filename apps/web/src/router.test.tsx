@@ -164,6 +164,27 @@ describe("Router", () => {
     expect(
       screen.getByText(/El armado de la empresa, separado de la operación del día/i),
     ).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Cuentas" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "Telegram" })).toHaveAttribute("aria-selected", "false");
+    expect(screen.queryByRole("navigation", { name: "Configuración" })).not.toBeInTheDocument();
+  });
+
+  it("opens the Configuración section named in the query", async () => {
+    const history = createMemoryHistory({
+      initialEntries: ["/configuracion?seccion=auditoria"],
+    });
+    const router = createRouter({ routeTree, history });
+
+    render(<RouterProvider router={router} />);
+
+    await waitFor(() => {
+      expect(screen.getByRole("tab", { name: "Auditoría" })).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+    });
+    expect(screen.getByText(/Auditoría global de eventos materiales/i)).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Cuentas" })).toHaveAttribute("aria-selected", "false");
   });
 
   it("includes the Shell with navigation for all routes", async () => {
