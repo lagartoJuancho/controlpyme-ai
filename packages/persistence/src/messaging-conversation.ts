@@ -12,7 +12,7 @@ import { randomUUID } from "node:crypto";
 import type pg from "pg";
 import { withTenantDbContext } from "./tenant-db-context.js";
 
-export const FLOW_TYPES = ["sale_text", "document_triage"] as const;
+export const FLOW_TYPES = ["sale_text", "document_triage", "expense_entry"] as const;
 export type ConversationFlow = (typeof FLOW_TYPES)[number];
 
 export const CONVERSATION_STEPS = [
@@ -22,6 +22,8 @@ export const CONVERSATION_STEPS = [
   "awaiting_seller",
   "awaiting_sale_match",
   "awaiting_direction",
+  "awaiting_description",
+  "awaiting_payment_source",
   "completed",
   "cancelled",
 ] as const;
@@ -30,6 +32,8 @@ export type ConversationStep = (typeof CONVERSATION_STEPS)[number];
 const ACTIVE_STEPS = CONVERSATION_STEPS.filter(
   (step) => step !== "completed" && step !== "cancelled",
 );
+
+export type CreatedEntityType = "sale" | "expense";
 
 /** Free-form, JSON-serializable draft. Each flow validates what it reads from it. */
 export type ConversationDraft = Record<string, unknown>;
@@ -44,7 +48,7 @@ export type Conversation = {
   readonly step: ConversationStep;
   readonly draft: ConversationDraft;
   readonly documentId: string | null;
-  readonly createdEntityType: "sale" | null;
+  readonly createdEntityType: CreatedEntityType | null;
   readonly createdEntityId: string | null;
   readonly telegramMessageId: number | null;
   readonly expiresAt: Date;
@@ -62,7 +66,7 @@ export type ConversationPatch = {
   readonly draft?: ConversationDraft;
   readonly expiresAt?: Date;
   readonly telegramMessageId?: number;
-  readonly createdEntity?: { readonly type: "sale"; readonly id: string };
+  readonly createdEntity?: { readonly type: CreatedEntityType; readonly id: string };
 };
 
 type ConversationRow = {
@@ -383,7 +387,10 @@ function toConversation(row: ConversationRow): Conversation {
     step: row.step as ConversationStep,
     draft: row.draft_payload,
     documentId: row.document_id,
-    createdEntityType: row.created_entity_type === "sale" ? "sale" : null,
+    createdEntityType:
+      row.created_entity_type === "sale" || row.created_entity_type === "expense"
+        ? row.created_entity_type
+        : null,
     createdEntityId: row.created_entity_id,
     telegramMessageId: row.telegram_message_id === null ? null : Number(row.telegram_message_id),
     expiresAt: row.expires_at,

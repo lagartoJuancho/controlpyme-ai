@@ -23,6 +23,12 @@ export const CALLBACK_CODES = [
   "dx", // receipt: cambiar a venta (from gasto)
   "du", // receipt: deshacer the match
   "da", // receipt: anular the invoiced sale created from the receipt
+  "pa", // expense: who paid (account or partner option, index)
+  "fx", // expense: link a fixed expense expected this month (index)
+  "fv", // expense: keep it variable
+  "xa", // expense: anular the expense this chat created
+  "xv", // expense: es una venta (anular and treat as a sale)
+  "xf", // expense: marcar como fijo
 ] as const;
 
 export type CallbackCode = (typeof CALLBACK_CODES)[number];

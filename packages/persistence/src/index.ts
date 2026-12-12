@@ -183,6 +183,12 @@ export {
 } from "./received-check.js";
 export {
   confirmExpense,
+  voidChatExpense,
+  markExpenseFixed,
+  type ChatExpenseVoid,
+  type ExpenseFixedMarking,
+  type MarkedFixedExpense,
+  type VoidedChatExpense,
   COST_TYPES,
   ExpenseError,
   ExpenseRuleError,

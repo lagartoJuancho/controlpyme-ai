@@ -16,7 +16,14 @@ import {
 import { decodeCallback } from "./callbacks.js";
 import { handleReceiptCallback } from "./receipt-flow.js";
 import { handleSaleCallback, answerSaleText, startSaleText } from "./sale-flow.js";
-import { canCreateSaleText, LINK_AND_RECEIVE_ROLES } from "./permissions.js";
+import { canCreateExpense, canCreateSaleText, LINK_AND_RECEIVE_ROLES } from "./permissions.js";
+import {
+  answerExpenseText,
+  handleExpenseCallback,
+  isExpenseText,
+  startExpenseText,
+} from "./expense-flow.js";
+import { reopenReceiptAsSale } from "./receipt-flow.js";
 import { parseSaleText } from "./sale-text.js";
 import { uuidFrom, type FlowContext } from "./flow-context.js";
 
@@ -62,6 +69,8 @@ import type { MessagingChannelAdapter } from "./channel-adapter.js";
 
 const ALLOWED = new Set(["application/pdf", "image/jpeg", "image/png", "image/webp"]);
 const CANCEL = /^cancelar[.!]?$/i;
+const EXPENSE_PERMISSION_TEXT =
+  "No tenés permiso para cargar gastos desde Telegram. Podés mandarme comprobantes.";
 const PERMISSION_TEXT =
   "No tenés permiso para cargar ventas desde Telegram. Podés mandarme comprobantes.";
 
@@ -234,7 +243,15 @@ export async function handleCallbackQuery(input: {
   const notice =
     conversation.flowType === "sale_text"
       ? await handleSaleCallback(flow, conversation, decoded, callback.messageId)
-      : await handleReceiptCallback(flow, conversation, decoded, callback.messageId);
+      : conversation.flowType === "expense_entry"
+        ? await handleExpenseCallback(
+            flow,
+            conversation,
+            decoded,
+            callback.messageId,
+            reopenReceiptAsSale,
+          )
+        : await handleReceiptCallback(flow, conversation, decoded, callback.messageId);
   await adapter.answerCallback(callback.externalCallbackId, notice ?? undefined);
   return rememberCallback(catalog, callback, sender.workspaceId);
 }
@@ -268,6 +285,14 @@ async function handleText(
     await startSaleText(flow, text);
     return "conversation";
   }
+  if (isExpenseText(text)) {
+    if (!canCreateExpense(flow.sender.role)) {
+      await flow.adapter.reply(flow.chatId, { text: EXPENSE_PERMISSION_TEXT });
+      return "forbidden";
+    }
+    await startExpenseText(flow, text);
+    return "conversation";
+  }
   const active = await catalog.readActiveConversation({
     workspaceId: flow.sender.workspaceId,
     externalChatId: flow.chatId,
@@ -278,6 +303,10 @@ async function handleText(
   }
   if (active.flowType === "sale_text") {
     await answerSaleText(flow, active, text);
+    return "conversation";
+  }
+  if (active.flowType === "expense_entry") {
+    await answerExpenseText(flow, active, text);
     return "conversation";
   }
   await flow.adapter.reply(flow.chatId, {

@@ -204,6 +204,13 @@
       "when": 1797300000000,
       "tag": "0028_telegram_conversations_sales_match",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1797035378964,
+      "tag": "0029_telegram_expense_entry",
+      "breakpoints": true
     }
   ]
 }

@@ -161,7 +161,7 @@ export function nameScore(wanted: string, actual: string): number {
  * Amount found in a sentence. A "$" wins, then a suffix (k, mil, M, millones),
  * then a plain number of at least 1000 that is not followed by a unit word.
  */
-function pickAmount(text: string): { minor: bigint; start: number; end: number } | null {
+export function pickAmount(text: string): { minor: bigint; start: number; end: number } | null {
   const pattern =
     /(\$\s*)?(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?|\d+(?:,\d{1,2})?|\d+(?:\.\d{1,2})?)(?:\s*(mil|millones|millón|millon|k|m)(?![a-záéíóúñ]))?/giu;
   const candidates: Array<{ minor: bigint; start: number; end: number; rank: number }> = [];

@@ -102,6 +102,12 @@ import {
 } from "./master-data.js";
 import {
   confirmExpense as confirmExpenseCommand,
+  voidChatExpense as voidChatExpenseCommand,
+  markExpenseFixed as markExpenseFixedCommand,
+  type ChatExpenseVoid,
+  type ExpenseFixedMarking,
+  type MarkedFixedExpense,
+  type VoidedChatExpense,
   listConfirmedExpenses as listConfirmedExpensesQuery,
   type ConfirmedExpense,
   type ExpenseConfirmation,
@@ -330,6 +336,8 @@ export type CatalogRead = {
   listConfirmedExpenses(workspaceId: string, actorId: string): Promise<readonly ConfirmedExpense[]>;
   confirmExpense(input: ExpenseConfirmation): Promise<CommandSuccess<ConfirmedExpense>>;
   recordPayment(input: PaymentRecording): Promise<CommandSuccess<RecordedPayment>>;
+  voidChatExpense(input: ChatExpenseVoid): Promise<CommandSuccess<VoidedChatExpense>>;
+  markExpenseFixed(input: ExpenseFixedMarking): Promise<CommandSuccess<MarkedFixedExpense>>;
   listPartners(workspaceId: string): Promise<CatalogParty[]>;
   readCompanyProfile(workspaceId: string): Promise<CompanyProfile | null>;
   updateCompanyProfile(input: CompanyProfileUpdate): Promise<CommandSuccess<CompanyProfile>>;
@@ -632,6 +640,8 @@ export function openCatalogRead(connectionString: string, storage?: BlobStore): 
       listConfirmedExpensesQuery(pool, workspaceId, actorId),
     confirmExpense: (input) => confirmExpenseCommand(pool, input),
     recordPayment: (input) => recordPaymentCommand(pool, input),
+    voidChatExpense: (input) => voidChatExpenseCommand(pool, input),
+    markExpenseFixed: (input) => markExpenseFixedCommand(pool, input),
     listOpeningBalances: (workspaceId) => listOpeningBalancesQuery(pool, workspaceId),
     listPartnerWithdrawals: (workspaceId) => listPartnerWithdrawalsQuery(pool, workspaceId),
     listPartnerReimbursements: (workspaceId) => listPartnerReimbursementsQuery(pool, workspaceId),

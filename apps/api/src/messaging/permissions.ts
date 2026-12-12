@@ -21,6 +21,13 @@ export const SALE_TEXT_ROLES = ["ADMIN", "OPERATOR", "SELLER"] as const;
 export const SALE_CHANGE_ROLES = ["ADMIN", "OPERATOR", "SELLER", "ACCOUNTANT"] as const;
 export const RECEIPT_TRIAGE_ROLES = ["ADMIN", "OPERATOR", "ACCOUNTANT"] as const;
 
+/** Bloque 2B: register an expense already paid, from a receipt or from text. */
+export const EXPENSE_ROLES = ["ADMIN", "OPERATOR", "ACCOUNTANT"] as const;
+
+export function canCreateExpense(role: string): boolean {
+  return (EXPENSE_ROLES as readonly string[]).includes(role);
+}
+
 export type TelegramRole = "ADMIN" | "OPERATOR" | "OWNER" | "SELLER" | "ACCOUNTANT";
 
 export function canCreateSaleText(role: string): boolean {

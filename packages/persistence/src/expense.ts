@@ -65,6 +65,8 @@ export type ExpenseConfirmation = CommandIdentity & {
   readonly recurringTemplateId?: string;
   /** The partner who paid the supplier out of pocket. Only ARS. Excludes any payable. */
   readonly paidByPartnerPartyId?: string;
+  /** Roles allowed to confirm. Defaults to ADMIN and OPERATOR (the web). */
+  readonly allowedRoles?: readonly string[];
 };
 
 export type ConfirmedExpense = {
@@ -196,8 +198,8 @@ export async function confirmExpense(
       const actor = await client.query(
         `SELECT 1
          FROM access.membership
-         WHERE workspace_id = $1 AND user_id = $2 AND status = 'ACTIVE' AND role IN ('ADMIN', 'OPERATOR')`,
-        [input.workspaceId, actorId],
+         WHERE workspace_id = $1 AND user_id = $2 AND status = 'ACTIVE' AND role::text = ANY($3::text[])`,
+        [input.workspaceId, actorId, [...(input.allowedRoles ?? ["ADMIN", "OPERATOR"])]],
       );
       if ((actor.rowCount ?? 0) !== 1) {
         throw new ExpenseError("only an active admin or operator can confirm an expense");
@@ -546,4 +548,203 @@ function requireToken(value: string, field: string): string {
     throw new CommandInputError(`${field} is required and must be at most 256 characters`);
   }
   return trimmed;
+}
+
+export type ChatExpenseVoid = CommandIdentity & {
+  readonly expenseId: string;
+  /** The payment the chat recorded for this expense, if it was paid from an account. */
+  readonly paymentId?: string;
+  readonly allowedRoles?: readonly string[];
+};
+
+export type VoidedChatExpense = {
+  readonly expenseId: string;
+  readonly paymentId: string | null;
+  readonly removed: true;
+};
+
+/**
+ * Anular from Telegram (Bloque 2B). Removes an expense the chat just created,
+ * with the payment and cash movement the same chat recorded for it. It refuses
+ * when anything else touched the expense (another payment, a linked receipt), so
+ * the web stays the place for real corrections. The command itself is audited.
+ */
+export async function voidChatExpense(
+  pool: pg.Pool,
+  input: ChatExpenseVoid,
+): Promise<CommandSuccess<VoidedChatExpense>> {
+  if (input.actorId === undefined) {
+    throw new CommandInputError("actorId is required to void an expense");
+  }
+  const actorId = requireToken(input.actorId, "actorId");
+  const expenseId = requireToken(input.expenseId, "expenseId");
+  const paymentId =
+    input.paymentId === undefined ? null : requireToken(input.paymentId, "paymentId");
+  return executeCommand(
+    pool,
+    {
+      workspaceId: input.workspaceId,
+      actorId,
+      idempotencyKey: input.idempotencyKey,
+      commandId: input.commandId,
+      correlationId: input.correlationId,
+      ...(input.causationId === undefined ? {} : { causationId: input.causationId }),
+      scope: "expenses.expense",
+      action: "expenses.expense.void_from_chat",
+      subjectType: "expense",
+      subjectId: expenseId,
+      outboxType: "expenses.expense.voided_from_chat",
+      payload: { expenseId, paymentId },
+    },
+    async (client) => {
+      await requireExpenseActor(client, input.workspaceId, actorId, input.allowedRoles);
+      const expense = await client.query(
+        `SELECT 1 FROM expenses.expense WHERE workspace_id = $1 AND id = $2 FOR UPDATE`,
+        [input.workspaceId, expenseId],
+      );
+      if ((expense.rowCount ?? 0) !== 1) {
+        throw new ExpenseRuleError("El gasto ya no existe.");
+      }
+      const allocations = await client.query<{ payment_id: string }>(
+        `SELECT payment_id::text AS payment_id
+         FROM reconciliation.payment_expense_allocation
+         WHERE workspace_id = $1 AND expense_id = $2`,
+        [input.workspaceId, expenseId],
+      );
+      for (const row of allocations.rows) {
+        if (row.payment_id !== paymentId) {
+          throw new ExpenseRuleError("El gasto tiene otros pagos. Anulalo desde la web.");
+        }
+      }
+      if (paymentId !== null) {
+        const others = await client.query(
+          `SELECT 1 FROM reconciliation.payment_expense_allocation
+           WHERE workspace_id = $1 AND payment_id = $2 AND expense_id <> $3`,
+          [input.workspaceId, paymentId, expenseId],
+        );
+        if ((others.rowCount ?? 0) > 0) {
+          throw new ExpenseRuleError("El pago cubre otros gastos. Anulalo desde la web.");
+        }
+      }
+      const linked = await client.query(
+        `SELECT 1 FROM documents.review_item
+         WHERE workspace_id = $1 AND subject_type = 'expense' AND subject_id = $2`,
+        [input.workspaceId, expenseId],
+      );
+      if ((linked.rowCount ?? 0) > 0) {
+        throw new ExpenseRuleError(
+          "El gasto tiene un comprobante vinculado. Anulalo desde la web.",
+        );
+      }
+      if (paymentId !== null) {
+        await client.query(
+          `DELETE FROM reconciliation.payment_expense_allocation
+           WHERE workspace_id = $1 AND payment_id = $2`,
+          [input.workspaceId, paymentId],
+        );
+        await client.query(
+          `DELETE FROM treasury.cash_movement WHERE workspace_id = $1 AND payment_id = $2`,
+          [input.workspaceId, paymentId],
+        );
+        await client.query(`DELETE FROM treasury.payment WHERE workspace_id = $1 AND id = $2`, [
+          input.workspaceId,
+          paymentId,
+        ]);
+      }
+      await client.query(
+        `DELETE FROM expenses.payable WHERE workspace_id = $1 AND expense_id = $2`,
+        [input.workspaceId, expenseId],
+      );
+      await client.query(`DELETE FROM expenses.expense WHERE workspace_id = $1 AND id = $2`, [
+        input.workspaceId,
+        expenseId,
+      ]);
+      return { expenseId, paymentId, removed: true as const };
+    },
+  );
+}
+
+export type ExpenseFixedMarking = CommandIdentity & {
+  readonly expenseId: string;
+  readonly recurringTemplateId?: string;
+  readonly allowedRoles?: readonly string[];
+};
+
+export type MarkedFixedExpense = {
+  readonly expenseId: string;
+  readonly costType: "fixed";
+  readonly recurringTemplateId: string | null;
+};
+
+/** "Marcar como fijo" from Telegram: a variable expense becomes fixed, optionally on a template. */
+export async function markExpenseFixed(
+  pool: pg.Pool,
+  input: ExpenseFixedMarking,
+): Promise<CommandSuccess<MarkedFixedExpense>> {
+  if (input.actorId === undefined) {
+    throw new CommandInputError("actorId is required to change an expense");
+  }
+  const actorId = requireToken(input.actorId, "actorId");
+  const expenseId = requireToken(input.expenseId, "expenseId");
+  const recurringTemplateId =
+    input.recurringTemplateId === undefined
+      ? null
+      : requireToken(input.recurringTemplateId, "recurringTemplateId");
+  return executeCommand(
+    pool,
+    {
+      workspaceId: input.workspaceId,
+      actorId,
+      idempotencyKey: input.idempotencyKey,
+      commandId: input.commandId,
+      correlationId: input.correlationId,
+      ...(input.causationId === undefined ? {} : { causationId: input.causationId }),
+      scope: "expenses.expense",
+      action: "expenses.expense.mark_fixed",
+      subjectType: "expense",
+      subjectId: expenseId,
+      outboxType: "expenses.expense.marked_fixed",
+      payload: { expenseId, recurringTemplateId },
+    },
+    async (client) => {
+      await requireExpenseActor(client, input.workspaceId, actorId, input.allowedRoles);
+      if (recurringTemplateId !== null) {
+        const template = await client.query(
+          `SELECT 1 FROM expenses.recurring_expense_template
+           WHERE workspace_id = $1 AND id = $2 AND active`,
+          [input.workspaceId, recurringTemplateId],
+        );
+        if ((template.rowCount ?? 0) !== 1) {
+          throw new ExpenseRuleError("La plantilla de gasto fijo no existe o está inactiva.");
+        }
+      }
+      const updated = await client.query(
+        `UPDATE expenses.expense
+         SET cost_type = 'fixed', recurring_template_id = COALESCE($3::uuid, recurring_template_id)
+         WHERE workspace_id = $1 AND id = $2`,
+        [input.workspaceId, expenseId, recurringTemplateId],
+      );
+      if ((updated.rowCount ?? 0) !== 1) {
+        throw new ExpenseRuleError("El gasto ya no existe.");
+      }
+      return { expenseId, costType: "fixed" as const, recurringTemplateId };
+    },
+  );
+}
+
+async function requireExpenseActor(
+  client: pg.PoolClient,
+  workspaceId: string,
+  actorId: string,
+  allowedRoles: readonly string[] | undefined,
+): Promise<void> {
+  const actor = await client.query(
+    `SELECT 1
+     FROM access.membership
+     WHERE workspace_id = $1 AND user_id = $2 AND status = 'ACTIVE' AND role::text = ANY($3::text[])`,
+    [workspaceId, actorId, [...(allowedRoles ?? ["ADMIN", "OPERATOR"])]],
+  );
+  if ((actor.rowCount ?? 0) !== 1) {
+    throw new ExpenseError("only an active admin or operator can change an expense");
+  }
 }
