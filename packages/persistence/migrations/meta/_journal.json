@@ -208,14 +208,14 @@
     {
       "idx": 29,
       "version": "7",
-      "when": 1797035378964,
+      "when": 1797400000000,
       "tag": "0029_telegram_expense_entry",
       "breakpoints": true
     },
     {
       "idx": 30,
       "version": "7",
-      "when": 1797035927024,
+      "when": 1797500000000,
       "tag": "0030_telegram_collection_entry",
       "breakpoints": true
     }
