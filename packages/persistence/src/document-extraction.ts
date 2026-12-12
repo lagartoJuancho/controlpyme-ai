@@ -30,6 +30,16 @@ export type ExtractedDocumentFields = {
   readonly caeDueDate: string | null;
   readonly concept: string | null;
   readonly direction: "issued" | "received" | null;
+  /** Vision only: a bank transfer screenshot or a check photo. Null for invoices. */
+  readonly paymentKind?: "bank_transfer" | "check" | null;
+  /** Vision only: incoming (a collection) or outgoing (a payment) for a transfer. */
+  readonly transferDirection?: "incoming" | "outgoing" | null;
+  readonly senderName?: string | null;
+  readonly cbuOrAlias?: string | null;
+  readonly operationNumber?: string | null;
+  readonly bankName?: string | null;
+  readonly checkNumber?: string | null;
+  readonly checkDueDate?: string | null;
 };
 
 export type ExtractionConflict = {

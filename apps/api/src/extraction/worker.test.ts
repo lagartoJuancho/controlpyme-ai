@@ -6,7 +6,7 @@ import type { AiExtractionSettings } from "./hybrid.js";
 const ai = {
   enabled: true,
   baseUrl: "https://api.openai.com/v1",
-  model: "gpt-6-luna",
+  model: "gpt-4o-mini",
   timeoutMs: 1000,
 } satisfies AiExtractionSettings;
 

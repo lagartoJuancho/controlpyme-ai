@@ -1,0 +1,2 @@
+ALTER TABLE "documents"."document" ADD COLUMN "channel_caption" text;--> statement-breakpoint
+ALTER TABLE "documents"."document" ADD CONSTRAINT "document_channel_caption_length" CHECK ("documents"."document"."channel_caption" IS NULL OR char_length("documents"."document"."channel_caption") <= 1024);

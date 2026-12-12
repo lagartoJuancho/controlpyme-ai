@@ -31,6 +31,7 @@ import { billingLabel, chooseSeller, completedSale } from "./sale-flow.js";
 import { startExpenseFromReceipt } from "./expense-flow.js";
 import { startCollectionFromReceipt } from "./collection-flow.js";
 import { canCreateExpense, canRecordCollection } from "./permissions.js";
+import { parseCaption, type CaptionHints } from "./caption.js";
 
 type Invoice = {
   readonly invoiceType: "A" | "B" | "C";
@@ -64,6 +65,20 @@ export async function triageReceipt(ctx: FlowContext, documentId: string): Promi
     return;
   }
   const direction = triage.fields?.direction ?? null;
+  const hints = parseCaption(triage.channelCaption);
+  const route = autoRoute(direction, triage.fields, hints, ctx.sender.role);
+  if (route === "check" || route === "collection") {
+    // The caption or the vision read already says it is a collection: skip the question.
+    await startCollectionFromReceipt(
+      ctx,
+      documentId,
+      triage.fields,
+      route === "check" ? "check" : "transfer",
+      null,
+      hints,
+    );
+    return;
+  }
   const conversation = await ctx.catalog.openConversation({
     workspaceId: ctx.sender.workspaceId,
     externalChatId: ctx.chatId,
@@ -83,6 +98,13 @@ export async function triageReceipt(ctx: FlowContext, documentId: string): Promi
     await offerMatch(ctx, conversation, triage, null, true);
     return;
   }
+  if (route === "expense") {
+    const notice = await classify(ctx, conversation, null, "received");
+    if (notice !== null) {
+      await ctx.adapter.reply(ctx.chatId, { text: notice });
+    }
+    return;
+  }
   const choices: InlineButton[] = [
     { text: "Es una venta", callbackData: encodeCallback("dv", conversation.id) },
   ];
@@ -93,7 +115,7 @@ export async function triageReceipt(ctx: FlowContext, documentId: string): Promi
     choices.push({ text: "Es un cheque", callbackData: encodeCallback("dk", conversation.id) });
   }
   await sendPrompt(ctx, conversation, {
-    text: `${receiptSummary(triage.fields)}\n${direction === "received" ? "Parece una factura de proveedor." : "No pude saber si es una venta o un gasto."}`,
+    text: `${receiptSummary(triage.fields)}${captionLine(triage.channelCaption)}\n${direction === "received" ? "Parece una factura de proveedor." : "No pude saber si es una venta o un gasto."}`,
     buttons: column(choices),
   });
 }
@@ -133,6 +155,7 @@ export async function handleReceiptCallback(
         triage.fields,
         decoded.code === "dk" ? "check" : "transfer",
         messageId,
+        parseCaption(triage.channelCaption),
       );
       return null;
     }
@@ -218,7 +241,13 @@ async function classify(
       },
     });
     if (canCreateExpense(ctx.sender.role)) {
-      await startExpenseFromReceipt(ctx, documentId, triage.fields, messageId);
+      await startExpenseFromReceipt(
+        ctx,
+        documentId,
+        triage.fields,
+        messageId,
+        parseCaption(triage.channelCaption),
+      );
       return null;
     }
     const text = `✓ Marcado como Gasto\n${receiptSummary(triage.fields)}`;
@@ -710,9 +739,49 @@ async function undoMatch(
   return null;
 }
 
+/**
+ * Where a receipt goes without asking. The caption wins over the vision read.
+ * An issued AFIP invoice always keeps its sale match.
+ */
+export function autoRoute(
+  direction: "issued" | "received" | null,
+  fields: ExtractedDocumentFields | null,
+  hints: CaptionHints,
+  role: string,
+): "collection" | "check" | "expense" | null {
+  if (direction === "issued") {
+    return null;
+  }
+  const kind = fields?.paymentKind ?? null;
+  const flow = fields?.transferDirection ?? null;
+  const intent =
+    hints.intent ??
+    (kind === "check"
+      ? "check"
+      : kind === "bank_transfer" && flow === "incoming"
+        ? "collection"
+        : kind === "bank_transfer" && flow === "outgoing"
+          ? "expense"
+          : null);
+  if ((intent === "check" || intent === "collection") && canRecordCollection(role)) {
+    return intent === "check" || kind === "check" ? "check" : "collection";
+  }
+  if (intent === "expense" && canCreateExpense(role)) {
+    return "expense";
+  }
+  return null;
+}
+
+function captionLine(caption: string | null): string {
+  return caption === null ? "" : `\nTu nota: ${caption.slice(0, 200)}`;
+}
+
 export function receiptSummary(fields: ExtractedDocumentFields | null): string {
   if (fields === null) {
     return "Recibí un comprobante pero no pude leer sus datos. Podés revisarlo en la web.";
+  }
+  if (fields.paymentKind === "bank_transfer" || fields.paymentKind === "check") {
+    return paymentSummary(fields);
   }
   const lines = [
     `Comprobante: ${voucherLabel(fields.voucherType, fields.pointOfSale, fields.voucherNumber)}`,
@@ -728,6 +797,46 @@ export function receiptSummary(fields: ExtractedDocumentFields | null): string {
   }
   if (fields.totalAmountMinor !== null) {
     lines.push(`Total: ${formatArs(fields.totalAmountMinor)}`);
+  }
+  return lines.join("\n");
+}
+
+function paymentSummary(fields: ExtractedDocumentFields): string {
+  const check = fields.paymentKind === "check";
+  const lines = [
+    check
+      ? `Cheque${fields.checkNumber ? ` N° ${fields.checkNumber}` : ""}${fields.bankName ? ` · ${fields.bankName}` : ""}`
+      : `Transferencia${fields.bankName ? ` · ${fields.bankName}` : ""}${
+          fields.transferDirection === "incoming"
+            ? " recibida"
+            : fields.transferDirection === "outgoing"
+              ? " enviada"
+              : ""
+        }`,
+  ];
+  if (fields.totalAmountMinor !== null) {
+    lines.push(`Monto: ${formatArs(fields.totalAmountMinor)}`);
+  }
+  if (fields.issueDate !== null) {
+    lines.push(`Fecha: ${formatDayMonthYear(fields.issueDate)}`);
+  }
+  if (check) {
+    if (fields.checkDueDate) {
+      lines.push(`Vence: ${formatDayMonthYear(fields.checkDueDate)}`);
+    }
+    if (fields.issuerName !== null) {
+      lines.push(`Librador: ${fields.issuerName}`);
+    }
+  } else {
+    if (fields.senderName) {
+      lines.push(`De: ${fields.senderName}`);
+    }
+    if (fields.recipientName !== null) {
+      lines.push(`Para: ${fields.recipientName}`);
+    }
+    if (fields.operationNumber) {
+      lines.push(`Operación: ${fields.operationNumber}`);
+    }
   }
   return lines.join("\n");
 }

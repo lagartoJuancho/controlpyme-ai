@@ -55,7 +55,7 @@ describe("runtime config", () => {
     expect(config.aiExtraction).toEqual({
       enabled: true,
       baseUrl: "https://api.openai.com/v1",
-      model: "gpt-6-luna",
+      model: "gpt-4o-mini",
       timeoutMs: 30000,
     });
     expect(config.telegram).toEqual({

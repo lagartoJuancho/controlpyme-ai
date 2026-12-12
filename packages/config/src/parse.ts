@@ -152,7 +152,7 @@ function aiExtractionFromInput(
   issues: string[],
 ): AiExtractionRuntimeConfig {
   const baseUrl = input.CPY_AI_BASE_URL?.trim() || "https://api.openai.com/v1";
-  const model = input.CPY_AI_MODEL?.trim() || "gpt-6-luna";
+  const model = input.CPY_AI_MODEL?.trim() || "gpt-4o-mini";
   const timeoutRaw = input.CPY_AI_TIMEOUT_MS?.trim() || "30000";
   const timeoutMs = Number(timeoutRaw);
   if (
@@ -219,7 +219,7 @@ export function parseRuntimeConfig(source: EnvSource): RuntimeConfig {
     : {
         enabled: true,
         baseUrl: "https://api.openai.com/v1",
-        model: "gpt-6-luna",
+        model: "gpt-4o-mini",
         timeoutMs: 30000,
       };
   const telegram = parsed.success

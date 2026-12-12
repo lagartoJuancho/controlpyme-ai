@@ -40,11 +40,23 @@ services:
       HTTP_PORT: "3001"
       POSTGRES_HOST: postgres
       POSTGRES_PORT: "5432"
+      POSTGRES_DB: controlpyme
       POSTGRES_USER: controlpyme_runtime
       POSTGRES_PASSWORD_SECRET_REF: production/postgres-password
       CPY_DOCUMENT_BLOB_DIR: /var/lib/controlpyme/document-blobs
+      CPY_STAGING_ENABLED: "false"
+      # OpenAI vision for images only. AFIP/ARCA PDFs stay on the local parser ($0).
+      CPY_AI_BASE_URL: ${CPY_AI_BASE_URL:-https://api.openai.com/v1}
+      CPY_AI_MODEL: ${CPY_AI_MODEL:-gpt-4o-mini}
+      CPY_AI_API_KEY_FILE: ${CPY_AI_API_KEY_FILE:-}
+      # Telegram 1:1 bot (long polling, no inbound port).
+      CPY_TELEGRAM_BOT_USERNAME: ${CPY_TELEGRAM_BOT_USERNAME:-}
+      CPY_TELEGRAM_BOT_TOKEN_FILE: ${CPY_TELEGRAM_BOT_TOKEN_FILE:-}
+      CPY_PUBLIC_WEB_URL: ${CPY_PUBLIC_WEB_URL:-https://controlpyme.wooshco.com}
     volumes:
       - document_blobs:/var/lib/controlpyme/document-blobs
+      # Secret files (Telegram token, OpenAI key), outside the repo, read only.
+      - /etc/stacks/controlpyme-secrets:/run/secrets/controlpyme:ro
     depends_on:
       postgres:
         condition: service_healthy

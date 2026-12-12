@@ -6,7 +6,7 @@ import { extractReceipt, type AiExtractionSettings } from "./hybrid.js";
 const ai = {
   enabled: true,
   baseUrl: "https://api.openai.com/v1",
-  model: "gpt-6-luna",
+  model: "gpt-4o-mini",
   timeoutMs: 30000,
 } satisfies AiExtractionSettings;
 
@@ -82,7 +82,7 @@ describe("hybrid receipt extractor", () => {
       const body = JSON.parse(String(init?.body)) as {
         response_format: { json_schema: { name: string } };
       };
-      expect(body.response_format.json_schema.name).toBe("AI_SCHEMA_INVOICE_001");
+      expect(body.response_format.json_schema.name).toBe("AI_SCHEMA_RECEIPT_002");
       expect(JSON.stringify(init?.headers)).not.toMatch(/sk-live/);
       return new Response(
         JSON.stringify({
@@ -123,7 +123,7 @@ describe("hybrid receipt extractor", () => {
     });
     expect(draft).toMatchObject({
       extractorKind: "openai_compatible",
-      modelName: "gpt-6-luna",
+      modelName: "gpt-4o-mini",
       status: "succeeded",
       documentKind: "transfer",
       inputTokens: 12,
