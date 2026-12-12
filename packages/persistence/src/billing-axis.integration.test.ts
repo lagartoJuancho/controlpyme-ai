@@ -9,9 +9,12 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { CommandInputError } from "./command-runtime.js";
 import { resolveHarnessConnectionString } from "./connection.js";
 import {
+  changeSaleBillingStatus,
   confirmSale,
   invoiceConfirmedSale,
+  listPendingInvoiceSales,
   readConfirmedSale,
+  revertSaleInvoice,
   SaleTransitionError,
   type SaleConfirmation,
 } from "./confirmed-sale.js";
@@ -221,6 +224,79 @@ describe.runIf(runIntegration)("billing axis and fixed expenses (PostgreSQL)", (
         invoice: { invoiceType: "B", pointOfSale: 1, invoiceNumber: 9 },
       }),
     ).rejects.toThrow("La venta quedó sin factura y no se puede facturar después.");
+  });
+
+  it("switches billing, reverts an invoice and lists the sales waiting for their invoice", async () => {
+    const saleId = randomUUID();
+    await confirmSale(runtime, saleInput(workspaceA, saleId, "200000"));
+    const waiting = await listPendingInvoiceSales(runtime, workspaceA, adminUser);
+    expect(waiting.map((item) => item.saleId)).toContain(saleId);
+    expect(await listPendingInvoiceSales(runtime, workspaceB, adminUser)).toEqual([]);
+
+    const informal = await changeSaleBillingStatus(runtime, {
+      workspaceId: workspaceA,
+      actorId: adminUser,
+      idempotencyKey: `billing-${saleId}-1`,
+      commandId: randomUUID(),
+      correlationId: randomUUID(),
+      saleId,
+      billingStatus: "no_invoice",
+    });
+    expect(informal.result).toMatchObject({
+      billingStatus: "no_invoice",
+      vatAmountMinor: "0",
+      totalAmountMinor: "200000",
+      receivableOpenAmountMinor: "200000",
+    });
+    const formal = await changeSaleBillingStatus(runtime, {
+      workspaceId: workspaceA,
+      actorId: adminUser,
+      idempotencyKey: `billing-${saleId}-2`,
+      commandId: randomUUID(),
+      correlationId: randomUUID(),
+      saleId,
+      billingStatus: "pending_invoice",
+    });
+    expect(formal.result).toMatchObject({
+      billingStatus: "pending_invoice",
+      vatAmountMinor: "42000",
+      totalAmountMinor: "242000",
+      receivableOpenAmountMinor: "242000",
+    });
+
+    await invoiceConfirmedSale(runtime, {
+      workspaceId: workspaceA,
+      actorId: adminUser,
+      idempotencyKey: `invoice-${saleId}`,
+      commandId: randomUUID(),
+      correlationId: randomUUID(),
+      saleId,
+      invoice: { invoiceType: "A", pointOfSale: 4, invoiceNumber: 77 },
+    });
+    await expect(
+      changeSaleBillingStatus(runtime, {
+        workspaceId: workspaceA,
+        actorId: adminUser,
+        idempotencyKey: `billing-${saleId}-3`,
+        commandId: randomUUID(),
+        correlationId: randomUUID(),
+        saleId,
+        billingStatus: "no_invoice",
+      }),
+    ).rejects.toBeInstanceOf(SaleTransitionError);
+    const reverted = await revertSaleInvoice(runtime, {
+      workspaceId: workspaceA,
+      actorId: adminUser,
+      idempotencyKey: `revert-${saleId}`,
+      commandId: randomUUID(),
+      correlationId: randomUUID(),
+      saleId,
+    });
+    expect(reverted.result).toMatchObject({
+      billingStatus: "pending_invoice",
+      invoiceType: null,
+      invoiceNumber: null,
+    });
   });
 
   it("creates a template, loads a fixed expense against it and shows the month", async () => {

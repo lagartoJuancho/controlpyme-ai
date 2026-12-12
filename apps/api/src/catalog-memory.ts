@@ -147,6 +147,25 @@ export function createEmptyCatalog(): CatalogRead {
     readOperationalDashboard: async () => {
       throw new Error("catalog writes are unavailable");
     },
+    changeSaleBillingStatus: unavailableWrite,
+    revertSaleInvoice: unavailableWrite,
+    listPendingInvoiceSales: async () => [],
+    unlinkDocumentFromSale: unavailableWrite,
+    readDocumentTriage: async () => null,
+    setDocumentDirection: unavailableWrite,
+    readChatContext: async () => null,
+    readActiveConversation: async () => null,
+    readConversation: async () => null,
+    readUserChat: async () => null,
+    readConfirmedSale: unavailableWrite,
+    openConversation: unavailableWrite,
+    saveConversation: unavailableWrite,
+    cancelActiveConversation: async () => {},
     close: async () => {},
   };
 }
+
+/** Writes and reads that need PostgreSQL fail in the test shell, never silently. */
+const unavailableWrite = async (): Promise<never> => {
+  throw new Error("catalog writes are unavailable");
+};

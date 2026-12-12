@@ -11,10 +11,14 @@ import {
 } from "@controlpyme/persistence";
 import { extractReceipt, type AiExtractionSettings } from "./hybrid.js";
 
+export type ExtractionScope = { readonly workspaceId: string; readonly documentId: string };
+
 export function startExtractionWorker(input: {
   readonly catalog: CatalogRead;
   readonly ai: AiExtractionSettings;
   readonly intervalMs?: number;
+  /** Runs after a proposal is saved. Its failure never stops the worker. */
+  readonly afterSave?: (scope: ExtractionScope) => Promise<void>;
 }): { stop(): void } {
   let stopped = false;
   let running = false;
@@ -23,7 +27,7 @@ export function startExtractionWorker(input: {
       return;
     }
     running = true;
-    void processNextExtraction(input.catalog, input.ai)
+    void processNextExtraction(input.catalog, input.ai, input.afterSave)
       .catch(() => undefined)
       .finally(() => {
         running = false;
@@ -42,6 +46,7 @@ export function startExtractionWorker(input: {
 export async function processNextExtraction(
   catalog: CatalogRead,
   ai: AiExtractionSettings,
+  afterSave?: (scope: ExtractionScope) => Promise<void>,
 ): Promise<boolean> {
   const claimed = await catalog.claimDocumentExtraction();
   if (claimed === null) {
@@ -70,5 +75,10 @@ export async function processNextExtraction(
     documentId: claimed.documentId,
     draft,
   });
+  if (afterSave !== undefined) {
+    await afterSave({ workspaceId: claimed.workspaceId, documentId: claimed.documentId }).catch(
+      () => undefined,
+    );
+  }
   return true;
 }

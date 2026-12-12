@@ -32,6 +32,7 @@ const UPLOAD_ROLES = [
   "OPERATOR",
   "OWNER",
   "SELLER",
+  "ACCOUNTANT",
 ] as const satisfies readonly MembershipRole[];
 const GUARDS = [SessionGuard, CapabilityGuard, RoleGuard, CsrfGuard] as const;
 const READ = [SessionGuard, CapabilityGuard, RoleGuard] as const;

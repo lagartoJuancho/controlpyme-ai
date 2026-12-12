@@ -11,7 +11,12 @@ import type pg from "pg";
 import { DocumentIntakeError } from "./document-intake.js";
 import { withTenantDbContext } from "./tenant-db-context.js";
 
-const UPLOAD_ROLES = ["ADMIN", "OPERATOR", "OWNER", "SELLER"] as const;
+/**
+ * Roles that may link Telegram and send receipts. ACCOUNTANT is included so the
+ * accountant can send the invoices the company issued (Bloque 2A). The web
+ * documents module keeps its own list.
+ */
+const UPLOAD_ROLES = ["ADMIN", "OPERATOR", "OWNER", "SELLER", "ACCOUNTANT"] as const;
 const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 export const LINK_CODE_TTL_MS = 10 * 60 * 1000;
 
@@ -23,7 +28,10 @@ export type MessagingOutcome =
   | "instruction"
   | "ingested"
   | "duplicate_file"
-  | "rejected_file";
+  | "rejected_file"
+  | "conversation"
+  | "callback"
+  | "forbidden";
 
 export type TelegramLinkStatus = {
   readonly linked: boolean;
@@ -201,7 +209,10 @@ function outcomeOrNull(value: string | null): MessagingOutcome | null {
     value === "instruction" ||
     value === "ingested" ||
     value === "duplicate_file" ||
-    value === "rejected_file"
+    value === "rejected_file" ||
+    value === "conversation" ||
+    value === "callback" ||
+    value === "forbidden"
   ) {
     return value;
   }
