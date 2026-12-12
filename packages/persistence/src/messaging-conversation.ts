@@ -12,7 +12,12 @@ import { randomUUID } from "node:crypto";
 import type pg from "pg";
 import { withTenantDbContext } from "./tenant-db-context.js";
 
-export const FLOW_TYPES = ["sale_text", "document_triage", "expense_entry"] as const;
+export const FLOW_TYPES = [
+  "sale_text",
+  "document_triage",
+  "expense_entry",
+  "collection_entry",
+] as const;
 export type ConversationFlow = (typeof FLOW_TYPES)[number];
 
 export const CONVERSATION_STEPS = [
@@ -33,7 +38,7 @@ const ACTIVE_STEPS = CONVERSATION_STEPS.filter(
   (step) => step !== "completed" && step !== "cancelled",
 );
 
-export type CreatedEntityType = "sale" | "expense";
+export type CreatedEntityType = "sale" | "expense" | "collection";
 
 /** Free-form, JSON-serializable draft. Each flow validates what it reads from it. */
 export type ConversationDraft = Record<string, unknown>;
@@ -388,7 +393,9 @@ function toConversation(row: ConversationRow): Conversation {
     draft: row.draft_payload,
     documentId: row.document_id,
     createdEntityType:
-      row.created_entity_type === "sale" || row.created_entity_type === "expense"
+      row.created_entity_type === "sale" ||
+      row.created_entity_type === "expense" ||
+      row.created_entity_type === "collection"
         ? row.created_entity_type
         : null,
     createdEntityId: row.created_entity_id,

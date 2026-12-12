@@ -76,6 +76,10 @@ export type FakeState = {
   }>;
   expenses: Array<Record<string, unknown> & { expenseId: string; paymentId: string | null }>;
   failPayment?: boolean;
+  collections: Array<{
+    collectionId: string;
+    allocations: Array<{ saleId: string; amountMinor: string }>;
+  }>;
 };
 
 export function emptyState(): FakeState {
@@ -121,6 +125,7 @@ export function emptyState(): FakeState {
     suppliers: [{ partyId: "sup-epec", displayName: "EPEC", taxId: "30999999991" }],
     recurring: [],
     expenses: [],
+    collections: [],
   };
 }
 
@@ -271,7 +276,7 @@ export function createFakeCatalog(state: FakeState): CatalogRead {
         draft?: Record<string, unknown>;
         expiresAt?: Date;
         telegramMessageId?: number;
-        createdEntity?: { type: "sale" | "expense"; id: string };
+        createdEntity?: { type: "sale" | "expense" | "collection"; id: string };
       };
     }) => {
       const row = state.conversations.get(input.id);
@@ -533,6 +538,35 @@ export function createFakeCatalog(state: FakeState): CatalogRead {
       found.costType = "fixed";
       found.recurringTemplateId = input.recurringTemplateId ?? null;
       return ok({ expenseId: input.expenseId, costType: "fixed", recurringTemplateId: null });
+    },
+    listConfirmedSales: async () =>
+      state.sales.filter((item) => item.status === "confirmed").map((item) => saleResult(item)),
+    recordCollection: async (input: {
+      collectionId: string;
+      allocations: Array<{ saleId: string; amountMinor: string }>;
+    }) => {
+      record("recordCollection", input);
+      for (const allocation of input.allocations) {
+        const found = sale(allocation.saleId);
+        found.collectionState =
+          BigInt(allocation.amountMinor) >= BigInt(found.totalAmountMinor)
+            ? "collected"
+            : "partial";
+      }
+      state.collections.push({ ...input });
+      return ok({ collectionId: input.collectionId });
+    },
+    voidChatCollection: async (input: { collectionId: string }) => {
+      record("voidChatCollection", input);
+      const index = state.collections.findIndex((item) => item.collectionId === input.collectionId);
+      if (index === -1) {
+        throw new Error("El cobro ya no existe.");
+      }
+      const [removed] = state.collections.splice(index, 1);
+      for (const allocation of removed?.allocations ?? []) {
+        sale(allocation.saleId).collectionState = "pending";
+      }
+      return ok({ collectionId: input.collectionId, removed: true });
     },
     close: async () => undefined,
   };

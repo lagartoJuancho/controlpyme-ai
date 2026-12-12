@@ -28,6 +28,9 @@ import {
 import {
   readConsolidatedCash,
   recordCollection as recordCollectionCommand,
+  voidChatCollection as voidChatCollectionCommand,
+  type ChatCollectionVoid,
+  type VoidedChatCollection,
   type CollectionRecording,
   type RecordedCollection,
 } from "./collection.js";
@@ -304,6 +307,7 @@ export type CatalogRead = {
     readonly actorRoles?: readonly string[];
   }): Promise<CommandSuccess<SaleChange>>;
   recordCollection(input: CollectionRecording): Promise<CommandSuccess<RecordedCollection>>;
+  voidChatCollection(input: ChatCollectionVoid): Promise<CommandSuccess<VoidedChatCollection>>;
   listCollections(
     workspaceId: string,
     sellerPartyId: string | null,
@@ -619,6 +623,7 @@ export function openCatalogRead(connectionString: string, storage?: BlobStore): 
       readMonthlyRecurringExpensesQuery(pool, workspaceId, range, actorId),
     voidConfirmedSale: (input) => voidConfirmedSaleCommand(pool, input),
     recordCollection: (input) => recordCollectionCommand(pool, input),
+    voidChatCollection: (input) => voidChatCollectionCommand(pool, input),
     listCollections: (workspaceId, sellerPartyId, range) =>
       listCollections(pool, workspaceId, sellerPartyId, range),
     listExpensePayments: (workspaceId) => listExpensePayments(pool, workspaceId),

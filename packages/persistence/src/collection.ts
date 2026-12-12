@@ -60,6 +60,8 @@ export type CollectionRecording = CommandIdentity & {
   readonly currency: string;
   readonly note?: string;
   readonly allocations: readonly CollectionAllocationInput[];
+  /** Roles allowed to record. Defaults to ADMIN, OPERATOR and SELLER (the web). */
+  readonly allowedRoles?: readonly string[];
 };
 
 export type RecordedAllocation = {
@@ -180,14 +182,11 @@ export async function recordCollection(
       const actor = await client.query<{ role: string }>(
         `SELECT role
          FROM access.membership
-         WHERE workspace_id = $1 AND user_id = $2 AND status = 'ACTIVE' AND role IN ('ADMIN', 'OPERATOR', 'SELLER')`,
-        [input.workspaceId, actorId],
+         WHERE workspace_id = $1 AND user_id = $2 AND status = 'ACTIVE' AND role::text = ANY($3::text[])`,
+        [input.workspaceId, actorId, [...(input.allowedRoles ?? ["ADMIN", "OPERATOR", "SELLER"])]],
       );
       const role = actor.rows[0]?.role;
-      if (
-        (actor.rowCount ?? 0) !== 1 ||
-        (role !== "ADMIN" && role !== "OPERATOR" && role !== "SELLER")
-      ) {
+      if ((actor.rowCount ?? 0) !== 1 || role === undefined) {
         throw new CollectionError(
           "only an active admin, operator, or a seller on that seller's sales, can record a collection",
         );
@@ -646,4 +645,99 @@ function requireToken(value: string, field: string): string {
     throw new CommandInputError(`${field} is required and must be at most 256 characters`);
   }
   return trimmed;
+}
+
+export type ChatCollectionVoid = CommandIdentity & {
+  readonly collectionId: string;
+  readonly allowedRoles?: readonly string[];
+};
+
+export type VoidedChatCollection = { readonly collectionId: string; readonly removed: true };
+
+/**
+ * Anular from Telegram (Bloque 2B, Flujo 3). Removes a collection the chat just
+ * recorded: its allocations, its cash movement and, for a check, the check while it
+ * is still in the portfolio. It refuses when the check moved on, an allocation was
+ * reversed, or a receipt is linked, so real corrections stay in the web.
+ */
+export async function voidChatCollection(
+  pool: pg.Pool,
+  input: ChatCollectionVoid,
+): Promise<CommandSuccess<VoidedChatCollection>> {
+  if (input.actorId === undefined) {
+    throw new CommandInputError("actorId is required to void a collection");
+  }
+  const actorId = requireToken(input.actorId, "actorId");
+  const collectionId = requireToken(input.collectionId, "collectionId");
+  return executeCommand(
+    pool,
+    {
+      workspaceId: input.workspaceId,
+      actorId,
+      idempotencyKey: input.idempotencyKey,
+      commandId: input.commandId,
+      correlationId: input.correlationId,
+      ...(input.causationId === undefined ? {} : { causationId: input.causationId }),
+      scope: "treasury.collection",
+      action: "treasury.collection.void_from_chat",
+      subjectType: "collection",
+      subjectId: collectionId,
+      outboxType: "treasury.collection.voided_from_chat",
+      payload: { collectionId },
+    },
+    async (client) => {
+      const actor = await client.query(
+        `SELECT 1 FROM access.membership
+         WHERE workspace_id = $1 AND user_id = $2 AND status = 'ACTIVE' AND role::text = ANY($3::text[])`,
+        [input.workspaceId, actorId, [...(input.allowedRoles ?? ["ADMIN", "OPERATOR"])]],
+      );
+      if ((actor.rowCount ?? 0) !== 1) {
+        throw new CollectionError("only an active admin or operator can void a collection");
+      }
+      const found = await client.query(
+        `SELECT 1 FROM treasury.collection WHERE workspace_id = $1 AND id = $2 FOR UPDATE`,
+        [input.workspaceId, collectionId],
+      );
+      if ((found.rowCount ?? 0) !== 1) {
+        throw new CollectionError("El cobro ya no existe.");
+      }
+      const check = await client.query<{ status: string }>(
+        `SELECT status FROM treasury.received_check WHERE workspace_id = $1 AND collection_id = $2`,
+        [input.workspaceId, collectionId],
+      );
+      if (check.rows.some((row) => row.status !== "in_portfolio")) {
+        throw new CollectionError("El cheque ya no está en cartera. Anulalo desde la web.");
+      }
+      const reversal = await client.query(
+        `SELECT 1 FROM reconciliation.collection_allocation_reversal
+         WHERE workspace_id = $1 AND collection_id = $2`,
+        [input.workspaceId, collectionId],
+      );
+      const linked = await client.query(
+        `SELECT 1 FROM documents.review_item
+         WHERE workspace_id = $1 AND subject_type = 'collection' AND subject_id = $2`,
+        [input.workspaceId, collectionId],
+      );
+      if ((reversal.rowCount ?? 0) > 0 || (linked.rowCount ?? 0) > 0) {
+        throw new CollectionError("El cobro tiene movimientos posteriores. Anulalo desde la web.");
+      }
+      await client.query(
+        `DELETE FROM reconciliation.collection_sale_allocation WHERE workspace_id = $1 AND collection_id = $2`,
+        [input.workspaceId, collectionId],
+      );
+      await client.query(
+        `DELETE FROM treasury.received_check WHERE workspace_id = $1 AND collection_id = $2`,
+        [input.workspaceId, collectionId],
+      );
+      await client.query(
+        `DELETE FROM treasury.cash_movement WHERE workspace_id = $1 AND collection_id = $2`,
+        [input.workspaceId, collectionId],
+      );
+      await client.query(`DELETE FROM treasury.collection WHERE workspace_id = $1 AND id = $2`, [
+        input.workspaceId,
+        collectionId,
+      ]);
+      return { collectionId, removed: true as const };
+    },
+  );
 }

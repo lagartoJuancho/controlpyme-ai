@@ -29,7 +29,8 @@ import { canTriageReceipt, RECEIPT_TRIAGE_ROLES } from "./permissions.js";
 import { nameScore, normalizeName } from "./sale-text.js";
 import { billingLabel, chooseSeller, completedSale } from "./sale-flow.js";
 import { startExpenseFromReceipt } from "./expense-flow.js";
-import { canCreateExpense } from "./permissions.js";
+import { startCollectionFromReceipt } from "./collection-flow.js";
+import { canCreateExpense, canRecordCollection } from "./permissions.js";
 
 type Invoice = {
   readonly invoiceType: "A" | "B" | "C";
@@ -86,6 +87,11 @@ export async function triageReceipt(ctx: FlowContext, documentId: string): Promi
     { text: "Es una venta", callbackData: encodeCallback("dv", conversation.id) },
   ];
   choices.push({ text: "Es un gasto", callbackData: encodeCallback("dg", conversation.id) });
+  if (direction === null && canRecordCollection(ctx.sender.role)) {
+    // A transfer screenshot or a check photo has no direction: offer the collection paths.
+    choices.push({ text: "Cobro de venta", callbackData: encodeCallback("dc", conversation.id) });
+    choices.push({ text: "Es un cheque", callbackData: encodeCallback("dk", conversation.id) });
+  }
   await sendPrompt(ctx, conversation, {
     text: `${receiptSummary(triage.fields)}\n${direction === "received" ? "Parece una factura de proveedor." : "No pude saber si es una venta o un gasto."}`,
     buttons: column(choices),
@@ -112,6 +118,24 @@ export async function handleReceiptCallback(
       return classify(ctx, conversation, messageId, "received");
     case "dx":
       return classify(ctx, conversation, messageId, "issued");
+    case "dc":
+    case "dk": {
+      if (!canRecordCollection(ctx.sender.role) || conversation.userId !== ctx.sender.userId) {
+        return "No tenés permiso para registrar cobros desde Telegram.";
+      }
+      const triage = await ctx.catalog.readDocumentTriage(ctx.sender.workspaceId, documentId);
+      if (triage === null || triage.linkStatus === "linked") {
+        return "Ese comprobante ya fue confirmado en la web.";
+      }
+      await startCollectionFromReceipt(
+        ctx,
+        documentId,
+        triage.fields,
+        decoded.code === "dk" ? "check" : "transfer",
+        messageId,
+      );
+      return null;
+    }
     case "dm": {
       const candidate = draft.candidates[decoded.index ?? -1];
       if (conversation.step !== "awaiting_sale_match" || candidate === undefined) {

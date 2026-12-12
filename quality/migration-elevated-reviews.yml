@@ -15,6 +15,12 @@
 #   justification: Legacy table removed after data migration to new schema
 #   approved_at: 2026-09-14
 
+- migration: 0030_telegram_collection_entry
+  operation: DROP CONSTRAINT
+  reviewer: implementation
+  justification: Replaces the messaging_conversation flow_type, created_entity and document_flow checks in the same migration with wider ones that add the Telegram collection flow (collection_entry, created entity collection). Every existing row stays valid.
+  approved_at: 2026-12-12
+
 - migration: 0029_telegram_expense_entry
   operation: DROP CONSTRAINT
   reviewer: implementation

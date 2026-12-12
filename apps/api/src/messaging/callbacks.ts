@@ -29,6 +29,11 @@ export const CALLBACK_CODES = [
   "xa", // expense: anular the expense this chat created
   "xv", // expense: es una venta (anular and treat as a sale)
   "xf", // expense: marcar como fijo
+  "dc", // receipt: cobro de venta (transfer)
+  "dk", // receipt: es un cheque recibido
+  "cs", // collection: pick a pending sale (index)
+  "cc", // collection: pick the bank account (index)
+  "ka", // collection: anular the collection this chat recorded
 ] as const;
 
 export type CallbackCode = (typeof CALLBACK_CODES)[number];

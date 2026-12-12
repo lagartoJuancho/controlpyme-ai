@@ -423,6 +423,8 @@ describe("Flujo 2: comprobante de Telegram", () => {
     expect(lastButtons(adapter).map((button) => button.text)).toEqual([
       "Es una venta",
       "Es un gasto",
+      "Cobro de venta",
+      "Es un cheque",
     ]);
     await press(lastButtons(adapter)[1]?.data ?? "", "u2");
     expect(callsNamed(state, "setDocumentDirection")[0]?.input).toMatchObject({
