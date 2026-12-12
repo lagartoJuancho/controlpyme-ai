@@ -18,7 +18,7 @@ describe("Router", () => {
 
     await waitFor(() => {
       expect(screen.getByRole("heading", { name: /^Inicio$/i })).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: /Situación de la empresa/i })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /Cierre de/i })).toBeInTheDocument();
     });
   });
 

@@ -4,12 +4,14 @@ import {
   CheckCheck,
   FileText,
   HandCoins,
-  Landmark,
   Percent,
+  PiggyBank,
   ScrollText,
   ShoppingBag,
+  TrendingUp,
   Users,
   Vault,
+  Wallet,
   type LucideIcon,
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
@@ -17,49 +19,81 @@ import { loadMessage } from "../catalog/messages.js";
 import {
   Badge,
   CountPill,
-  FilterInput,
+  FilterSelect,
   InfoTooltip,
   KpiCard,
   Notice,
   SectionCard,
-  SegmentedControl,
 } from "../components/ui/index.js";
 import { ChecksReceivableBox } from "../checks/ChecksReceivableBox.js";
 import { formatArsMinor, formatUsdMinor } from "../money/format-ars.js";
-import { loadDashboard, type OperationalDashboard } from "./load.js";
-import { argentinaToday, formatDay, monthStart } from "./range.js";
+import {
+  loadDashboard,
+  loadMonthEndDashboard,
+  type MonthEndDashboard,
+  type OperationalDashboard,
+} from "./load.js";
+import { argentinaToday, formatDay, monthRange } from "./range.js";
+
+const MONTHS = [
+  "Enero",
+  "Febrero",
+  "Marzo",
+  "Abril",
+  "Mayo",
+  "Junio",
+  "Julio",
+  "Agosto",
+  "Septiembre",
+  "Octubre",
+  "Noviembre",
+  "Diciembre",
+];
+
+type Loaded<T> = { status: "ok"; data: T } | { status: "unauthorized" | "forbidden" | "error" };
 
 interface DashboardProps {
-  load?: (
-    from: string,
-    to: string,
-  ) => Promise<
-    | { status: "ok"; data: OperationalDashboard }
-    | { status: "unauthorized" | "forbidden" | "error" }
-  >;
+  load?: (from: string, to: string) => Promise<Loaded<OperationalDashboard>>;
+  loadMonthEnd?: (year: number, month: number) => Promise<Loaded<MonthEndDashboard>>;
   today?: string;
 }
 
-export function Dashboard({ load = loadDashboard, today = argentinaToday() }: DashboardProps) {
-  const [from, setFrom] = useState(monthStart(today));
-  const [to, setTo] = useState(today);
-  const [view, setView] = useState<Awaited<ReturnType<typeof load>> | undefined>();
+export function Dashboard({
+  load = loadDashboard,
+  loadMonthEnd = loadMonthEndDashboard,
+  today = argentinaToday(),
+}: DashboardProps) {
+  const currentYear = Number(today.slice(0, 4));
+  const currentMonth = Number(today.slice(5, 7));
+  const [year, setYear] = useState(currentYear);
+  const [month, setMonth] = useState(currentMonth);
+  const [view, setView] = useState<Loaded<OperationalDashboard> | undefined>();
+  const [close, setClose] = useState<Loaded<MonthEndDashboard> | undefined>();
+  const { from, to } = monthRange(year, month, today);
 
   useEffect(() => {
     let active = true;
+    setView(undefined);
+    setClose(undefined);
     void load(from, to).then((next) => {
-      if (active) {
-        setView(next);
+      if (!active) {
+        return;
+      }
+      setView(next);
+      if (next.status === "ok" && next.data.scope === "workspace") {
+        void loadMonthEnd(year, month).then((closing) => {
+          if (active) {
+            setClose(closing);
+          }
+        });
       }
     });
     return () => {
       active = false;
     };
-  }, [load, from, to]);
+  }, [load, loadMonthEnd, from, to, year, month]);
 
-  const monthActive = from === monthStart(today) && to === today;
-  const todayActive = from === today && to === today;
-  const period = todayActive ? "today" : monthActive ? "month" : "";
+  const years = [currentYear - 2, currentYear - 1, currentYear];
 
   return (
     <div>
@@ -67,129 +101,82 @@ export function Dashboard({ load = loadDashboard, today = argentinaToday() }: Da
         <div className="flex items-center gap-1">
           <p className="text-caption text-ink-3">{longDate(today)}</p>
           <InfoTooltip
-            text={`Situación de la empresa del ${formatDay(from)} al ${formatDay(to)}. Las ventas confirmadas siguen sin facturar.`}
+            text={`Cierre de ${MONTHS[month - 1] ?? ""} ${year}: del ${formatDay(from)} al ${formatDay(to)}.`}
           />
         </div>
         <div className="flex flex-wrap items-end gap-3">
-          <SegmentedControl
-            aria-label="Período"
-            size="sm"
-            value={period}
-            options={[
-              { value: "today", label: "Hoy" },
-              { value: "month", label: "Este mes" },
-            ]}
+          <FilterSelect
+            label="Año"
+            value={String(year)}
+            className="w-28"
+            searchable={false}
             onChange={(next) => {
-              if (next === "today") {
-                setFrom(today);
-                setTo(today);
-              } else {
-                setFrom(monthStart(today));
-                setTo(today);
+              const nextYear = Number(next);
+              setYear(nextYear);
+              if (nextYear === currentYear && month > currentMonth) {
+                setMonth(currentMonth);
               }
             }}
+            options={years.map((item) => ({ value: String(item), label: String(item) }))}
           />
-          <FilterInput
-            label="Desde"
-            type="date"
-            className="w-36"
-            value={from}
-            max={to}
-            onChange={(event) => setFrom(event.target.value)}
-          />
-          <FilterInput
-            label="Hasta"
-            type="date"
-            className="w-36"
-            value={to}
-            min={from}
-            onChange={(event) => setTo(event.target.value)}
+          <FilterSelect
+            label="Mes"
+            value={String(month)}
+            className="w-40"
+            searchable={false}
+            onChange={(next) => setMonth(Number(next))}
+            options={MONTHS.map((label, index) => ({
+              value: String(index + 1),
+              label,
+              disabled: year === currentYear && index + 1 > currentMonth,
+            }))}
           />
         </div>
       </header>
       {view === undefined ? <Notice>Cargando inicio…</Notice> : null}
       {view !== undefined && view.status !== "ok" ? <Notice>{loadMessage(view)}</Notice> : null}
-      {view !== undefined && view.status === "ok" ? <Figures dashboard={view.data} /> : null}
+      {view !== undefined && view.status === "ok" ? (
+        view.data.scope === "seller" ? (
+          <SellerFigures dashboard={view.data} />
+        ) : (
+          <WorkspaceFigures dashboard={view.data} close={close} />
+        )
+      ) : null}
     </div>
   );
 }
 
-function Figures({ dashboard }: { dashboard: OperationalDashboard }) {
-  if (dashboard.scope === "seller") {
-    return <SellerFigures dashboard={dashboard} />;
-  }
-  return <WorkspaceFigures dashboard={dashboard} />;
-}
+const AVAILABLE_FORMULA =
+  "Caja líquida (bancos y efectivo, sin cheques) − deuda con socios por gastos adelantados − gastos fijos esperados que faltan cargar − IVA estimado a pagar (si da a favor, no resta) − comisiones pendientes de pago.";
+const PROFIT_FORMULA =
+  "Ventas netas del mes (sin IVA; facturadas, pendientes de facturar y sin factura) − gastos fijos − gastos variables (incluye los pagados por socios) − comisiones devengadas del mes. Las ventas anuladas no cuentan.";
+const VAT_FORMULA =
+  "IVA de las ventas facturadas del mes − IVA de facturas A recibidas. Las ventas sin factura no generan IVA. Si da saldo a favor, no resta caja.";
 
-function WorkspaceFigures({ dashboard }: { dashboard: OperationalDashboard }) {
+function WorkspaceFigures({
+  dashboard,
+  close,
+}: {
+  dashboard: OperationalDashboard;
+  close: Loaded<MonthEndDashboard> | undefined;
+}) {
   const reviews = dashboard.pendingReviewCount ?? 0;
   const drafts = dashboard.pendingProposalCount ?? 0;
   const checks = dashboard.checksInPortfolioAmountMinor !== "0";
   const pendingCount = reviews + drafts + (checks ? 1 : 0);
   return (
     <div className="grid gap-5">
-      <div className="grid gap-4 lg:grid-cols-12">
-        <KpiCard
-          variant="hero"
-          className="lg:col-span-5"
-          label="Caja total"
-          icon={Vault}
-          value={formatArsMinor(dashboard.cashIncludedAmountMinor ?? "0")}
-          detail={`Cuentas incluidas en la caja, al ${formatDay(dashboard.to)}.`}
-          footer={
-            <a
-              href="/tesoreria"
-              className="inline-flex items-center gap-1.5 text-body-sm font-semibold text-white/90 hover:text-white"
-            >
-              Ver tesorería
-              <ArrowRight size={14} aria-hidden="true" />
-            </a>
-          }
-        />
-        <div className="grid gap-4 sm:grid-cols-2 lg:col-span-7">
-          <KpiCard
-            label="Ventas del período"
-            icon={ShoppingBag}
-            tone="positive"
-            value={formatArsMinor(dashboard.sales.netAmountMinor)}
-            detail="Neto confirmado, sin IVA"
-          />
-          <KpiCard
-            label="Por cobrar"
-            icon={HandCoins}
-            tone="pending"
-            value={formatArsMinor(dashboard.receivableOpenAmountMinor)}
-            detail={`Saldo de clientes al ${formatDay(dashboard.to)}`}
-          />
-          <KpiCard
-            label="IVA estimado"
-            icon={Landmark}
-            badge="Estimado"
-            value={formatArsMinor(dashboard.estimatedVat?.netAmountMinor ?? "0")}
-            detail="Débito − crédito fiscal del período"
-          />
-          <KpiCard
-            label="Comisiones pendientes"
-            icon={Percent}
-            tone="accent"
-            value={formatArsMinor(dashboard.commissions.pendingAmountMinor)}
-            detail={`Devengadas ${formatArsMinor(dashboard.commissions.accruedAmountMinor)} · pagadas ${formatArsMinor(dashboard.commissions.paidAmountMinor)}`}
-            footer={
-              <a href="/comisiones" className="link inline-flex items-center gap-1 text-body-sm">
-                Ver comisiones
-                <ArrowUpRight size={14} aria-hidden="true" />
-              </a>
-            }
-          />
-        </div>
-      </div>
+      {close === undefined ? <Notice>Cargando cierre del mes…</Notice> : null}
+      {close !== undefined && close.status !== "ok" ? <Notice>{loadMessage(close)}</Notice> : null}
+      {close !== undefined && close.status === "ok" ? (
+        <MonthEndFigures close={close.data} receivable={dashboard.receivableOpenAmountMinor} />
+      ) : null}
 
       <div className="grid items-start gap-4 lg:grid-cols-12">
         <SectionCard
           label="Para hacer"
           className="lg:col-span-7"
           title="Para hacer"
-          description="Lo que espera una decisión tuya hoy."
           actions={
             pendingCount === 0 ? undefined : (
               <Badge tone="info">{plural(pendingCount, "pendiente", "pendientes")}</Badge>
@@ -240,8 +227,14 @@ function WorkspaceFigures({ dashboard }: { dashboard: OperationalDashboard }) {
           <SectionCard
             label="Caja por cuenta"
             className="lg:col-span-5"
-            title="Caja por cuenta"
-            description={`Saldo al ${formatDay(dashboard.to)}. El total suma solo banco y efectivo. Los cheques en cartera no entran.`}
+            title={
+              <span className="inline-flex items-center gap-1">
+                Caja por cuenta
+                <InfoTooltip
+                  text={`Saldo al ${formatDay(dashboard.to)}. El total suma solo banco y efectivo. Los cheques en cartera no entran.`}
+                />
+              </span>
+            }
             bodyClassName="px-0 pb-0"
             footer={
               <div className="flex items-center justify-between gap-3">
@@ -290,24 +283,14 @@ function WorkspaceFigures({ dashboard }: { dashboard: OperationalDashboard }) {
                 </tbody>
               </table>
             </div>
-            <div className="border-t border-line-soft px-5 py-4">
-              <ChecksReceivableBox amountMinor={dashboard.checksInPortfolioAmountMinor} />
-            </div>
           </SectionCard>
         ) : null}
       </div>
 
-      <div className="grid items-start gap-4 lg:grid-cols-3">
-        <SectionCard
-          label="Movimiento del período"
-          title="Movimiento del período"
-          description="Lo que entró, lo que falta pagar y lo retenido."
-        >
+      <div className="grid items-start gap-4 lg:grid-cols-2">
+        <SectionCard label="Movimiento del mes" title="Movimiento del mes">
           <dl className="grid gap-0.5">
             <Line label="Cobrado" amount={dashboard.collectedAmountMinor} tone="positive" />
-            {dashboard.economicExpenseAmountMinor === undefined ? null : (
-              <Line label="Gastos" amount={dashboard.economicExpenseAmountMinor} />
-            )}
             {dashboard.paidAmountMinor === undefined ? null : (
               <Line label="Pagado" amount={dashboard.paidAmountMinor} tone="negative" />
             )}
@@ -318,35 +301,17 @@ function WorkspaceFigures({ dashboard }: { dashboard: OperationalDashboard }) {
           </dl>
         </SectionCard>
 
-        {dashboard.estimatedVat !== undefined ? (
-          <SectionCard
-            label="IVA estimado"
-            title="IVA estimado"
-            description="No es una obligación fiscal confirmada. El débito es el IVA de ventas todavía sin facturar."
-            actions={
-              <Badge tone="info" dot={false}>
-                Estimado
-              </Badge>
-            }
-          >
-            <dl className="grid gap-0.5">
-              <Line label="Débito potencial" amount={dashboard.estimatedVat.debitAmountMinor} />
-              <Line
-                label="Crédito de facturas A"
-                amount={dashboard.estimatedVat.creditAmountMinor}
-              />
-              <Line label="Estimado" amount={dashboard.estimatedVat.netAmountMinor} total />
-            </dl>
-          </SectionCard>
-        ) : null}
-
         {dashboard.partnerWithdrawalsAmountMinor !== undefined &&
         dashboard.partnerWithdrawalsUsdAmountMinor !== undefined &&
         dashboard.partnerWithdrawalsMissingQuoteCount !== undefined ? (
           <SectionCard
             label="Retiros de socios"
-            title="Retiros de socios"
-            description="No son gastos: salen de la caja hacia los socios."
+            title={
+              <span className="inline-flex items-center gap-1">
+                Retiros de socios
+                <InfoTooltip text="No son gastos: salen de la caja hacia los socios." />
+              </span>
+            }
           >
             <div className="flex items-start gap-3">
               <span
@@ -375,6 +340,195 @@ function WorkspaceFigures({ dashboard }: { dashboard: OperationalDashboard }) {
         ) : null}
       </div>
     </div>
+  );
+}
+
+function MonthEndFigures({ close, receivable }: { close: MonthEndDashboard; receivable: string }) {
+  const profit = close.profitability;
+  const available = close.availableForWithdrawals;
+  const missing = close.missingFixedExpenses;
+  const profitTone = profit.netProfitAmountMinor.startsWith("-") ? "negative" : "positive";
+  return (
+    <>
+      <div className="grid gap-4 lg:grid-cols-12">
+        <KpiCard
+          variant="hero"
+          className="lg:col-span-5"
+          label="Disponible para retirar"
+          icon={PiggyBank}
+          value={formatArsMinor(available.availableAmountMinor)}
+          detail={
+            <span className="inline-flex items-center gap-1">
+              Al {formatDay(close.cutoff)}
+              <InfoTooltip text={AVAILABLE_FORMULA} />
+            </span>
+          }
+          footer={
+            <a
+              href="/tesoreria"
+              className="inline-flex items-center gap-1.5 text-body-sm font-semibold text-white/90 hover:text-white"
+            >
+              Ver tesorería
+              <ArrowRight size={14} aria-hidden="true" />
+            </a>
+          }
+        />
+        <div className="grid gap-4 sm:grid-cols-2 lg:col-span-7">
+          <KpiCard
+            label="Rentabilidad neta"
+            icon={TrendingUp}
+            tone={profitTone}
+            value={formatArsMinor(profit.netProfitAmountMinor)}
+            detail={`${MONTHS[close.month - 1] ?? ""} ${close.year} · sin IVA`}
+          />
+          <KpiCard
+            label="Caja líquida"
+            icon={Vault}
+            value={formatArsMinor(available.liquidCashAmountMinor)}
+            detail="Bancos y efectivo, sin cheques"
+          />
+          <KpiCard
+            label="Por cobrar"
+            icon={HandCoins}
+            tone="pending"
+            value={formatArsMinor(receivable)}
+            detail={`Saldo de clientes al ${formatDay(close.cutoff)}`}
+          />
+          <KpiCard
+            label="Cheques por cobrar"
+            icon={ScrollText}
+            tone="pending"
+            value={formatArsMinor(close.checksReceivable.amountMinor)}
+            detail={`${plural(close.checksReceivable.count, "cheque", "cheques")} · no suma a Caja líquida`}
+            footer={
+              <a
+                href="/tesoreria?tab=cheques"
+                className="link inline-flex items-center gap-1 text-body-sm"
+              >
+                Ver cheques
+                <ArrowUpRight size={14} aria-hidden="true" />
+              </a>
+            }
+          />
+        </div>
+      </div>
+
+      <div className="grid items-start gap-4 lg:grid-cols-2">
+        <SectionCard
+          label="Rentabilidad del mes"
+          title={
+            <span className="inline-flex items-center gap-1">
+              Rentabilidad del mes
+              <InfoTooltip text={PROFIT_FORMULA} />
+            </span>
+          }
+        >
+          <dl className="grid gap-0.5">
+            <Line label="Facturadas" amount={profit.sales.invoicedAmountMinor} />
+            <Line label="Pendientes de facturar" amount={profit.sales.pendingInvoiceAmountMinor} />
+            <Line label="Sin factura" amount={profit.sales.noInvoiceAmountMinor} />
+            <Line label="Ventas del mes" amount={profit.sales.totalAmountMinor} subtotal />
+            <Line label="− Gastos fijos" amount={profit.fixedExpensesAmountMinor} tone="negative" />
+            <Line
+              label={
+                <span className="inline-flex items-center gap-1">
+                  − Gastos variables
+                  <InfoTooltip
+                    text={`Incluye ${formatArsMinor(profit.partnerPaidExpensesAmountMinor)} pagados por socios.`}
+                  />
+                </span>
+              }
+              amount={profit.variableExpensesAmountMinor}
+              tone="negative"
+            />
+            <Line label="− Comisiones" amount={profit.commissionsAmountMinor} tone="negative" />
+            <Line label="= Rentabilidad neta" amount={profit.netProfitAmountMinor} total />
+          </dl>
+          {missing.count > 0 ? (
+            <div
+              role="status"
+              className="mt-4 rounded-xl border border-line-soft bg-surface-sunken px-4 py-3"
+            >
+              <p className="flex items-center gap-2 text-body-sm font-semibold text-ink">
+                <Badge tone="warning">
+                  {plural(missing.count, "gasto fijo", "gastos fijos")} sin cargar
+                </Badge>
+              </p>
+              <ul className="mt-2 grid gap-1 text-body-sm">
+                {missing.items.map((item) => (
+                  <li key={item.templateId} className="flex items-baseline justify-between gap-3">
+                    <span className="text-ink-2">{item.name}</span>
+                    <span className="amount whitespace-nowrap text-ink-3 tabular-nums">
+                      {item.expectedAmountMinor === null
+                        ? "Sin monto estimado"
+                        : formatArsMinor(item.expectedAmountMinor)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+              <a href="/gastos?tab=fijos" className="link mt-2 inline-flex text-body-sm">
+                Cargar gastos fijos
+              </a>
+            </div>
+          ) : null}
+        </SectionCard>
+
+        <SectionCard
+          label="Disponible para retiros"
+          title={
+            <span className="inline-flex items-center gap-1">
+              Disponible para retiros
+              <InfoTooltip text={AVAILABLE_FORMULA} />
+            </span>
+          }
+        >
+          <dl className="grid gap-0.5">
+            <Line label="Caja líquida" amount={available.liquidCashAmountMinor} />
+            <Line
+              label="− Deuda con socios"
+              amount={available.partnerDebtAmountMinor}
+              tone="negative"
+            />
+            <Line
+              label={
+                <span className="inline-flex flex-wrap items-center gap-1.5">
+                  − Gastos fijos pendientes
+                  {available.pendingFixedWithoutAmountCount > 0 ? (
+                    <Badge tone="warning" dot={false}>
+                      + {available.pendingFixedWithoutAmountCount} sin monto estimado
+                    </Badge>
+                  ) : null}
+                </span>
+              }
+              amount={available.pendingFixedExpensesAmountMinor}
+              tone="negative"
+            />
+            <Line
+              label={
+                <span className="inline-flex items-center gap-1">
+                  − IVA estimado a pagar
+                  <InfoTooltip
+                    text={`${VAT_FORMULA} Débito ${formatArsMinor(available.estimatedVat.debitAmountMinor)} − crédito ${formatArsMinor(available.estimatedVat.creditAmountMinor)}.`}
+                  />
+                </span>
+              }
+              amount={available.estimatedVat.payableAmountMinor}
+              tone="negative"
+            />
+            <Line
+              label="− Comisiones pendientes"
+              amount={available.pendingCommissionsAmountMinor}
+              tone="negative"
+            />
+            <Line label="= Disponible para retirar" amount={available.availableAmountMinor} total />
+          </dl>
+          <p className="mt-3 flex items-center gap-2 text-body-sm text-ink-3">
+            <Wallet size={14} aria-hidden="true" />
+            Cheques por cobrar aparte: {formatArsMinor(close.checksReceivable.amountMinor)}
+          </p>
+        </SectionCard>
+      </div>
+    </>
   );
 }
 
@@ -489,11 +643,13 @@ function Line({
   amount,
   tone,
   total = false,
+  subtotal = false,
 }: {
   label: ReactNode;
   amount: string;
   tone?: "positive" | "pending" | "negative";
   total?: boolean;
+  subtotal?: boolean;
 }) {
   const color =
     tone === "positive"
@@ -506,7 +662,11 @@ function Line({
   return (
     <div
       className={`flex items-baseline justify-between gap-3 py-1.5 text-body-sm ${
-        total ? "mt-1 border-t border-line pt-2.5 font-semibold" : ""
+        total
+          ? "mt-1 border-t border-line pt-2.5 font-semibold"
+          : subtotal
+            ? "mb-1 border-b border-line-soft pb-2 font-semibold"
+            : ""
       }`}
     >
       <dt className={total ? "text-ink" : "text-ink-2"}>{label}</dt>

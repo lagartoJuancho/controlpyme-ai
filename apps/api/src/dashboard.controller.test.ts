@@ -7,6 +7,8 @@ import {
   createInMemoryPreTenantAccess,
   type CatalogRead,
   type InMemoryPreTenantAccess,
+  type MonthEndDashboard,
+  type MonthEndDashboardQuery,
   type OperationalDashboard,
   type OperationalDashboardQuery,
 } from "@controlpyme/persistence";
@@ -145,6 +147,144 @@ describe("dashboard HTTP", () => {
     expect(response.json()).toEqual({ error: "Revisá el rango de fechas." });
   });
 });
+
+describe("month-end dashboard HTTP", () => {
+  afterEach(async () => {
+    if (app !== undefined) {
+      await app.close();
+      app = undefined;
+    }
+    if (observability !== undefined) {
+      await observability.shutdown();
+      observability = undefined;
+    }
+  });
+
+  it("reads the chosen month for admin, operator and owner", async () => {
+    for (const role of ["ADMIN", "OPERATOR", "OWNER"] as const) {
+      const seen: MonthEndDashboardQuery[] = [];
+      const http = await boot(
+        role,
+        monthEndCatalog(async (query) => {
+          seen.push(query);
+          return monthEnd();
+        }),
+      );
+      const response = await http.inject({
+        method: "GET",
+        url: "/dashboard/month-end?year=2026&month=11",
+        headers: { cookie: SESSION_COOKIE_NAME + "=" + http.session },
+      });
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toEqual(monthEnd());
+      expect(seen).toHaveLength(1);
+      expect(seen[0]).toMatchObject({ workspaceId: WORKSPACE, year: 2026, month: 11 });
+      expect(seen[0]?.asOf).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    }
+  });
+
+  it("refuses a seller", async () => {
+    const sellerHttp = await boot(
+      "SELLER",
+      monthEndCatalog(async () => monthEnd()),
+    );
+    const denied = await sellerHttp.inject({
+      method: "GET",
+      url: "/dashboard/month-end?year=2026&month=11",
+      headers: { cookie: SESSION_COOKIE_NAME + "=" + sellerHttp.session },
+    });
+    expect(denied.statusCode).toBe(403);
+  });
+
+  it("refuses a missing month and a month that has not started", async () => {
+    const http = await boot(
+      "ADMIN",
+      monthEndCatalog(async () => {
+        throw new CommandInputError("month has not started yet");
+      }),
+    );
+    for (const url of [
+      "/dashboard/month-end",
+      "/dashboard/month-end?year=2026&month=13",
+      "/dashboard/month-end?year=2026&month=abc",
+      "/dashboard/month-end?year=2999&month=1",
+    ]) {
+      const response = await http.inject({
+        method: "GET",
+        url,
+        headers: { cookie: SESSION_COOKIE_NAME + "=" + http.session },
+      });
+      expect(response.statusCode).toBe(400);
+      expect(response.json()).toEqual({ error: "Revisá el mes elegido." });
+    }
+  });
+});
+
+function monthEndCatalog(read: CatalogRead["readMonthEndDashboard"]): CatalogRead {
+  return {
+    ...createEmptyCatalog(),
+    readMonthEndDashboard: read,
+    resolveSeller: async () => ({ outcome: "resolved", sellerId: SELLER }),
+  };
+}
+
+function monthEnd(): MonthEndDashboard {
+  return {
+    currency: "ARS",
+    year: 2026,
+    month: 11,
+    from: "2026-11-01",
+    to: "2026-11-30",
+    cutoff: "2026-11-30",
+    profitability: {
+      basis: "net",
+      sales: {
+        invoicedAmountMinor: "100000",
+        pendingInvoiceAmountMinor: "50000",
+        noInvoiceAmountMinor: "20000",
+        totalAmountMinor: "170000",
+      },
+      fixedExpensesAmountMinor: "30000",
+      variableExpensesAmountMinor: "10000",
+      partnerPaidExpensesAmountMinor: "4000",
+      commissionsAmountMinor: "17000",
+      netProfitAmountMinor: "113000",
+    },
+    missingFixedExpenses: {
+      count: 2,
+      expectedAmountMinor: "15000",
+      withoutAmountCount: 1,
+      items: [
+        {
+          templateId: "88888888-8888-4888-8888-888888888888",
+          name: "Alquiler",
+          expectedAmountMinor: "15000",
+        },
+        {
+          templateId: "99999999-9999-4999-8999-999999999999",
+          name: "Luz",
+          expectedAmountMinor: null,
+        },
+      ],
+    },
+    availableForWithdrawals: {
+      liquidCashAmountMinor: "500000",
+      partnerDebtAmountMinor: "4840",
+      pendingFixedExpensesAmountMinor: "15000",
+      pendingFixedWithoutAmountCount: 1,
+      estimatedVat: {
+        basis: "invoiced_sales",
+        debitAmountMinor: "21000",
+        creditAmountMinor: "2100",
+        netAmountMinor: "18900",
+        payableAmountMinor: "18900",
+      },
+      pendingCommissionsAmountMinor: "17000",
+      availableAmountMinor: "444260",
+    },
+    checksReceivable: { amountMinor: "80000", count: 2 },
+  };
+}
 
 function catalog(
   read: CatalogRead["readOperationalDashboard"],

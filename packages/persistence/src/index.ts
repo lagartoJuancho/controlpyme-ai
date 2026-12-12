@@ -146,6 +146,14 @@ export {
   type OperationalDashboardQuery,
 } from "./dashboard.js";
 export {
+  MonthEndDashboardReadError,
+  monthPeriod,
+  readMonthEndDashboard,
+  type MissingFixedExpense,
+  type MonthEndDashboard,
+  type MonthEndDashboardQuery,
+} from "./month-end-dashboard.js";
+export {
   listCashbook,
   listCollections,
   listCommissionPayments,
