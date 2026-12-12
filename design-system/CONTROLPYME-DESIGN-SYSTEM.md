@@ -253,7 +253,7 @@ Anulada (danger), Borrador (neutral).
 - `KpiCard`: micro-etiqueta con ícono tonal, cifra `text-figure`, detalle y `footer` (link).
   `tone`: `default` · `positive` · `pending` · `negative` · `accent`.
   `variant="hero"`: superficie tinta con halo violeta y cifra `text-figure-lg`.
-  **Una sola** `hero` por pantalla (Caja total en Inicio).
+  **Una sola** `hero` por pantalla (Disponible para retirar en Inicio).
 
 ### PageHeader · SectionHeader
 
@@ -434,11 +434,14 @@ consecuencia.
 
 ### 4.7 Dashboard (Inicio)
 
-Saludo + fecha en micro-etiqueta, período con SegmentedControl (Hoy / Este mes) y rango.
-Fila héroe: **Caja total** (KpiCard hero) + 4 KPIs (Ventas del período, Por cobrar, IVA
-estimado, Comisiones pendientes). Debajo: "Para hacer" (tareas con contador y acción) y
-"Caja por cuenta". Al final: Movimiento del período, IVA estimado (detalle) y Retiros de
-socios. Solo datos que la API ya devuelve.
+Fecha en micro-etiqueta + `InfoTooltip` con el rango, y selector de **Año / Mes** con `FilterSelect`
+(default: mes actual en Argentina; meses futuros deshabilitados). Fila héroe: **Disponible para
+retirar** (KpiCard hero, `InfoTooltip` con la fórmula) + 4 KPIs (Rentabilidad neta, Caja líquida,
+Por cobrar, Cheques por cobrar aparte). Debajo: "Rentabilidad del mes" (ventas facturadas /
+pendientes / sin factura − fijos − variables − comisiones, con la lista de gastos fijos sin cargar) y
+"Disponible para retiros" (caja líquida − deuda con socios − fijos pendientes − IVA a pagar −
+comisiones pendientes). Luego "Para hacer" y "Caja por cuenta"; al final Movimiento del mes y Retiros
+de socios. Solo datos que la API ya devuelve.
 
 ---
 

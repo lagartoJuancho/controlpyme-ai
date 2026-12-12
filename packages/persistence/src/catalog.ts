@@ -26,6 +26,11 @@ import {
   type OperationalDashboardQuery,
 } from "./dashboard.js";
 import {
+  readMonthEndDashboard,
+  type MonthEndDashboard,
+  type MonthEndDashboardQuery,
+} from "./month-end-dashboard.js";
+import {
   readConsolidatedCash,
   recordCollection as recordCollectionCommand,
   voidChatCollection as voidChatCollectionCommand,
@@ -261,6 +266,7 @@ export type CatalogRead = {
   listBalances(workspaceId: string): Promise<CatalogBalance[]>;
   readConsolidatedCash(workspaceId: string): Promise<string>;
   readOperationalDashboard(query: OperationalDashboardQuery): Promise<OperationalDashboard>;
+  readMonthEndDashboard(query: MonthEndDashboardQuery): Promise<MonthEndDashboard>;
   resolveSeller(workspaceId: string, userId: string): Promise<SellerAssociation>;
   registerParty(input: PartyRegistration): Promise<CommandSuccess<PartyRecord>>;
   openFinancialAccount(
@@ -603,6 +609,7 @@ export function openCatalogRead(connectionString: string, storage?: BlobStore): 
     listBalances: (workspaceId) => listBalances(pool, workspaceId),
     readConsolidatedCash: (workspaceId) => readConsolidatedCash(pool, workspaceId),
     readOperationalDashboard: (query) => readOperationalDashboard(pool, query),
+    readMonthEndDashboard: (query) => readMonthEndDashboard(pool, query),
     resolveSeller: (workspaceId, userId) => resolveSeller(pool, workspaceId, userId),
     registerParty: (input) => registerPartyCommand(pool, input),
     openFinancialAccount: (input) => openFinancialAccountCommand(pool, input),

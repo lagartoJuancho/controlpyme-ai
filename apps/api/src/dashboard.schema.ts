@@ -97,3 +97,87 @@ export const dashboardResponseSchema = z.discriminatedUnion("scope", [
     })
     .strict(),
 ]);
+
+const monthNumber = (min: number, max: number) =>
+  z
+    .string()
+    .regex(/^\d{1,4}$/)
+    .transform(Number)
+    .pipe(z.number().int().min(min).max(max));
+
+export const monthEndQuerySchema = z
+  .object({
+    year: monthNumber(2000, 2999),
+    month: monthNumber(1, 12),
+  })
+  .strict();
+
+export const monthEndResponseSchema = z
+  .object({
+    currency: z.literal("ARS"),
+    year: z.number().int(),
+    month: z.number().int().min(1).max(12),
+    from: day.refine(realDay),
+    to: day.refine(realDay),
+    cutoff: day.refine(realDay),
+    profitability: z
+      .object({
+        basis: z.literal("net"),
+        sales: z
+          .object({
+            invoicedAmountMinor: minor,
+            pendingInvoiceAmountMinor: minor,
+            noInvoiceAmountMinor: minor,
+            totalAmountMinor: minor,
+          })
+          .strict(),
+        fixedExpensesAmountMinor: minor,
+        variableExpensesAmountMinor: minor,
+        partnerPaidExpensesAmountMinor: minor,
+        commissionsAmountMinor: minor,
+        netProfitAmountMinor: signedMinor,
+      })
+      .strict(),
+    missingFixedExpenses: z
+      .object({
+        count: z.number().int().nonnegative(),
+        expectedAmountMinor: minor,
+        withoutAmountCount: z.number().int().nonnegative(),
+        items: z.array(
+          z
+            .object({
+              templateId: z.uuid(),
+              name: z.string().trim().min(1),
+              expectedAmountMinor: minor.nullable(),
+            })
+            .strict(),
+        ),
+      })
+      .strict(),
+    availableForWithdrawals: z
+      .object({
+        liquidCashAmountMinor: signedMinor,
+        partnerDebtAmountMinor: minor,
+        pendingFixedExpensesAmountMinor: minor,
+        pendingFixedWithoutAmountCount: z.number().int().nonnegative(),
+        estimatedVat: z
+          .object({
+            basis: z.literal("invoiced_sales"),
+            debitAmountMinor: minor,
+            creditAmountMinor: minor,
+            netAmountMinor: signedMinor,
+            payableAmountMinor: minor,
+          })
+          .strict(),
+        pendingCommissionsAmountMinor: minor,
+        availableAmountMinor: signedMinor,
+      })
+      .strict(),
+    checksReceivable: z
+      .object({
+        amountMinor: minor,
+        count: z.number().int().nonnegative(),
+      })
+      .strict(),
+  })
+  .strict();

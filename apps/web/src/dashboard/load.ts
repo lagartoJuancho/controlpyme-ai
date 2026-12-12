@@ -68,3 +68,56 @@ async function getJson<T>(path: string): Promise<LoadResult<T>> {
     return { status: "error" };
   }
 }
+
+export type MonthEndDashboard = {
+  currency: "ARS";
+  year: number;
+  month: number;
+  from: string;
+  to: string;
+  cutoff: string;
+  profitability: {
+    basis: "net";
+    sales: {
+      invoicedAmountMinor: string;
+      pendingInvoiceAmountMinor: string;
+      noInvoiceAmountMinor: string;
+      totalAmountMinor: string;
+    };
+    fixedExpensesAmountMinor: string;
+    variableExpensesAmountMinor: string;
+    partnerPaidExpensesAmountMinor: string;
+    commissionsAmountMinor: string;
+    netProfitAmountMinor: string;
+  };
+  missingFixedExpenses: {
+    count: number;
+    expectedAmountMinor: string;
+    withoutAmountCount: number;
+    items: { templateId: string; name: string; expectedAmountMinor: string | null }[];
+  };
+  availableForWithdrawals: {
+    liquidCashAmountMinor: string;
+    partnerDebtAmountMinor: string;
+    pendingFixedExpensesAmountMinor: string;
+    pendingFixedWithoutAmountCount: number;
+    estimatedVat: {
+      basis: "invoiced_sales";
+      debitAmountMinor: string;
+      creditAmountMinor: string;
+      netAmountMinor: string;
+      payableAmountMinor: string;
+    };
+    pendingCommissionsAmountMinor: string;
+    availableAmountMinor: string;
+  };
+  checksReceivable: { amountMinor: string; count: number };
+};
+
+export function loadMonthEndDashboard(
+  year: number,
+  month: number,
+): Promise<LoadResult<MonthEndDashboard>> {
+  const params = new URLSearchParams({ year: String(year), month: String(month) });
+  return getJson(`/dashboard/month-end?${params.toString()}`);
+}

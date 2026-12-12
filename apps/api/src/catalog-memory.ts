@@ -156,6 +156,9 @@ export function createEmptyCatalog(): CatalogRead {
     readOperationalDashboard: async () => {
       throw new Error("catalog writes are unavailable");
     },
+    readMonthEndDashboard: async () => {
+      throw new Error("catalog writes are unavailable");
+    },
     changeSaleBillingStatus: unavailableWrite,
     revertSaleInvoice: unavailableWrite,
     listPendingInvoiceSales: async () => [],

@@ -27,3 +27,19 @@ export function formatDay(day: string): string {
   }
   return `${date}/${month}/${year}`;
 }
+
+export function monthEnd(year: number, month: number): string {
+  const last = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return `${year}-${String(month).padStart(2, "0")}-${String(last).padStart(2, "0")}`;
+}
+
+/** The month bounds the dashboard reads: from the 1st to the month end, never past today. */
+export function monthRange(
+  year: number,
+  month: number,
+  today: string,
+): { from: string; to: string } {
+  const from = `${year}-${String(month).padStart(2, "0")}-01`;
+  const end = monthEnd(year, month);
+  return { from, to: end < today ? end : today };
+}
