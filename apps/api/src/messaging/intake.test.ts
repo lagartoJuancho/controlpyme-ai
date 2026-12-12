@@ -88,6 +88,7 @@ describe("messaging intake", () => {
 
   it("stores a new PDF and a duplicate with the review link", async () => {
     const channels: string[] = [];
+    const captions: Array<string | null | undefined> = [];
     const replies: OutboundMessage[] = [];
     const catalog = memory({
       readChatContext: async () => ({
@@ -98,6 +99,7 @@ describe("messaging intake", () => {
       }),
       receiveDocument: async (input) => {
         channels.push(input.channel ?? "web");
+        captions.push(input.channelCaption);
         return {
           replayed: false,
           commandId: input.commandId,
@@ -121,6 +123,7 @@ describe("messaging intake", () => {
     const created = await handleInboundMessage({
       message: message({
         externalUpdateId: "5",
+        text: "EPEC luz $85k",
         attachments: [
           { filename: "factura.pdf", mimeType: "application/pdf", download: async () => pdf },
         ],
@@ -148,6 +151,8 @@ describe("messaging intake", () => {
     expect(duplicate).toBe("duplicate_file");
     expect(textOnly).toBe("instruction");
     expect(channels).toEqual(["telegram", "telegram"]);
+    // The Telegram caption travels with the file for the chat flows ($0, no model).
+    expect(captions).toEqual(["EPEC luz $85k", null]);
     expect(replies[0]?.linkUrl).toBe("http://127.0.0.1:5174/comprobantes?tab=revisar");
     expect(replies[1]?.text).toMatch(/ya estaba cargado/);
     expect(replies[2]?.text).toMatch(/como archivo/);

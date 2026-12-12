@@ -71,6 +71,8 @@ export type DocumentReception = CommandIdentity & {
   readonly bytes: Uint8Array;
   readonly storage: BlobStore;
   readonly channel?: DocumentChannel;
+  /** Text a chat user sent with the file (Telegram caption). Kept for the chat flows. */
+  readonly channelCaption?: string | null;
   readonly subject?: DocumentSubject;
   /** Telegram passes its own list (it includes ACCOUNTANT). Web keeps UPLOAD_ROLES. */
   readonly allowedRoles?: readonly string[];
@@ -190,6 +192,7 @@ export async function receiveDocument(
   const sha256 = createHash("sha256").update(input.bytes).digest("hex");
   const subject = input.subject === undefined ? null : requireSubject(input.subject);
   const channel = input.channel ?? "web";
+  const caption = normalizeCaption(input.channelCaption);
   await input.storage.putImmutable(storageKey(input.workspaceId, sha256), input.bytes);
   const payload = {
     documentId,
@@ -231,8 +234,9 @@ export async function receiveDocument(
       await client.query(
         `INSERT INTO documents.document (
            workspace_id, id, stored_blob_id, original_filename, declared_media_type,
-           classification, processing_status, link_status, channel, actor_user_id
-         ) VALUES ($1, $2, $3, $4, $5, $6, 'received', $7, $8, $9)`,
+           classification, processing_status, link_status, channel, actor_user_id,
+           channel_caption
+         ) VALUES ($1, $2, $3, $4, $5, $6, 'received', $7, $8, $9, $10)`,
         [
           input.workspaceId,
           documentId,
@@ -243,6 +247,7 @@ export async function receiveDocument(
           subject === null ? "unlinked" : "linked",
           channel,
           actorId,
+          caption,
         ],
       );
       const duplicateOfDocumentId = await markDuplicate(
@@ -707,7 +712,33 @@ export function requireFields(value: unknown): ExtractedDocumentFields {
       record.direction === null || record.direction === "issued" || record.direction === "received"
         ? record.direction
         : null,
+    ...visionFields(record),
   };
+}
+
+/** Optional vision keys. Older rows have none of them and read back unchanged. */
+function visionFields(record: Record<string, unknown>): Partial<ExtractedDocumentFields> {
+  const out: Record<string, string | null> = {};
+  if (record.paymentKind === "bank_transfer" || record.paymentKind === "check") {
+    out.paymentKind = record.paymentKind;
+  }
+  if (record.transferDirection === "incoming" || record.transferDirection === "outgoing") {
+    out.transferDirection = record.transferDirection;
+  }
+  for (const key of [
+    "senderName",
+    "cbuOrAlias",
+    "operationNumber",
+    "bankName",
+    "checkNumber",
+    "checkDueDate",
+  ] as const) {
+    const value = nullableText(record[key]);
+    if (value !== null) {
+      out[key] = value;
+    }
+  }
+  return out as Partial<ExtractedDocumentFields>;
 }
 
 function requireConflicts(value: unknown): ExtractionConflict[] {
@@ -1034,6 +1065,15 @@ function requireSubject(subject: DocumentSubject): DocumentSubject {
     );
   }
   return { type: subject.type, id: requireToken(subject.id, "subjectId") };
+}
+
+/** Trimmed caption, at most 1024 characters. Empty means none. */
+export function normalizeCaption(value: string | null | undefined): string | null {
+  if (value === null || value === undefined) {
+    return null;
+  }
+  const clean = value.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, " ").trim();
+  return clean === "" ? null : clean.slice(0, 1024);
 }
 
 function requireFilename(value: string): string {

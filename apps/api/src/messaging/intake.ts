@@ -182,6 +182,7 @@ export async function handleInboundMessage(input: {
       classification: "ticket",
       bytes,
       channel: "telegram",
+      channelCaption: message.text ?? null,
       allowedRoles: LINK_AND_RECEIVE_ROLES,
     });
     const outcome = saved.result.duplicateOfDocumentId === null ? "ingested" : "duplicate_file";

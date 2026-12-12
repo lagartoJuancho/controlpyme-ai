@@ -17,6 +17,8 @@ export type TriageDirection = "issued" | "received";
 export type DocumentTriage = {
   readonly documentId: string;
   readonly channel: "web" | "telegram";
+  /** What the chat user wrote with the file, or null. */
+  readonly channelCaption: string | null;
   readonly actorUserId: string | null;
   readonly processingStatus: string;
   readonly linkStatus: "unlinked" | "linked";
@@ -56,6 +58,7 @@ export async function readDocumentTriage(
       const result = await client.query<{
         document_id: string;
         channel: string;
+        channel_caption: string | null;
         actor_user_id: string | null;
         processing_status: string;
         link_status: string;
@@ -67,6 +70,7 @@ export async function readDocumentTriage(
       }>(
         `SELECT document.id::text AS document_id,
                 document.channel,
+                document.channel_caption,
                 document.actor_user_id::text AS actor_user_id,
                 document.processing_status,
                 document.link_status,
@@ -98,6 +102,7 @@ export async function readDocumentTriage(
       return {
         documentId: row.document_id,
         channel: row.channel === "telegram" ? "telegram" : "web",
+        channelCaption: row.channel_caption ?? null,
         actorUserId: row.actor_user_id,
         processingStatus: row.processing_status,
         linkStatus: row.link_status === "linked" ? "linked" : "unlinked",

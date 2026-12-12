@@ -21,6 +21,7 @@ import {
 import type { InlineButton } from "./channel-adapter.js";
 import { EXPENSE_ROLES, canCreateExpense } from "./permissions.js";
 import { nameScore, normalizeName, parseArsAmount, pickAmount } from "./sale-text.js";
+import type { CaptionHints } from "./caption.js";
 
 type Source = { readonly kind: "account" | "partner"; readonly id: string; readonly label: string };
 type FixedOption = { readonly templateId: string; readonly label: string };
@@ -95,17 +96,22 @@ export async function startExpenseFromReceipt(
   documentId: string,
   fields: ExtractedDocumentFields | null,
   messageId: number | null,
+  hints?: CaptionHints,
 ): Promise<void> {
   const total = digits(fields?.totalAmountMinor ?? null);
+  const transfer = fields?.paymentKind === "bank_transfer";
+  const payee = transfer ? (fields.recipientName ?? null) : (fields?.issuerName ?? null);
   const net = digits(fields?.netAmountMinor ?? null);
   const vat = digits(fields?.vatAmountMinor ?? null);
   const invoiceA = fields?.voucherType === "A" && net !== null && vat !== null;
   const draft = baseDraft(ctx, {
     amountMinor:
-      invoiceA && net !== null && vat !== null ? (BigInt(net) + BigInt(vat)).toString() : total,
-    description: fields?.issuerName ?? fields?.concept ?? null,
+      invoiceA && net !== null && vat !== null
+        ? (BigInt(net) + BigInt(vat)).toString()
+        : (total ?? hints?.amountMinor ?? null),
+    description: hints?.counterparty ?? payee ?? fields?.concept ?? null,
   });
-  draft.supplierName = fields?.issuerName ?? null;
+  draft.supplierName = payee;
   draft.supplierTaxId = fields?.issuerCuit ?? null;
   draft.expenseDate = fields?.issueDate ?? draft.expenseDate;
   if (invoiceA) {

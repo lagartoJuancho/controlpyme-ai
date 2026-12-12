@@ -82,6 +82,7 @@ export const document = documentsSchema
       nextRetryAt: timestamp("next_retry_at", { withTimezone: true, mode: "date" }),
       linkStatus: text("link_status").notNull(),
       channel: text("channel").notNull(),
+      channelCaption: text("channel_caption"),
       actorUserId: uuid("actor_user_id").notNull(),
       duplicateOfDocumentId: uuid("duplicate_of_document_id"),
       receivedAt: timestamp("received_at", { withTimezone: true, mode: "date" })
@@ -119,6 +120,10 @@ export const document = documentsSchema
       check("document_processing_attempts", sql`${table.processingAttempts} >= 0`),
       check("document_link_status", sql`${table.linkStatus} IN ('unlinked', 'linked')`),
       check("document_channel", sql`${table.channel} IN ('web', 'telegram')`),
+      check(
+        "document_channel_caption_length",
+        sql`${table.channelCaption} IS NULL OR char_length(${table.channelCaption}) <= 1024`,
+      ),
       tenantWorkspacePolicy("document_workspace"),
     ],
   )

@@ -660,6 +660,7 @@ export function docTriage(
 ): DocumentTriage & { linkedSaleId: string | null } {
   return {
     channel: "telegram",
+    channelCaption: null,
     actorUserId: ADMIN,
     processingStatus: "processed",
     linkStatus: "unlinked",

@@ -8,7 +8,7 @@
  */
 import type { Conversation, ExtractedDocumentFields } from "@controlpyme/persistence";
 import { encodeCallback, type DecodedCallback } from "./callbacks.js";
-import { formatArs, todayInBuenosAires } from "./format.js";
+import { formatArs, formatDayMonthYear, todayInBuenosAires } from "./format.js";
 import {
   closePrompt,
   column,
@@ -21,6 +21,7 @@ import {
 import type { InlineButton } from "./channel-adapter.js";
 import { COLLECTION_ROLES, canRecordCollection } from "./permissions.js";
 import { nameScore, normalizeName, parseArsAmount, pickAmount } from "./sale-text.js";
+import type { CaptionHints } from "./caption.js";
 
 type SaleOption = {
   readonly saleId: string;
@@ -41,6 +42,13 @@ export type CollectionDraft = {
   account: AccountOption | null;
   collectionId: string | null;
   allocatedMinor: string | null;
+  /** Read from a check photo (vision) when there is one. */
+  checkNumber?: string | null;
+  checkBank?: string | null;
+  checkIssueDate?: string | null;
+  checkDueDate?: string | null;
+  checkIssuer?: string | null;
+  operationNumber?: string | null;
 };
 
 const COLLECTION_VERB =
@@ -95,19 +103,68 @@ export async function startCollectionFromReceipt(
   fields: ExtractedDocumentFields | null,
   kind: "transfer" | "check",
   messageId: number | null,
+  hints?: CaptionHints,
 ): Promise<void> {
   const total = fields?.totalAmountMinor ?? null;
+  const read = total !== null && /^\d+$/.test(total) && total !== "0" ? total : null;
+  const party =
+    kind === "transfer" && fields?.paymentKind === "bank_transfer"
+      ? (fields.senderName ?? null)
+      : (fields?.issuerName ?? null);
+  const isCheck = kind === "check" && fields?.paymentKind === "check";
   await open(
     ctx,
     documentId,
     {
       kind,
-      amountMinor: total !== null && /^\d+$/.test(total) ? total : null,
-      customerName: fields?.issuerName ?? null,
+      amountMinor: read ?? hints?.amountMinor ?? null,
+      customerName: hints?.counterparty ?? party,
       ...(fields?.issueDate == null ? {} : { collectionDate: fields.issueDate }),
+      ...(isCheck
+        ? {
+            checkNumber: fields.checkNumber ?? null,
+            checkBank: fields.bankName ?? null,
+            checkIssueDate: fields.issueDate,
+            checkDueDate: fields.checkDueDate ?? null,
+            checkIssuer: fields.issuerName,
+          }
+        : {}),
+      ...(fields?.operationNumber == null ? {} : { operationNumber: fields.operationNumber }),
     },
     messageId,
   );
+}
+
+/** The check the collection records: what the photo showed, or placeholders for the web. */
+export function checkInput(draft: CollectionDraft): {
+  checkNumber: string;
+  issuerBank: string;
+  issueDate?: string;
+  dueDate: string;
+} {
+  const dueDate = validDate(draft.checkDueDate) ?? draft.collectionDate;
+  const issueDate = validDate(draft.checkIssueDate);
+  return {
+    checkNumber: (draft.checkNumber ?? "").trim().slice(0, 40) || "S/N",
+    issuerBank: (draft.checkBank ?? "").trim().slice(0, 120) || "A completar",
+    ...(issueDate !== null && issueDate <= dueDate ? { issueDate } : {}),
+    dueDate,
+  };
+}
+
+function validDate(value: string | null | undefined): string | null {
+  return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null;
+}
+
+function collectionNote(draft: CollectionDraft): string {
+  const parts = ["Registrado desde Telegram"];
+  if (draft.kind === "check" && draft.checkIssuer) {
+    parts.push(`Librador: ${draft.checkIssuer}`);
+  }
+  if (draft.operationNumber) {
+    parts.push(`Operación: ${draft.operationNumber}`);
+  }
+  return parts.join(" · ").slice(0, 500);
 }
 
 async function open(
@@ -293,12 +350,10 @@ async function record(
       amountMinor: draft.amountMinor,
       collectionDate: draft.collectionDate,
       currency: "ARS",
-      note: "Registrado desde Telegram",
+      note: collectionNote(draft),
       allocations: [{ saleId: sale.saleId, amountMinor: allocated.toString() }],
       ...(draft.kind === "check"
-        ? {
-            check: { checkNumber: "S/N", issuerBank: "A completar", dueDate: draft.collectionDate },
-          }
+        ? { check: checkInput(draft) }
         : { financialAccountId: draft.account?.id ?? "" }),
       allowedRoles: COLLECTION_ROLES,
     });
@@ -327,11 +382,20 @@ export function collectionSummary(draft: CollectionDraft): string {
   if (draft.sale !== null) {
     lines.push(`Venta: ${draft.sale.label}`);
   }
-  lines.push(
-    draft.kind === "check"
-      ? "Cheque en cartera (Cheques por cobrar). Completá número y banco en la web."
-      : `Entró en ${draft.account?.label ?? "la cuenta"}`,
-  );
+  if (draft.kind === "check") {
+    const check = checkInput(draft);
+    const known = check.checkNumber !== "S/N" && check.issuerBank !== "A completar";
+    lines.push(
+      known
+        ? `Cheque N° ${check.checkNumber} · ${check.issuerBank} · vence ${formatDayMonthYear(check.dueDate)}`
+        : "Cheque en cartera (Cheques por cobrar). Completá número y banco en la web.",
+    );
+    if (known) {
+      lines.push("En cartera (Cheques por cobrar)");
+    }
+  } else {
+    lines.push(`Entró en ${draft.account?.label ?? "la cuenta"}`);
+  }
   return lines.join("\n");
 }
 
@@ -425,6 +489,12 @@ export function readCollectionDraft(conversation: Conversation): CollectionDraft
     account: raw.account ?? null,
     collectionId: raw.collectionId ?? null,
     allocatedMinor: raw.allocatedMinor ?? null,
+    checkNumber: typeof raw.checkNumber === "string" ? raw.checkNumber : null,
+    checkBank: typeof raw.checkBank === "string" ? raw.checkBank : null,
+    checkIssueDate: typeof raw.checkIssueDate === "string" ? raw.checkIssueDate : null,
+    checkDueDate: typeof raw.checkDueDate === "string" ? raw.checkDueDate : null,
+    checkIssuer: typeof raw.checkIssuer === "string" ? raw.checkIssuer : null,
+    operationNumber: typeof raw.operationNumber === "string" ? raw.operationNumber : null,
   };
 }
 

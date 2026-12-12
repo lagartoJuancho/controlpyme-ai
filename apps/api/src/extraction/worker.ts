@@ -9,7 +9,7 @@ import {
   type CatalogRead,
   type ExtractionDraft,
 } from "@controlpyme/persistence";
-import { extractReceipt, type AiExtractionSettings } from "./hybrid.js";
+import { AI_PIPELINE_VERSION, extractReceipt, type AiExtractionSettings } from "./hybrid.js";
 
 export type ExtractionScope = { readonly workspaceId: string; readonly documentId: string };
 
@@ -60,7 +60,7 @@ export async function processNextExtraction(
     draft = {
       extractorKind: "openai_compatible",
       modelName: ai.model,
-      pipelineVersion: "openai-compatible-1",
+      pipelineVersion: AI_PIPELINE_VERSION,
       schemaVersion: EXTRACTION_SCHEMA_VERSION,
       documentKind: "unknown",
       fields: emptyExtractedFields(),
