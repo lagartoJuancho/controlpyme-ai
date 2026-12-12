@@ -52,6 +52,30 @@ export type FakeState = {
   conversations: Map<string, Conversation>;
   calls: Array<{ name: string; input: unknown }>;
   inbox: Map<string, string>;
+  accounts: Array<{
+    accountId: string;
+    name: string;
+    kind: "bank" | "cash" | "canje";
+    currency: string;
+    includedInCash: boolean;
+    movesCash: boolean;
+    status: "active" | "inactive";
+  }>;
+  partners: Array<{ partyId: string; displayName: string }>;
+  suppliers: Array<{ partyId: string; displayName: string; taxId: string | null }>;
+  recurring: Array<{
+    templateId: string;
+    name: string;
+    category: string | null;
+    defaultSupplierPartyId: string | null;
+    defaultSupplierName: string | null;
+    expectedAmountMinor: string | null;
+    status: "loaded" | "missing";
+    loadedAmountMinor: string;
+    expenses: never[];
+  }>;
+  expenses: Array<Record<string, unknown> & { expenseId: string; paymentId: string | null }>;
+  failPayment?: boolean;
 };
 
 export function emptyState(): FakeState {
@@ -73,6 +97,30 @@ export function emptyState(): FakeState {
     conversations: new Map(),
     calls: [],
     inbox: new Map(),
+    accounts: [
+      {
+        accountId: "acc-bank",
+        name: "Santander",
+        kind: "bank",
+        currency: "ARS",
+        includedInCash: true,
+        movesCash: true,
+        status: "active",
+      },
+      {
+        accountId: "acc-cash",
+        name: "Caja",
+        kind: "cash",
+        currency: "ARS",
+        includedInCash: true,
+        movesCash: true,
+        status: "active",
+      },
+    ],
+    partners: [{ partyId: "partner-1", displayName: "Juan" }],
+    suppliers: [{ partyId: "sup-epec", displayName: "EPEC", taxId: "30999999991" }],
+    recurring: [],
+    expenses: [],
   };
 }
 
@@ -223,7 +271,7 @@ export function createFakeCatalog(state: FakeState): CatalogRead {
         draft?: Record<string, unknown>;
         expiresAt?: Date;
         telegramMessageId?: number;
-        createdEntity?: { type: "sale"; id: string };
+        createdEntity?: { type: "sale" | "expense"; id: string };
       };
     }) => {
       const row = state.conversations.get(input.id);
@@ -240,7 +288,10 @@ export function createFakeCatalog(state: FakeState): CatalogRead {
           : { telegramMessageId: input.patch.telegramMessageId }),
         ...(input.patch.createdEntity === undefined
           ? {}
-          : { createdEntityType: "sale" as const, createdEntityId: input.patch.createdEntity.id }),
+          : {
+              createdEntityType: input.patch.createdEntity.type,
+              createdEntityId: input.patch.createdEntity.id,
+            }),
       };
       state.conversations.set(row.id, next);
       return conversationOf(next);
@@ -260,9 +311,14 @@ export function createFakeCatalog(state: FakeState): CatalogRead {
         ? { outcome: "absent" as const }
         : { outcome: "resolved" as const, sellerId };
     },
-    registerParty: async (input: { partyId: string; displayName: string; taxId?: string }) => {
+    registerParty: async (input: {
+      partyId: string;
+      displayName: string;
+      taxId?: string;
+      supplier?: boolean;
+    }) => {
       record("registerParty", input);
-      state.customers.push({
+      (input.supplier === true ? state.suppliers : state.customers).push({
         partyId: input.partyId,
         displayName: input.displayName,
         taxId: input.taxId ?? null,
@@ -423,6 +479,60 @@ export function createFakeCatalog(state: FakeState): CatalogRead {
         status: "pending" as const,
         financialMovementCreated: false as const,
       });
+    },
+    listAccounts: async () => state.accounts.map((account) => ({ ...account })),
+    listPartners: async () =>
+      state.partners.map((partner) => ({ ...partner, taxId: null, status: "active" as const })),
+    listSuppliers: async () =>
+      state.suppliers.map((supplier) => ({ ...supplier, status: "active" as const })),
+    readMonthlyRecurringExpenses: async (
+      _workspaceId: string,
+      range: { year: number; month: number },
+    ) => ({
+      year: range.year,
+      month: range.month,
+      rows: state.recurring.map((row) => ({ ...row })),
+    }),
+    confirmExpense: async (input: Record<string, unknown> & { expenseId: string }) => {
+      record("confirmExpense", input);
+      state.expenses.push({ ...input, paymentId: null });
+      return ok({ expenseId: input.expenseId });
+    },
+    recordPayment: async (input: {
+      paymentId: string;
+      financialAccountId: string;
+      allocations: Array<{ expenseId: string }>;
+    }) => {
+      record("recordPayment", input);
+      if (state.failPayment) {
+        throw new Error("payment failed");
+      }
+      for (const allocation of input.allocations) {
+        const found = state.expenses.find((item) => item.expenseId === allocation.expenseId);
+        if (found !== undefined) {
+          found.paymentId = input.paymentId;
+        }
+      }
+      return ok({ paymentId: input.paymentId });
+    },
+    voidChatExpense: async (input: { expenseId: string; paymentId?: string }) => {
+      record("voidChatExpense", input);
+      const index = state.expenses.findIndex((item) => item.expenseId === input.expenseId);
+      if (index === -1) {
+        throw new Error("El gasto ya no existe.");
+      }
+      state.expenses.splice(index, 1);
+      return ok({ expenseId: input.expenseId, paymentId: input.paymentId ?? null, removed: true });
+    },
+    markExpenseFixed: async (input: { expenseId: string; recurringTemplateId?: string }) => {
+      record("markExpenseFixed", input);
+      const found = state.expenses.find((item) => item.expenseId === input.expenseId);
+      if (found === undefined) {
+        throw new Error("El gasto ya no existe.");
+      }
+      found.costType = "fixed";
+      found.recurringTemplateId = input.recurringTemplateId ?? null;
+      return ok({ expenseId: input.expenseId, costType: "fixed", recurringTemplateId: null });
     },
     close: async () => undefined,
   };

@@ -45,6 +45,8 @@ export type PaymentRecording = CommandIdentity & {
   readonly currency: string;
   readonly note?: string;
   readonly allocations: readonly PaymentAllocationInput[];
+  /** Roles allowed to record. Defaults to ADMIN and OPERATOR (the web). */
+  readonly allowedRoles?: readonly string[];
 };
 
 export type RecordedPaymentAllocation = {
@@ -136,8 +138,8 @@ export async function recordPayment(
       const actor = await client.query(
         `SELECT 1
          FROM access.membership
-         WHERE workspace_id = $1 AND user_id = $2 AND status = 'ACTIVE' AND role IN ('ADMIN', 'OPERATOR')`,
-        [input.workspaceId, actorId],
+         WHERE workspace_id = $1 AND user_id = $2 AND status = 'ACTIVE' AND role::text = ANY($3::text[])`,
+        [input.workspaceId, actorId, [...(input.allowedRoles ?? ["ADMIN", "OPERATOR"])]],
       );
       if ((actor.rowCount ?? 0) !== 1) {
         throw new PaymentError("only an active admin or operator can record a payment");

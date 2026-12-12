@@ -28,6 +28,8 @@ import type { InlineButton } from "./channel-adapter.js";
 import { canTriageReceipt, RECEIPT_TRIAGE_ROLES } from "./permissions.js";
 import { nameScore, normalizeName } from "./sale-text.js";
 import { billingLabel, chooseSeller, completedSale } from "./sale-flow.js";
+import { startExpenseFromReceipt } from "./expense-flow.js";
+import { canCreateExpense } from "./permissions.js";
 
 type Invoice = {
   readonly invoiceType: "A" | "B" | "C";
@@ -83,9 +85,7 @@ export async function triageReceipt(ctx: FlowContext, documentId: string): Promi
   const choices: InlineButton[] = [
     { text: "Es una venta", callbackData: encodeCallback("dv", conversation.id) },
   ];
-  if (direction === null) {
-    choices.push({ text: "Es un gasto", callbackData: encodeCallback("dg", conversation.id) });
-  }
+  choices.push({ text: "Es un gasto", callbackData: encodeCallback("dg", conversation.id) });
   await sendPrompt(ctx, conversation, {
     text: `${receiptSummary(triage.fields)}\n${direction === "received" ? "Parece una factura de proveedor." : "No pude saber si es una venta o un gasto."}`,
     buttons: column(choices),
@@ -193,6 +193,10 @@ async function classify(
         >,
       },
     });
+    if (canCreateExpense(ctx.sender.role)) {
+      await startExpenseFromReceipt(ctx, documentId, triage.fields, messageId);
+      return null;
+    }
     const text = `✓ Marcado como Gasto\n${receiptSummary(triage.fields)}`;
     const buttons = column([
       { text: "Cambiar a Venta", callbackData: encodeCallback("dx", conversation.id) },
@@ -770,4 +774,26 @@ function withinTolerance(sale: bigint, receipt: bigint): boolean {
 
 function score(item: { cuitMatch: boolean; nameMatch: boolean; amountMatch: boolean }): number {
   return (item.cuitMatch ? 2 : 0) + (item.nameMatch ? 2 : 0) + (item.amountMatch ? 1 : 0);
+}
+
+/** "Es una venta" after an expense from this receipt was removed: back to the sale match. */
+export async function reopenReceiptAsSale(
+  ctx: FlowContext,
+  documentId: string,
+): Promise<string | null> {
+  try {
+    await ctx.catalog.setDocumentDirection({
+      workspaceId: ctx.sender.workspaceId,
+      actorId: ctx.sender.userId,
+      idempotencyKey: `telegram-callback:${ctx.updateKey}:direction-sale`,
+      ...commandIds(`${ctx.updateKey}:direction-sale`),
+      documentId,
+      direction: "issued",
+      allowedRoles: RECEIPT_TRIAGE_ROLES,
+    });
+  } catch {
+    return "No pude marcar el comprobante como venta. Revisalo en la web.";
+  }
+  await triageReceipt(ctx, documentId);
+  return null;
 }

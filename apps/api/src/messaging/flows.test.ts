@@ -416,7 +416,7 @@ describe("Flujo 2: comprobante de Telegram", () => {
     expect(lastButtons(adapter).map((button) => button.text)).toEqual(["Anular"]);
   });
 
-  it("with no direction it asks Es una venta or Es un gasto, and Es un gasto then Cambiar a Venta", async () => {
+  it("with no direction it asks Es una venta or Es un gasto, and Es un gasto opens the expense (Bloque 2B)", async () => {
     const { state, adapter, press } = setup();
     const id = linkedDocument(state, { direction: null, recipientCuit: null, issuerCuit: null });
     await notify(state, adapter, id);
@@ -430,21 +430,19 @@ describe("Flujo 2: comprobante de Telegram", () => {
     });
     expect(lastVisible(adapter)).toMatchObject({
       kind: "edit",
-      text: expect.stringContaining("✓ Marcado como Gasto"),
+      text: expect.stringContaining("¿Quién o desde dónde se pagó?"),
     });
-    expect(lastButtons(adapter).map((button) => button.text)).toEqual(["Cambiar a Venta"]);
-    await press(lastButtons(adapter)[0]?.data ?? "", "u3");
-    expect(callsNamed(state, "setDocumentDirection")[1]?.input).toMatchObject({
-      direction: "issued",
-    });
-    expect(lastVisible(adapter)?.text).toMatch(/No encontré una venta pendiente/);
+    expect(lastButtons(adapter).map((button) => button.text)).toContain("Caja");
   });
 
   it("a received supplier invoice waits for Es una venta", async () => {
     const { state, adapter, press } = setup();
     const id = linkedDocument(state, { direction: "received" });
     await notify(state, adapter, id);
-    expect(lastButtons(adapter).map((button) => button.text)).toEqual(["Es una venta"]);
+    expect(lastButtons(adapter).map((button) => button.text)).toEqual([
+      "Es una venta",
+      "Es un gasto",
+    ]);
     await press(lastButtons(adapter)[0]?.data ?? "", "u2");
     expect(callsNamed(state, "setDocumentDirection")[0]?.input).toMatchObject({
       direction: "issued",

@@ -83,6 +83,12 @@ export function createEmptyCatalog(): CatalogRead {
     recordPayment: async () => {
       throw new Error("catalog writes are unavailable");
     },
+    voidChatExpense: async () => {
+      throw new Error("catalog writes are unavailable");
+    },
+    markExpenseFixed: async () => {
+      throw new Error("catalog writes are unavailable");
+    },
     listOpeningBalances: async () => [],
     listPartnerWithdrawals: async () => [],
     listPartnerReimbursements: async () => [],
