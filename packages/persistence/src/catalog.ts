@@ -48,8 +48,15 @@ import {
 import {
   confirmSale as confirmSaleCommand,
   correctConfirmedSale as correctConfirmedSaleCommand,
+  changeSaleBillingStatus as changeSaleBillingStatusCommand,
   invoiceConfirmedSale as invoiceConfirmedSaleCommand,
   listConfirmedSales as listConfirmedSalesQuery,
+  listPendingInvoiceSales as listPendingInvoiceSalesQuery,
+  readConfirmedSale as readConfirmedSaleQuery,
+  revertSaleInvoice as revertSaleInvoiceCommand,
+  type PendingInvoiceSale,
+  type SaleBillingChange,
+  type SaleInvoiceRevert,
   voidConfirmedSale as voidConfirmedSaleCommand,
   type ConfirmedSale,
   type SaleChange,
@@ -107,6 +114,9 @@ import {
 import {
   discardDocumentReview as discardDocumentReviewCommand,
   linkDocumentReview as linkDocumentReviewCommand,
+  unlinkDocumentFromSale as unlinkDocumentFromSaleCommand,
+  type DocumentUnlinking,
+  type UnlinkedDocument,
   listDocuments as listDocumentsQuery,
   listPendingDocumentReviews as listPendingDocumentReviewsQuery,
   readDocumentFile as readDocumentFileQuery,
@@ -144,6 +154,25 @@ import {
   type ResolvedTelegramSender,
   type TelegramLinkStatus,
 } from "./messaging-store.js";
+import {
+  readDocumentTriage,
+  setDocumentDirection,
+  type DocumentDirectionChange,
+  type DocumentTriage,
+} from "./document-triage.js";
+import {
+  cancelActiveConversation,
+  openConversation,
+  readActiveConversation,
+  readChatContext,
+  readConversation,
+  readUserChat,
+  saveConversation,
+  type ChatContext,
+  type Conversation,
+  type ConversationPatch,
+  type UserChat,
+} from "./messaging-conversation.js";
 import { LocalDiskBlobStore, type BlobStore } from "./storage.js";
 import {
   listAccountTransfers as listAccountTransfersQuery,
@@ -236,6 +265,12 @@ export type CatalogRead = {
   confirmSale(input: SaleConfirmation): Promise<CommandSuccess<ConfirmedSale>>;
   correctConfirmedSale(input: SaleCorrection): Promise<CommandSuccess<SaleChange>>;
   invoiceConfirmedSale(input: SaleInvoicing): Promise<CommandSuccess<ConfirmedSale>>;
+  changeSaleBillingStatus(input: SaleBillingChange): Promise<CommandSuccess<ConfirmedSale>>;
+  revertSaleInvoice(input: SaleInvoiceRevert): Promise<CommandSuccess<ConfirmedSale>>;
+  listPendingInvoiceSales(
+    workspaceId: string,
+    actorId?: string,
+  ): Promise<readonly PendingInvoiceSale[]>;
   listRecurringExpenseTemplates(
     workspaceId: string,
     actorId?: string,
@@ -260,6 +295,7 @@ export type CatalogRead = {
     readonly causationId?: string;
     readonly saleId: string;
     readonly reason?: string;
+    readonly actorRoles?: readonly string[];
   }): Promise<CommandSuccess<SaleChange>>;
   recordCollection(input: CollectionRecording): Promise<CommandSuccess<RecordedCollection>>;
   listCollections(
@@ -366,6 +402,27 @@ export type CatalogRead = {
   }): Promise<MessagingOutcome>;
   resolveTelegramSender(externalUserId: string): Promise<ResolvedTelegramSender | null>;
   linkDocumentReview(input: DocumentLinking): Promise<CommandSuccess<LinkedDocumentReview>>;
+  unlinkDocumentFromSale(input: DocumentUnlinking): Promise<CommandSuccess<UnlinkedDocument>>;
+  readDocumentTriage(workspaceId: string, documentId: string): Promise<DocumentTriage | null>;
+  setDocumentDirection(
+    input: Parameters<typeof setDocumentDirection>[1],
+  ): Promise<CommandSuccess<DocumentDirectionChange>>;
+  readChatContext(externalUserId: string): Promise<ChatContext | null>;
+  readActiveConversation(input: {
+    workspaceId: string;
+    externalChatId: string;
+    now?: Date;
+  }): Promise<Conversation | null>;
+  readConversation(input: { workspaceId: string; id: string }): Promise<Conversation | null>;
+  readUserChat(input: { workspaceId: string; userId: string }): Promise<UserChat | null>;
+  readConfirmedSale(workspaceId: string, saleId: string, actorId?: string): Promise<ConfirmedSale>;
+  openConversation(input: Parameters<typeof openConversation>[1]): Promise<Conversation>;
+  saveConversation(input: {
+    workspaceId: string;
+    id: string;
+    patch: ConversationPatch;
+  }): Promise<Conversation>;
+  cancelActiveConversation(input: { workspaceId: string; externalChatId: string }): Promise<void>;
   discardDocumentReview(input: DocumentDiscard): Promise<CommandSuccess<DiscardedDocumentReview>>;
   close(): Promise<void>;
 };
@@ -542,6 +599,10 @@ export function openCatalogRead(connectionString: string, storage?: BlobStore): 
     confirmSale: (input) => confirmSaleCommand(pool, input),
     correctConfirmedSale: (input) => correctConfirmedSaleCommand(pool, input),
     invoiceConfirmedSale: (input) => invoiceConfirmedSaleCommand(pool, input),
+    changeSaleBillingStatus: (input) => changeSaleBillingStatusCommand(pool, input),
+    revertSaleInvoice: (input) => revertSaleInvoiceCommand(pool, input),
+    listPendingInvoiceSales: (workspaceId, actorId) =>
+      listPendingInvoiceSalesQuery(pool, workspaceId, actorId),
     listRecurringExpenseTemplates: (workspaceId, actorId) =>
       listRecurringExpenseTemplatesQuery(pool, workspaceId, actorId),
     createRecurringExpenseTemplate: (input) => createRecurringExpenseTemplateCommand(pool, input),
@@ -605,6 +666,19 @@ export function openCatalogRead(connectionString: string, storage?: BlobStore): 
     consumeTelegramLinkCode: (input) => consumeTelegramLinkCode(pool, input),
     resolveTelegramSender: (externalUserId) => resolveTelegramSender(pool, externalUserId),
     linkDocumentReview: (input) => linkDocumentReviewCommand(pool, input),
+    unlinkDocumentFromSale: (input) => unlinkDocumentFromSaleCommand(pool, input),
+    readDocumentTriage: (workspaceId, documentId) =>
+      readDocumentTriage(pool, workspaceId, documentId),
+    setDocumentDirection: (input) => setDocumentDirection(pool, input),
+    readChatContext: (externalUserId) => readChatContext(pool, externalUserId),
+    readActiveConversation: (input) => readActiveConversation(pool, input),
+    readConversation: (input) => readConversation(pool, input),
+    readUserChat: (input) => readUserChat(pool, input),
+    readConfirmedSale: (workspaceId, saleId, actorId) =>
+      readConfirmedSaleQuery(pool, workspaceId, saleId, actorId),
+    openConversation: (input) => openConversation(pool, input),
+    saveConversation: (input) => saveConversation(pool, input),
+    cancelActiveConversation: (input) => cancelActiveConversation(pool, input),
     discardDocumentReview: (input) => discardDocumentReviewCommand(pool, input),
     close: () => pool.end(),
   };

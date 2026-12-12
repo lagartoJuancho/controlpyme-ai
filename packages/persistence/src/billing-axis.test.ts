@@ -67,7 +67,7 @@ function scripted(steps: Script[]) {
 }
 
 const claimed = { match: "INSERT INTO system.idempotency_record" };
-const admin = { match: "access.membership" };
+const admin = { match: "access.membership", rows: [{ role: "ADMIN" }] };
 const company = { match: "organization.company", rows: [{ sales_vat_rate: "0.21" }] };
 const customer = { match: "parties.customer" };
 const seller = { match: "parties.seller", rows: [{ commission_rate: "0" }] };
@@ -197,6 +197,24 @@ describe("sale billing status on confirm", () => {
     });
     const insert = harness.calls.find((call) => call.text.includes("INSERT INTO sales.sale"));
     expect(insert?.values).toContain("no_invoice");
+  });
+
+  it("lets a seller create a sale only for their own seller party", async () => {
+    scripted([
+      claimed,
+      { match: "access.membership", rows: [{ role: "SELLER" }] },
+      { match: "parties.seller", rowCount: 0 },
+    ]);
+    await expect(
+      confirmSale(pool, { ...confirmation(), actorRoles: ["ADMIN", "OPERATOR", "SELLER"] }),
+    ).rejects.toThrow("a seller can only change that seller's own sale");
+  });
+
+  it("refuses a role the caller did not list for the sale", async () => {
+    scripted([claimed, { match: "access.membership", rowCount: 0 }]);
+    await expect(
+      confirmSale(pool, { ...confirmation(), actorRoles: ["ADMIN"] }),
+    ).rejects.toBeInstanceOf(SaleError);
   });
 
   it("defaults a sale without billing status to pending_invoice and keeps 21 % VAT", async () => {

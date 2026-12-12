@@ -418,10 +418,93 @@ export const messagingInbox = documentsSchema
         "messaging_inbox_outcome",
         sql`${table.outcome} IN (
           'ignored_group', 'linked', 'link_rejected', 'unlinked', 'instruction',
-          'ingested', 'duplicate_file', 'rejected_file'
+          'ingested', 'duplicate_file', 'rejected_file', 'conversation', 'callback', 'forbidden'
         )`,
       ),
       tenantWorkspacePolicy("messaging_inbox_workspace"),
+    ],
+  )
+  .enableRLS();
+
+/**
+ * Conversational state of one Telegram private chat (Bloque 2A). A chat has at
+ * most one active conversation (completed and cancelled rows are history). A
+ * completed row keeps the entity it created so its inline buttons can still
+ * undo or correct it. Every row belongs to the workspace and to the linked
+ * identity that opened it.
+ */
+export const messagingConversation = documentsSchema
+  .table(
+    "messaging_conversation",
+    {
+      workspaceId: uuid("workspace_id").notNull(),
+      id: uuid("id").notNull(),
+      channel: text("channel").notNull().default("telegram"),
+      externalChatId: text("external_chat_id").notNull(),
+      messagingIdentityId: uuid("messaging_identity_id").notNull(),
+      flowType: text("flow_type").notNull(),
+      step: text("step").notNull(),
+      draftPayload: jsonb("draft_payload")
+        .notNull()
+        .default(sql`'{}'::jsonb`),
+      documentId: uuid("document_id"),
+      createdEntityType: text("created_entity_type"),
+      createdEntityId: uuid("created_entity_id"),
+      telegramMessageId: bigint("telegram_message_id", { mode: "number" }),
+      expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }).notNull(),
+      createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
+        .notNull()
+        .defaultNow(),
+      updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" })
+        .notNull()
+        .defaultNow(),
+    },
+    (table) => [
+      tenantOwnedPrimaryKey(table.workspaceId, table.id),
+      foreignKey({
+        name: "messaging_conversation_workspace_fk",
+        columns: [table.workspaceId],
+        foreignColumns: [workspace.id],
+      }).onDelete("cascade"),
+      foreignKey({
+        name: "messaging_conversation_identity_fk",
+        columns: [table.workspaceId, table.messagingIdentityId],
+        foreignColumns: [messagingIdentity.workspaceId, messagingIdentity.id],
+      }).onDelete("cascade"),
+      foreignKey({
+        name: "messaging_conversation_document_fk",
+        columns: [table.workspaceId, table.documentId],
+        foreignColumns: [document.workspaceId, document.id],
+      }),
+      uniqueIndex("messaging_conversation_active_chat_uq")
+        .on(table.workspaceId, table.channel, table.externalChatId)
+        .where(sql`${table.step} NOT IN ('completed', 'cancelled')`),
+      check("messaging_conversation_channel", sql`${table.channel} = 'telegram'`),
+      check(
+        "messaging_conversation_flow_type",
+        sql`${table.flowType} IN ('sale_text', 'document_triage')`,
+      ),
+      check(
+        "messaging_conversation_step",
+        sql`${table.step} IN (
+          'awaiting_amount', 'awaiting_customer', 'awaiting_billing_status', 'awaiting_seller',
+          'awaiting_sale_match', 'awaiting_direction', 'completed', 'cancelled'
+        )`,
+      ),
+      check(
+        "messaging_conversation_draft_object",
+        sql`jsonb_typeof(${table.draftPayload}) = 'object'`,
+      ),
+      check(
+        "messaging_conversation_created_entity",
+        sql`(${table.createdEntityType} IS NULL AND ${table.createdEntityId} IS NULL)
+          OR (${table.createdEntityType} = 'sale' AND ${table.createdEntityId} IS NOT NULL)`,
+      ),
+      check(
+        "messaging_conversation_document_flow",
+        sql`${table.flowType} = 'sale_text' OR ${table.documentId} IS NOT NULL`,
+      ),
+      tenantWorkspacePolicy("messaging_conversation_workspace"),
     ],
   )
   .enableRLS();

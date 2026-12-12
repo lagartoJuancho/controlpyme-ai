@@ -15,6 +15,12 @@
 #   justification: Legacy table removed after data migration to new schema
 #   approved_at: 2026-09-14
 
+- migration: 0028_telegram_conversations_sales_match
+  operation: DROP CONSTRAINT
+  reviewer: implementation
+  justification: Replaces messaging_inbox_outcome in the same migration so the Telegram inbox can record conversation and callback outcomes. Every existing outcome stays valid, and the constraint is re-added in the same migration.
+  approved_at: 2026-12-12
+
 - migration: 0026_billing_axis_fixed_expenses
   operation: DROP CONSTRAINT
   reviewer: implementation

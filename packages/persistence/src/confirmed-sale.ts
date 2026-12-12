@@ -112,6 +112,12 @@ export type SaleConfirmation = CommandIdentity &
     /** Defaults to pending_invoice: the agreed sale waits for its invoice. */
     readonly billingStatus?: BillingStatus;
     readonly invoice?: InvoiceDraft;
+    /**
+     * Roles allowed to create the sale. Defaults to ADMIN. A SELLER may only
+     * create a sale for their own seller party. Only the Telegram path passes a
+     * wider list; the web controller keeps its own guard.
+     */
+    readonly actorRoles?: readonly string[];
   };
 
 export type ConfirmedSale = {
@@ -222,13 +228,15 @@ export async function confirmSale(
       },
     },
     async (client) => {
-      const membership = await client.query(
-        `SELECT 1 FROM access.membership
-         WHERE workspace_id = $1 AND user_id = $2 AND role = 'ADMIN' AND status = 'ACTIVE'`,
-        [input.workspaceId, actorId],
+      const role = await requireSaleActor(
+        client,
+        input.workspaceId,
+        actorId,
+        input.actorRoles ?? ["ADMIN"],
+        "only an active admin can confirm a sale",
       );
-      if ((membership.rowCount ?? 0) !== 1) {
-        throw new SaleError("only an active admin can confirm a sale");
+      if (role === "SELLER") {
+        await requireOwnSellerParty(client, input.workspaceId, actorId, sellerPartyId);
       }
 
       return writeConfirmedSale(client, {
@@ -477,7 +485,11 @@ export async function correctConfirmedSale(
 
 export async function voidConfirmedSale(
   pool: pg.Pool,
-  input: CommandIdentity & { readonly saleId: string; readonly reason?: string },
+  input: CommandIdentity & {
+    readonly saleId: string;
+    readonly reason?: string;
+    readonly actorRoles?: readonly string[];
+  },
 ): Promise<CommandSuccess<SaleChange>> {
   if (input.actorId === undefined) {
     throw new CommandInputError("actorId is required to void a sale");
@@ -505,8 +517,17 @@ export async function voidConfirmedSale(
       payload: { saleId, ...(reason === "" ? {} : { reason }) },
     },
     async (client) => {
-      await requireActiveAdmin(client, input.workspaceId, actorId);
+      const role = await requireSaleActor(
+        client,
+        input.workspaceId,
+        actorId,
+        input.actorRoles ?? ["ADMIN"],
+        "only an active admin can change a confirmed sale",
+      );
       const current = await lockConfirmedSale(client, input.workspaceId, saleId);
+      if (role === "SELLER") {
+        await requireOwnSellerParty(client, input.workspaceId, actorId, current.seller_party_id);
+      }
       await rejectIfLinked(client, input.workspaceId, saleId);
       await client.query(
         `UPDATE sales.sale SET status = 'voided' WHERE workspace_id = $1 AND id = $2`,
@@ -549,6 +570,8 @@ export async function voidConfirmedSale(
 export type SaleInvoicing = CommandIdentity & {
   readonly saleId: string;
   readonly invoice: InvoiceDraft;
+  /** Defaults to ADMIN and OPERATOR. The Telegram path also allows ACCOUNTANT. */
+  readonly actorRoles?: readonly string[];
 };
 
 export async function invoiceConfirmedSale(
@@ -582,7 +605,7 @@ export async function invoiceConfirmedSale(
         client,
         input.workspaceId,
         actorId,
-        ["ADMIN", "OPERATOR"],
+        input.actorRoles ?? ["ADMIN", "OPERATOR"],
         "only an active admin or operator can register an invoice",
       );
       const current = await lockSaleForInvoicing(client, input.workspaceId, saleId);
@@ -612,6 +635,201 @@ export async function invoiceConfirmedSale(
       return readSaleRow(client, input.workspaceId, saleId);
     },
   );
+}
+
+export type SaleBillingChange = CommandIdentity & {
+  readonly saleId: string;
+  /** Only pending_invoice <-> no_invoice. An invoiced sale changes through its invoice. */
+  readonly billingStatus: "pending_invoice" | "no_invoice";
+  readonly actorRoles?: readonly string[];
+};
+
+/**
+ * Switches an unpaid, not yet invoiced sale between pending_invoice and no_invoice.
+ * VAT and the receivable are recalculated in the same transaction, so the total
+ * always equals what the receivable owes. A sale with any collection or check
+ * is locked.
+ */
+export async function changeSaleBillingStatus(
+  pool: pg.Pool,
+  input: SaleBillingChange,
+): Promise<CommandSuccess<ConfirmedSale>> {
+  if (input.actorId === undefined) {
+    throw new CommandInputError("actorId is required to change billing");
+  }
+  const actorId = requireToken(input.actorId, "actorId");
+  const saleId = requireToken(input.saleId, "saleId");
+  if (input.billingStatus !== "pending_invoice" && input.billingStatus !== "no_invoice") {
+    throw new CommandInputError("billingStatus must be pending_invoice or no_invoice");
+  }
+  return executeCommand(
+    pool,
+    {
+      workspaceId: input.workspaceId,
+      actorId,
+      idempotencyKey: input.idempotencyKey,
+      commandId: input.commandId,
+      correlationId: input.correlationId,
+      ...(input.causationId === undefined ? {} : { causationId: input.causationId }),
+      scope: "sales.sale",
+      action: "sales.sale.billing_change",
+      subjectType: "sale",
+      subjectId: saleId,
+      outboxType: "sales.sale.billing_changed",
+      payload: { saleId, billingStatus: input.billingStatus },
+    },
+    async (client) => {
+      const role = await requireSaleActor(
+        client,
+        input.workspaceId,
+        actorId,
+        input.actorRoles ?? ["ADMIN"],
+        "only an active admin can change billing",
+      );
+      const current = await lockConfirmedSale(client, input.workspaceId, saleId);
+      if (role === "SELLER") {
+        await requireOwnSellerParty(client, input.workspaceId, actorId, current.seller_party_id);
+      }
+      if (current.billing_status === "invoiced") {
+        throw new SaleTransitionError("La venta ya está facturada y no se puede cambiar.");
+      }
+      if (current.billing_status === input.billingStatus) {
+        throw new SaleTransitionError("La venta ya tiene esa facturación.");
+      }
+      await rejectIfLinked(client, input.workspaceId, saleId);
+      const net = BigInt(current.net_amount_minor);
+      const vat = input.billingStatus === "no_invoice" ? 0n : (net * 21n + 50n) / 100n;
+      const total = net + vat;
+      if (total > MAX_MINOR) {
+        throw new SaleError("sale total exceeds a money amount");
+      }
+      await client.query(
+        `UPDATE sales.sale
+         SET billing_status = $3, vat_amount_minor = $4, total_amount_minor = $5
+         WHERE workspace_id = $1 AND id = $2 AND status = 'confirmed'`,
+        [input.workspaceId, saleId, input.billingStatus, vat.toString(), total.toString()],
+      );
+      await client.query(
+        `UPDATE sales.receivable
+         SET original_amount_minor = $3, open_amount_minor = $3
+         WHERE workspace_id = $1 AND sale_id = $2 AND collected_amount_minor = 0`,
+        [input.workspaceId, saleId, total.toString()],
+      );
+      return readSaleRow(client, input.workspaceId, saleId);
+    },
+  );
+}
+
+export type SaleInvoiceRevert = CommandIdentity & {
+  readonly saleId: string;
+  readonly actorRoles?: readonly string[];
+};
+
+/**
+ * Undoes an invoice attached by mistake: invoiced -> pending_invoice and the
+ * fiscal reference is cleared. Refused once the sale has any collection, because
+ * the receivable already depends on the sale being collected.
+ */
+export async function revertSaleInvoice(
+  pool: pg.Pool,
+  input: SaleInvoiceRevert,
+): Promise<CommandSuccess<ConfirmedSale>> {
+  if (input.actorId === undefined) {
+    throw new CommandInputError("actorId is required to revert an invoice");
+  }
+  const actorId = requireToken(input.actorId, "actorId");
+  const saleId = requireToken(input.saleId, "saleId");
+  return executeCommand(
+    pool,
+    {
+      workspaceId: input.workspaceId,
+      actorId,
+      idempotencyKey: input.idempotencyKey,
+      commandId: input.commandId,
+      correlationId: input.correlationId,
+      ...(input.causationId === undefined ? {} : { causationId: input.causationId }),
+      scope: "sales.sale",
+      action: "sales.sale.invoice_revert",
+      subjectType: "sale",
+      subjectId: saleId,
+      outboxType: "sales.sale.invoice_reverted",
+      payload: { saleId },
+    },
+    async (client) => {
+      await requireSaleActor(
+        client,
+        input.workspaceId,
+        actorId,
+        input.actorRoles ?? ["ADMIN", "OPERATOR"],
+        "only an active admin or operator can revert an invoice",
+      );
+      const current = await lockSaleForInvoicing(client, input.workspaceId, saleId);
+      if (current.status === "voided") {
+        throw new SaleTransitionError("La venta está anulada.");
+      }
+      if (current.billing_status !== "invoiced") {
+        throw new SaleTransitionError("La venta no tiene factura para deshacer.");
+      }
+      const collected = await client.query(
+        `SELECT 1 FROM reconciliation.collection_sale_allocation AS allocation
+         WHERE allocation.workspace_id = $1 AND allocation.sale_id = $2
+         LIMIT 1`,
+        [input.workspaceId, saleId],
+      );
+      if ((collected.rowCount ?? 0) > 0) {
+        throw new SaleTransitionError(
+          "La venta ya tiene cobros y su factura no se puede deshacer.",
+        );
+      }
+      await client.query(
+        `UPDATE sales.sale
+         SET billing_status = 'pending_invoice', invoice_type = NULL, invoice_point_of_sale = NULL,
+             invoice_number = NULL, invoice_cae = NULL
+         WHERE workspace_id = $1 AND id = $2 AND billing_status = 'invoiced'`,
+        [input.workspaceId, saleId],
+      );
+      return readSaleRow(client, input.workspaceId, saleId);
+    },
+  );
+}
+
+/**
+ * Active role check for a sale command. Returns the role the actor holds so a
+ * caller can apply the seller ownership rule.
+ */
+async function requireSaleActor(
+  client: pg.PoolClient,
+  workspaceId: string,
+  actorId: string,
+  roles: readonly string[],
+  message: string,
+): Promise<string> {
+  const membership = await client.query<{ role: string }>(
+    `SELECT role::text AS role FROM access.membership
+     WHERE workspace_id = $1 AND user_id = $2 AND status = 'ACTIVE' AND role::text = ANY($3::text[])`,
+    [workspaceId, actorId, roles],
+  );
+  const role = membership.rows[0]?.role;
+  if ((membership.rowCount ?? 0) !== 1 || role === undefined) {
+    throw new SaleError(message);
+  }
+  return role;
+}
+
+async function requireOwnSellerParty(
+  client: pg.PoolClient,
+  workspaceId: string,
+  actorId: string,
+  sellerPartyId: string,
+): Promise<void> {
+  const seller = await client.query(
+    `SELECT 1 FROM parties.seller
+     WHERE workspace_id = $1 AND party_id = $2 AND user_id = $3`,
+    [workspaceId, sellerPartyId, actorId],
+  );
+  if ((seller.rowCount ?? 0) !== 1) {
+    throw new SaleError("a seller can only change that seller's own sale");
+  }
 }
 
 export async function listConfirmedSales(
@@ -673,6 +891,80 @@ export async function readConfirmedSale(
         throw new SaleError("confirmed sale was not found");
       }
       return toConfirmedSale(row);
+    },
+  );
+}
+
+export type PendingInvoiceSale = {
+  readonly saleId: string;
+  readonly customerPartyId: string;
+  readonly customerName: string;
+  readonly customerTaxId: string | null;
+  readonly sellerPartyId: string;
+  readonly description: string;
+  readonly saleDate: string;
+  readonly netAmountMinor: string;
+  readonly totalAmountMinor: string;
+};
+
+/** Confirmed sales still waiting for their invoice, newest first. Read for matching. */
+export async function listPendingInvoiceSales(
+  pool: pg.Pool,
+  workspaceId: string,
+  actorId?: string,
+): Promise<readonly PendingInvoiceSale[]> {
+  requireToken(workspaceId, "workspaceId");
+  return withTenantDbContext(
+    pool,
+    {
+      tenantContext: {
+        workspaceId,
+        ...(actorId === undefined ? {} : { actorId: requireToken(actorId, "actorId") }),
+      },
+      readOnly: true,
+    },
+    async (client) => {
+      const result = await client.query<{
+        sale_id: string;
+        customer_party_id: string;
+        customer_name: string;
+        customer_tax_id: string | null;
+        seller_party_id: string;
+        description: string;
+        sale_date: string;
+        net_amount_minor: string;
+        total_amount_minor: string;
+      }>(
+        `SELECT sale.id::text AS sale_id,
+                sale.customer_party_id::text AS customer_party_id,
+                party.display_name AS customer_name,
+                party.tax_id AS customer_tax_id,
+                sale.seller_party_id::text AS seller_party_id,
+                sale.description,
+                sale.sale_date::text AS sale_date,
+                sale.net_amount_minor::text AS net_amount_minor,
+                sale.total_amount_minor::text AS total_amount_minor
+         FROM sales.sale AS sale
+         JOIN parties.party AS party
+           ON party.workspace_id = sale.workspace_id AND party.id = sale.customer_party_id
+         WHERE sale.workspace_id = $1
+           AND sale.status = 'confirmed'
+           AND sale.billing_status = 'pending_invoice'
+         ORDER BY sale.sale_date DESC, sale.id
+         LIMIT 500`,
+        [workspaceId],
+      );
+      return result.rows.map((row) => ({
+        saleId: row.sale_id,
+        customerPartyId: row.customer_party_id,
+        customerName: row.customer_name,
+        customerTaxId: row.customer_tax_id,
+        sellerPartyId: row.seller_party_id,
+        description: row.description,
+        saleDate: row.sale_date,
+        netAmountMinor: row.net_amount_minor,
+        totalAmountMinor: row.total_amount_minor,
+      }));
     },
   );
 }

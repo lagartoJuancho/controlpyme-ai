@@ -1,17 +1,24 @@
 /**
  * Channel-agnostic intake. Groups are ignored (D-WA-064). An unknown or
- * read-only sender creates no document and learns nothing about the workspace
+ * unlinked sender creates no document and learns nothing about the workspace
  * (D-WA-007). A file only opens a review item; it never confirms a movement
- * (D-WA-005).
+ * (D-WA-005). Free text can start a sale (Flujo 1), and a button tap continues
+ * a conversation after its chat, user and workspace have been checked (Bloque 2A).
  */
-import { createHash } from "node:crypto";
 import {
   CommandInputError,
   DocumentIntakeError,
   MAX_DOCUMENT_BYTES,
   type CatalogRead,
+  type ChatContext,
   type MessagingOutcome,
 } from "@controlpyme/persistence";
+import { decodeCallback } from "./callbacks.js";
+import { handleReceiptCallback } from "./receipt-flow.js";
+import { handleSaleCallback, answerSaleText, startSaleText } from "./sale-flow.js";
+import { canCreateSaleText, LINK_AND_RECEIVE_ROLES } from "./permissions.js";
+import { parseSaleText } from "./sale-text.js";
+import { uuidFrom, type FlowContext } from "./flow-context.js";
 
 export type InboundAttachment = {
   readonly filename?: string;
@@ -32,25 +39,41 @@ export type InboundMessage = {
   readonly sentAt: string;
 };
 
-export type OutboundMessage = {
-  readonly text: string;
-  readonly linkUrl?: string;
+/** A button tap. Its data is only a pointer; the handler reads the state back. */
+export type InboundCallback = {
+  readonly channel: "telegram";
+  readonly externalCallbackId: string;
+  readonly externalUpdateId: string;
+  readonly senderExternalId: string;
+  readonly senderUsername?: string;
+  readonly chatExternalId: string;
+  readonly chatType: "private" | "group";
+  readonly messageId: number;
+  readonly data: string;
 };
 
-export type MessagingChannelAdapter = {
-  readonly channel: "telegram";
-  reply(targetExternalId: string, message: OutboundMessage): Promise<void>;
-};
+export type {
+  InlineButton,
+  MessagingChannelAdapter,
+  OutboundMessage,
+  OutboundPrompt,
+} from "./channel-adapter.js";
+import type { MessagingChannelAdapter } from "./channel-adapter.js";
 
 const ALLOWED = new Set(["application/pdf", "image/jpeg", "image/png", "image/webp"]);
+const CANCEL = /^cancelar[.!]?$/i;
+const PERMISSION_TEXT =
+  "No tenés permiso para cargar ventas desde Telegram. Podés mandarme comprobantes.";
 
 export async function handleInboundMessage(input: {
   message: InboundMessage;
   catalog: CatalogRead;
   adapter: MessagingChannelAdapter;
   publicWebUrl: string;
+  now?: Date;
 }): Promise<MessagingOutcome> {
   const { message, catalog, adapter } = input;
+  const now = input.now ?? new Date();
   const reviewUrl = `${input.publicWebUrl.replace(/\/$/, "")}/comprobantes?tab=revisar`;
   const prior = await catalog.messagingUpdateOutcome(message.channel, message.externalUpdateId);
   if (prior !== null) {
@@ -76,7 +99,7 @@ export async function handleInboundMessage(input: {
     await replyFor(adapter, message, outcome, reviewUrl);
     return outcome;
   }
-  const sender = await catalog.resolveTelegramSender(message.senderExternalId);
+  const sender = await catalog.readChatContext(message.senderExternalId);
   if (sender === null) {
     const outcome = await catalog.rememberMessagingUpdate({
       channel: message.channel,
@@ -87,8 +110,19 @@ export async function handleInboundMessage(input: {
     await replyFor(adapter, message, outcome, reviewUrl);
     return outcome;
   }
+  const flow = flowContext({
+    input,
+    sender,
+    chatId: message.senderExternalId,
+    updateKey: message.externalUpdateId,
+    now,
+  });
   const attachment = message.attachments[0];
   if (attachment === undefined) {
+    const handled = await handleText(flow, catalog, message.text ?? "");
+    if (handled !== null) {
+      return remember(catalog, message, sender.workspaceId, handled);
+    }
     const outcome = await catalog.rememberMessagingUpdate({
       channel: message.channel,
       externalUpdateId: message.externalUpdateId,
@@ -98,6 +132,11 @@ export async function handleInboundMessage(input: {
     await replyFor(adapter, message, outcome, reviewUrl);
     return outcome;
   }
+  // A new receipt wins over an unfinished conversation of the same chat.
+  await catalog.cancelActiveConversation({
+    workspaceId: sender.workspaceId,
+    externalChatId: message.senderExternalId,
+  });
   if (attachment.sizeBytes !== undefined && attachment.sizeBytes > MAX_DOCUMENT_BYTES) {
     return finish(catalog, adapter, message, sender.workspaceId, "rejected_file", reviewUrl);
   }
@@ -121,6 +160,7 @@ export async function handleInboundMessage(input: {
       classification: "ticket",
       bytes,
       channel: "telegram",
+      allowedRoles: LINK_AND_RECEIVE_ROLES,
     });
     const outcome = saved.result.duplicateOfDocumentId === null ? "ingested" : "duplicate_file";
     return finish(catalog, adapter, message, sender.workspaceId, outcome, reviewUrl);
@@ -130,6 +170,165 @@ export async function handleInboundMessage(input: {
     }
     throw error;
   }
+}
+
+/** A tap on an inline button. The conversation must belong to this chat and this user. */
+export async function handleCallbackQuery(input: {
+  callback: InboundCallback;
+  catalog: CatalogRead;
+  adapter: MessagingChannelAdapter;
+  publicWebUrl: string;
+  now?: Date;
+}): Promise<MessagingOutcome> {
+  const { callback, catalog, adapter } = input;
+  const now = input.now ?? new Date();
+  const GONE = "Esta opción ya no está disponible.";
+  const prior = await catalog.messagingUpdateOutcome(callback.channel, callback.externalUpdateId);
+  if (prior !== null) {
+    await adapter.answerCallback(callback.externalCallbackId);
+    return prior;
+  }
+  if (callback.chatType !== "private") {
+    await adapter.answerCallback(callback.externalCallbackId);
+    return catalog.rememberMessagingUpdate({
+      channel: callback.channel,
+      externalUpdateId: callback.externalUpdateId,
+      workspaceId: null,
+      outcome: "ignored_group",
+    });
+  }
+  const sender = await catalog.readChatContext(callback.senderExternalId);
+  if (sender === null) {
+    await adapter.answerCallback(callback.externalCallbackId, "Este chat no está vinculado.");
+    return catalog.rememberMessagingUpdate({
+      channel: callback.channel,
+      externalUpdateId: callback.externalUpdateId,
+      workspaceId: null,
+      outcome: "unlinked",
+    });
+  }
+  const decoded = decodeCallback(callback.data);
+  const conversation =
+    decoded === null
+      ? null
+      : await catalog.readConversation({
+          workspaceId: sender.workspaceId,
+          id: decoded.conversationId,
+        });
+  if (
+    decoded === null ||
+    conversation === null ||
+    conversation.externalChatId !== callback.chatExternalId ||
+    conversation.userId !== sender.userId
+  ) {
+    await adapter.answerCallback(callback.externalCallbackId, GONE);
+    return rememberCallback(catalog, callback, sender.workspaceId);
+  }
+  const flow = flowContext({
+    input: { catalog, adapter, publicWebUrl: input.publicWebUrl },
+    sender,
+    chatId: callback.chatExternalId,
+    updateKey: callback.externalCallbackId,
+    now,
+  });
+  const notice =
+    conversation.flowType === "sale_text"
+      ? await handleSaleCallback(flow, conversation, decoded, callback.messageId)
+      : await handleReceiptCallback(flow, conversation, decoded, callback.messageId);
+  await adapter.answerCallback(callback.externalCallbackId, notice ?? undefined);
+  return rememberCallback(catalog, callback, sender.workspaceId);
+}
+
+/** Text from a linked chat: cancel, a sale in words, or an answer to an open sale. */
+async function handleText(
+  flow: FlowContext,
+  catalog: CatalogRead,
+  raw: string,
+): Promise<MessagingOutcome | null> {
+  const text = raw.trim();
+  if (text === "") {
+    return null;
+  }
+  if (CANCEL.test(text)) {
+    await catalog.cancelActiveConversation({
+      workspaceId: flow.sender.workspaceId,
+      externalChatId: flow.chatId,
+    });
+    await flow.adapter.reply(flow.chatId, {
+      text: "Listo, cancelé lo que estaba en curso. No creé nada.",
+    });
+    return "conversation";
+  }
+  const intent = parseSaleText(text).intent;
+  if (intent) {
+    if (!canCreateSaleText(flow.sender.role)) {
+      await flow.adapter.reply(flow.chatId, { text: PERMISSION_TEXT });
+      return "forbidden";
+    }
+    await startSaleText(flow, text);
+    return "conversation";
+  }
+  const active = await catalog.readActiveConversation({
+    workspaceId: flow.sender.workspaceId,
+    externalChatId: flow.chatId,
+    now: flow.now,
+  });
+  if (active === null) {
+    return null;
+  }
+  if (active.flowType === "sale_text") {
+    await answerSaleText(flow, active, text);
+    return "conversation";
+  }
+  await flow.adapter.reply(flow.chatId, {
+    text: "Elegí una de las opciones de arriba, o escribí cancelar.",
+  });
+  return "conversation";
+}
+
+function flowContext(input: {
+  input: { catalog: CatalogRead; adapter: MessagingChannelAdapter; publicWebUrl: string };
+  sender: ChatContext;
+  chatId: string;
+  updateKey: string;
+  now: Date;
+}): FlowContext {
+  return {
+    catalog: input.input.catalog,
+    adapter: input.input.adapter,
+    publicWebUrl: input.input.publicWebUrl,
+    now: input.now,
+    chatId: input.chatId,
+    sender: input.sender,
+    updateKey: input.updateKey,
+  };
+}
+
+async function remember(
+  catalog: CatalogRead,
+  message: InboundMessage,
+  workspaceId: string | null,
+  outcome: MessagingOutcome,
+): Promise<MessagingOutcome> {
+  return catalog.rememberMessagingUpdate({
+    channel: message.channel,
+    externalUpdateId: message.externalUpdateId,
+    workspaceId,
+    outcome,
+  });
+}
+
+async function rememberCallback(
+  catalog: CatalogRead,
+  callback: InboundCallback,
+  workspaceId: string | null,
+): Promise<MessagingOutcome> {
+  return catalog.rememberMessagingUpdate({
+    channel: callback.channel,
+    externalUpdateId: callback.externalUpdateId,
+    workspaceId,
+    outcome: "callback",
+  });
 }
 
 async function finish(
@@ -168,7 +367,7 @@ async function replyFor(
 
 function replyText(outcome: MessagingOutcome): string | null {
   if (outcome === "linked") {
-    return "Listo. Este chat quedó vinculado. Mandame una foto o un PDF del comprobante, preferentemente como archivo.";
+    return "Listo. Este chat quedó vinculado. Mandame una venta en texto (por ejemplo: Vendí a Clínica Modelo 3 meses de pantalla por $450.000, con factura) o una foto o PDF del comprobante.";
   }
   if (outcome === "link_rejected") {
     return "Ese código no sirve. Generá uno nuevo desde Configuración y volvé a intentar.";
@@ -177,7 +376,7 @@ function replyText(outcome: MessagingOutcome): string | null {
     return "Este chat no está vinculado a una cuenta. Si ya usás ControlPyme, generá un código en Configuración.";
   }
   if (outcome === "instruction") {
-    return "Mandame una foto o un PDF del comprobante. Si podés, envialo como archivo para que se lea mejor.";
+    return "Mandame una venta en texto, por ejemplo: Vendí a Clínica Modelo 3 meses de pantalla por $450.000, con factura. O una foto o un PDF del comprobante, preferentemente como archivo.";
   }
   if (outcome === "ingested") {
     return "Listo, recibimos el comprobante. Lo vas a ver en la cola de revisión.";
@@ -248,13 +447,4 @@ function stableIds(updateId: string): {
     documentId: uuidFrom(`${updateId}:document`),
     blobId: uuidFrom(`${updateId}:blob`),
   };
-}
-
-function uuidFrom(value: string): string {
-  const hash = createHash("sha256").update(value).digest();
-  const bytes = Buffer.from(hash.subarray(0, 16));
-  bytes[6] = ((bytes[6] ?? 0) & 0x0f) | 0x40;
-  bytes[8] = ((bytes[8] ?? 0) & 0x3f) | 0x80;
-  const hex = bytes.toString("hex");
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }

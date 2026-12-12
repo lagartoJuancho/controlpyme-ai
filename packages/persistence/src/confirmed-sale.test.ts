@@ -83,7 +83,7 @@ function scripted(steps: Script[]) {
 }
 
 const claimed = { match: "INSERT INTO system.idempotency_record" };
-const admin = { match: "access.membership" };
+const admin = { match: "access.membership", rows: [{ role: "ADMIN" }] };
 const company = { match: "organization.company", rows: [{ sales_vat_rate: "0.21" }] };
 const customer = { match: "parties.customer" };
 const seller = { match: "parties.seller", rows: [{ commission_rate: "0" }] };
@@ -378,7 +378,7 @@ describe("confirmed sale correction and void", () => {
         if (text.includes("idempotency_record") && text.includes("INSERT")) {
           return { rowCount: 1, rows: [] };
         }
-        if (text.includes("access.membership")) return { rowCount: 1, rows: [{}] };
+        if (text.includes("access.membership")) return { rowCount: 1, rows: [{ role: "ADMIN" }] };
         if (text.includes("FOR UPDATE")) return { rowCount: 1, rows: [locked] };
         if (text.includes("allocated_amount_minor")) return { rowCount: 1, rows: [stored] };
         if (text.includes("collection_sale_allocation")) return { rowCount: 0, rows: [] };
@@ -423,7 +423,7 @@ describe("confirmed sale correction and void", () => {
       query: async (text: string) => {
         if (text.includes("INSERT INTO system.idempotency_record"))
           return { rowCount: 1, rows: [] };
-        if (text.includes("access.membership")) return { rowCount: 1, rows: [{}] };
+        if (text.includes("access.membership")) return { rowCount: 1, rows: [{ role: "ADMIN" }] };
         if (text.includes("FOR UPDATE")) return { rowCount: 1, rows: [locked] };
         if (text.includes("collection_sale_allocation")) return { rowCount: 1, rows: [{}] };
         throw new Error(text);
@@ -444,7 +444,7 @@ describe("confirmed sale correction and void", () => {
         values.push(...(params ?? []));
         if (text.includes("INSERT INTO system.idempotency_record"))
           return { rowCount: 1, rows: [] };
-        if (text.includes("access.membership")) return { rowCount: 1, rows: [{}] };
+        if (text.includes("access.membership")) return { rowCount: 1, rows: [{ role: "ADMIN" }] };
         if (text.includes("FOR UPDATE")) return { rowCount: 1, rows: [locked] };
         if (
           text.includes("collection_sale_allocation") &&

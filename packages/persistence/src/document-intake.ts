@@ -72,6 +72,8 @@ export type DocumentReception = CommandIdentity & {
   readonly storage: BlobStore;
   readonly channel?: DocumentChannel;
   readonly subject?: DocumentSubject;
+  /** Telegram passes its own list (it includes ACCOUNTANT). Web keeps UPLOAD_ROLES. */
+  readonly allowedRoles?: readonly string[];
 };
 
 export type ReceivedDocument = {
@@ -92,6 +94,20 @@ export type DocumentLinking = CommandIdentity & {
   readonly reviewItemId: string;
   readonly linkId: string;
   readonly subject: DocumentSubject;
+  readonly allowedRoles?: readonly string[];
+};
+
+export type DocumentUnlinking = CommandIdentity & {
+  readonly documentId: string;
+  readonly saleId: string;
+  readonly allowedRoles?: readonly string[];
+};
+
+export type UnlinkedDocument = {
+  readonly documentId: string;
+  readonly reviewItemId: string;
+  readonly status: "pending";
+  readonly financialMovementCreated: false;
 };
 
 export type LinkedDocumentReview = {
@@ -196,7 +212,12 @@ export async function receiveDocument(
       payload,
     }),
     async (client) => {
-      const role = await requireMembership(client, input.workspaceId, actorId, UPLOAD_ROLES);
+      const role = await requireMembership(
+        client,
+        input.workspaceId,
+        actorId,
+        input.allowedRoles ?? UPLOAD_ROLES,
+      );
       if (subject !== null) {
         await assertSubject(client, input.workspaceId, actorId, role, subject);
       }
@@ -284,7 +305,12 @@ export async function linkDocumentReview(
       payload,
     }),
     async (client) => {
-      await requireMembership(client, input.workspaceId, actorId, REVIEW_ROLES);
+      await requireMembership(
+        client,
+        input.workspaceId,
+        actorId,
+        input.allowedRoles ?? REVIEW_ROLES,
+      );
       const documentId = await lockPendingReview(client, input.workspaceId, reviewItemId);
       await assertSubject(client, input.workspaceId, actorId, "ADMIN", subject);
       await insertLink(client, {
@@ -314,6 +340,70 @@ export async function linkDocumentReview(
         documentId,
         status: "linked",
         subject,
+        financialMovementCreated: false,
+      };
+    },
+  );
+}
+
+/**
+ * Undoes a receipt linked to a sale by a match. The link row goes, the receipt
+ * becomes unlinked again and its review item returns to pending. The bytes stay.
+ */
+export async function unlinkDocumentFromSale(
+  pool: pg.Pool,
+  input: DocumentUnlinking,
+): Promise<CommandSuccess<UnlinkedDocument>> {
+  const actorId = requireActor(input.actorId);
+  const documentId = requireToken(input.documentId, "documentId");
+  const saleId = requireToken(input.saleId, "saleId");
+  return executeCommand(
+    pool,
+    command(input, actorId, {
+      scope: "documents.review",
+      action: "documents.review.unlink",
+      subjectType: "document",
+      subjectId: documentId,
+      outboxType: "documents.review.unlinked",
+      payload: { documentId, saleId },
+    }),
+    async (client) => {
+      await requireMembership(
+        client,
+        input.workspaceId,
+        actorId,
+        input.allowedRoles ?? REVIEW_ROLES,
+      );
+      const link = await client.query(
+        `DELETE FROM documents.document_sale_link
+         WHERE workspace_id = $1 AND document_id = $2 AND subject_id = $3
+         RETURNING id`,
+        [input.workspaceId, documentId, saleId],
+      );
+      if ((link.rowCount ?? 0) !== 1) {
+        throw new DocumentIntakeError("el comprobante no está vinculado a esa venta");
+      }
+      await client.query(
+        `UPDATE documents.document SET link_status = 'unlinked'
+         WHERE workspace_id = $1 AND id = $2`,
+        [input.workspaceId, documentId],
+      );
+      const reopened = await client.query<{ id: string }>(
+        `UPDATE documents.review_item
+         SET status = 'pending', subject_type = NULL, subject_id = NULL,
+             resolved_by_user_id = NULL, resolved_at = NULL
+         WHERE workspace_id = $1 AND document_id = $2 AND status = 'linked'
+         RETURNING id::text AS id`,
+        [input.workspaceId, documentId],
+      );
+      const reviewItemId = reopened.rows[0]?.id;
+      if ((reopened.rowCount ?? 0) !== 1 || reviewItemId === undefined) {
+        throw new DocumentIntakeError("the linked review item is not readable");
+      }
+      return {
+        documentId,
+        reviewItemId,
+        status: "pending",
         financialMovementCreated: false,
       };
     },
@@ -592,7 +682,7 @@ function extractionView(row: {
   };
 }
 
-function requireFields(value: unknown): ExtractedDocumentFields {
+export function requireFields(value: unknown): ExtractedDocumentFields {
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
     throw new DocumentIntakeError("extraction fields are not readable");
   }

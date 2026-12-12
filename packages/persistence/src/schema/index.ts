@@ -41,6 +41,7 @@ export {
   documentCommissionPaymentLink,
   documentExtraction,
   messagingIdentity,
+  messagingConversation,
   messagingInbox,
   messagingLinkCode,
   documentPaymentLink,

@@ -3,7 +3,14 @@
  * never written to a log or an error message.
  */
 import { MAX_DOCUMENT_BYTES } from "@controlpyme/persistence";
-import type { InboundMessage, MessagingChannelAdapter, OutboundMessage } from "./intake.js";
+import type {
+  InboundCallback,
+  InboundMessage,
+  MessagingChannelAdapter,
+  OutboundMessage,
+  OutboundPrompt,
+  InlineButton,
+} from "./intake.js";
 
 type TelegramPhoto = { file_id?: string; file_size?: number };
 type TelegramDocument = {
@@ -22,12 +29,26 @@ type TelegramMessage = {
   photo?: TelegramPhoto[];
   document?: TelegramDocument;
 };
-type TelegramUpdate = { update_id?: number; message?: TelegramMessage };
+type TelegramCallbackQuery = {
+  id?: string;
+  from?: { id?: number; username?: string };
+  data?: string;
+  message?: TelegramMessage;
+};
+type TelegramUpdate = {
+  update_id?: number;
+  message?: TelegramMessage;
+  callback_query?: TelegramCallbackQuery;
+};
 
 export type TelegramClient = MessagingChannelAdapter & {
   getUpdates(offset: number, signal: AbortSignal): Promise<TelegramUpdate[]>;
   toInbound(update: TelegramUpdate): InboundMessage | null;
+  toCallback(update: TelegramUpdate): InboundCallback | null;
 };
+
+/** Telegram accepts only these update kinds. Anything else is never requested. */
+export const ALLOWED_UPDATES = ["message", "callback_query"] as const;
 
 export function createTelegramClient(input: {
   token: string;
@@ -84,13 +105,63 @@ export function createTelegramClient(input: {
         clearTimeout(timer);
       }
     },
+    async prompt(targetExternalId: string, message: OutboundPrompt) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        const result = (await call(
+          "sendMessage",
+          {
+            chat_id: targetExternalId,
+            text: promptText(message),
+            disable_web_page_preview: true,
+            ...markup(message.buttons),
+          },
+          controller.signal,
+        )) as { message_id?: unknown } | undefined;
+        return typeof result?.message_id === "number" ? result.message_id : null;
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+    async edit(targetExternalId: string, messageId: number, message: OutboundPrompt) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      try {
+        await call(
+          "editMessageText",
+          {
+            chat_id: targetExternalId,
+            message_id: messageId,
+            text: promptText(message),
+            disable_web_page_preview: true,
+            reply_markup: { inline_keyboard: keyboard(message.buttons) },
+          },
+          controller.signal,
+        );
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+    async answerCallback(callbackQueryId: string, text?: string) {
+      await call(
+        "answerCallbackQuery",
+        text === undefined
+          ? { callback_query_id: callbackQueryId }
+          : { callback_query_id: callbackQueryId, text },
+        AbortSignal.timeout(timeoutMs),
+      );
+    },
     async getUpdates(offset, signal) {
       const result = await call(
         "getUpdates",
-        { offset, timeout: 25, allowed_updates: ["message"] },
+        { offset, timeout: 25, allowed_updates: [...ALLOWED_UPDATES] },
         signal,
       );
       return Array.isArray(result) ? (result as TelegramUpdate[]) : [];
+    },
+    toCallback(update) {
+      return inboundCallbackFromUpdate(update);
     },
     toInbound(update) {
       return inboundFromUpdate(update, async (fileId) => {
@@ -164,6 +235,60 @@ export function inboundFromUpdate(
             },
           ],
     sentAt: new Date((message.date ?? 0) * 1000).toISOString(),
+  };
+}
+
+/** Message text with an optional link on the next line. */
+function promptText(message: OutboundPrompt): string {
+  return message.linkUrl === undefined ? message.text : `${message.text}\n${message.linkUrl}`;
+}
+
+function keyboard(
+  buttons: readonly (readonly InlineButton[])[] | undefined,
+): Array<Array<{ text: string; callback_data: string }>> {
+  return (buttons ?? []).map((row) =>
+    row.map((button) => {
+      if (Buffer.byteLength(button.callbackData, "utf8") > 64) {
+        throw new Error("callback data exceeds the Telegram limit");
+      }
+      return { text: button.text, callback_data: button.callbackData };
+    }),
+  );
+}
+
+function markup(buttons: readonly (readonly InlineButton[])[] | undefined): {
+  reply_markup?: { inline_keyboard: Array<Array<{ text: string; callback_data: string }>> };
+} {
+  if (buttons === undefined || buttons.length === 0) {
+    return {};
+  }
+  return { reply_markup: { inline_keyboard: keyboard(buttons) } };
+}
+
+export function inboundCallbackFromUpdate(update: TelegramUpdate): InboundCallback | null {
+  const query = update.callback_query;
+  const sender = query?.from?.id;
+  const message = query?.message;
+  if (
+    query?.id === undefined ||
+    query.data === undefined ||
+    sender === undefined ||
+    message?.message_id === undefined ||
+    message.chat?.id === undefined ||
+    message.chat.type === undefined
+  ) {
+    return null;
+  }
+  return {
+    channel: "telegram",
+    externalCallbackId: query.id,
+    externalUpdateId: String(update.update_id ?? ""),
+    senderExternalId: String(sender),
+    ...(query.from?.username === undefined ? {} : { senderUsername: query.from.username }),
+    chatExternalId: String(message.chat.id),
+    chatType: message.chat.type === "private" ? "private" : "group",
+    messageId: message.message_id,
+    data: query.data,
   };
 }
 

@@ -3,7 +3,7 @@
  * getUpdates so SIGTERM does not wait for the Telegram timeout.
  */
 import type { CatalogRead } from "@controlpyme/persistence";
-import { handleInboundMessage } from "./intake.js";
+import { handleCallbackQuery, handleInboundMessage } from "./intake.js";
 import { createTelegramClient } from "./telegram.js";
 
 export function startTelegramPoller(input: {
@@ -26,14 +26,24 @@ export function startTelegramPoller(input: {
           if (stopped || update.update_id === undefined) {
             return;
           }
-          const message = client.toInbound(update);
-          if (message !== null) {
-            await handleInboundMessage({
-              message,
+          const callback = client.toCallback(update);
+          if (callback !== null) {
+            await handleCallbackQuery({
+              callback,
               catalog: input.catalog,
               adapter: client,
               publicWebUrl: input.publicWebUrl,
             });
+          } else {
+            const message = client.toInbound(update);
+            if (message !== null) {
+              await handleInboundMessage({
+                message,
+                catalog: input.catalog,
+                adapter: client,
+                publicWebUrl: input.publicWebUrl,
+              });
+            }
           }
           offset = update.update_id + 1;
         }

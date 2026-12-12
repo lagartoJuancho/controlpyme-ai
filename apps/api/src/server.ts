@@ -17,6 +17,8 @@ import {
 } from "./app.module.js";
 import { startExtractionWorker } from "./extraction/worker.js";
 import { startTelegramPoller } from "./messaging/poller.js";
+import { createReceiptNotifier } from "./messaging/receipt-notifier.js";
+import { createTelegramClient } from "./messaging/telegram.js";
 
 export type ApiRuntime = {
   readonly app: NestFastifyApplication;
@@ -39,11 +41,24 @@ export async function createApiApp(
   const preTenant = await resolvePreTenant(config, options);
   const catalog = await resolveCatalog(config, options);
   const ownsCatalog = options?.catalog === undefined;
+  const telegramAdapter =
+    options?.telegramBot === undefined
+      ? undefined
+      : createTelegramClient({ token: options.telegramBot.token });
   const extraction =
     options?.extractionWorker === undefined
       ? undefined
       : startExtractionWorker({
           catalog,
+          ...(telegramAdapter === undefined
+            ? {}
+            : {
+                afterSave: createReceiptNotifier({
+                  catalog,
+                  adapter: telegramAdapter,
+                  publicWebUrl: config.telegram.publicWebUrl,
+                }),
+              }),
           ai: {
             enabled: config.aiExtraction.enabled,
             baseUrl: config.aiExtraction.baseUrl,

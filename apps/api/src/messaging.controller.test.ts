@@ -32,7 +32,7 @@ describe("telegram link HTTP", () => {
     }
   });
 
-  it("issues one code for an uploader and refuses an accountant", async () => {
+  it("issues one code for an uploader and for an accountant", async () => {
     const issued: string[] = [];
     const catalog = {
       ...createEmptyCatalog(),
@@ -76,14 +76,14 @@ describe("telegram link HTTP", () => {
     });
     expect(removed.statusCode).toBe(200);
     const accountant = await boot("ACCOUNTANT", catalog, false);
-    const refused = await accountant.http.inject({
+    const contadora = await accountant.http.inject({
       method: "POST",
       url: "/messaging/telegram/link-code",
       headers: writeHeaders(accountant),
       payload: {},
     });
-    expect(refused.statusCode).toBe(403);
-    expect(issued).toEqual([USER, "revoked"]);
+    expect(contadora.statusCode).toBe(200);
+    expect(issued).toEqual([USER, "revoked", USER]);
   });
 
   it("hides a revoked upload permission as forbidden", async () => {

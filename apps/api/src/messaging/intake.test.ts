@@ -4,6 +4,7 @@ import { handleInboundMessage, type InboundMessage, type OutboundMessage } from 
 
 const WORKSPACE = "22222222-2222-4222-8222-222222222222";
 const USER = "11111111-1111-4111-8111-111111111111";
+const IDENTITY = "33333333-3333-4333-8333-333333333333";
 
 describe("messaging intake", () => {
   it("links a private chat once and rejects a second use of the same code", async () => {
@@ -60,7 +61,7 @@ describe("messaging intake", () => {
         received.push("yes");
         throw new Error("should not receive");
       },
-      resolveTelegramSender: async () => null,
+      readChatContext: async () => null,
     });
     const group = await handleInboundMessage({
       message: message({ chatType: "group", externalUpdateId: "3", text: "/start ABCD2345" }),
@@ -89,7 +90,12 @@ describe("messaging intake", () => {
     const channels: string[] = [];
     const replies: OutboundMessage[] = [];
     const catalog = memory({
-      resolveTelegramSender: async () => ({ workspaceId: WORKSPACE, userId: USER }),
+      readChatContext: async () => ({
+        workspaceId: WORKSPACE,
+        userId: USER,
+        identityId: IDENTITY,
+        role: "ADMIN",
+      }),
       receiveDocument: async (input) => {
         channels.push(input.channel ?? "web");
         return {
@@ -181,6 +187,9 @@ function adapter(replies: OutboundMessage[]) {
     reply: async (_target: string, message: OutboundMessage) => {
       replies.push(message);
     },
+    prompt: async () => null,
+    edit: async () => undefined,
+    answerCallback: async () => undefined,
   };
 }
 
@@ -200,7 +209,9 @@ function memory(overrides: Partial<CatalogRead>): CatalogRead {
       return input.outcome;
     },
     consumeTelegramLinkCode: async () => "link_rejected" as const,
-    resolveTelegramSender: async () => null,
+    readChatContext: async () => null,
+    readActiveConversation: async () => null,
+    cancelActiveConversation: async () => undefined,
     receiveDocument: async () => {
       throw new Error("not used");
     },
