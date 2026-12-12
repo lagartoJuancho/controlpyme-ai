@@ -46,6 +46,9 @@ export function createEmptyCatalog(): CatalogRead {
     voidConfirmedSale: async () => {
       throw new Error("catalog writes are unavailable");
     },
+    voidChatCollection: async () => {
+      throw new Error("catalog writes are unavailable");
+    },
     recordCollection: async () => {
       throw new Error("catalog writes are unavailable");
     },

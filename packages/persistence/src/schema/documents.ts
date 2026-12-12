@@ -482,7 +482,7 @@ export const messagingConversation = documentsSchema
       check("messaging_conversation_channel", sql`${table.channel} = 'telegram'`),
       check(
         "messaging_conversation_flow_type",
-        sql`${table.flowType} IN ('sale_text', 'document_triage', 'expense_entry')`,
+        sql`${table.flowType} IN ('sale_text', 'document_triage', 'expense_entry', 'collection_entry')`,
       ),
       check(
         "messaging_conversation_step",
@@ -499,11 +499,11 @@ export const messagingConversation = documentsSchema
       check(
         "messaging_conversation_created_entity",
         sql`(${table.createdEntityType} IS NULL AND ${table.createdEntityId} IS NULL)
-          OR (${table.createdEntityType} IN ('sale', 'expense') AND ${table.createdEntityId} IS NOT NULL)`,
+          OR (${table.createdEntityType} IN ('sale', 'expense', 'collection') AND ${table.createdEntityId} IS NOT NULL)`,
       ),
       check(
         "messaging_conversation_document_flow",
-        sql`${table.flowType} IN ('sale_text', 'expense_entry') OR ${table.documentId} IS NOT NULL`,
+        sql`${table.flowType} IN ('sale_text', 'expense_entry', 'collection_entry') OR ${table.documentId} IS NOT NULL`,
       ),
       tenantWorkspacePolicy("messaging_conversation_workspace"),
     ],

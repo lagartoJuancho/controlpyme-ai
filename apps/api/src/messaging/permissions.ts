@@ -28,6 +28,13 @@ export function canCreateExpense(role: string): boolean {
   return (EXPENSE_ROLES as readonly string[]).includes(role);
 }
 
+/** Bloque 2B: record a collection (transfer or check). SELLER keeps the web path. */
+export const COLLECTION_ROLES = ["ADMIN", "OPERATOR", "ACCOUNTANT"] as const;
+
+export function canRecordCollection(role: string): boolean {
+  return (COLLECTION_ROLES as readonly string[]).includes(role);
+}
+
 export type TelegramRole = "ADMIN" | "OPERATOR" | "OWNER" | "SELLER" | "ACCOUNTANT";
 
 export function canCreateSaleText(role: string): boolean {
